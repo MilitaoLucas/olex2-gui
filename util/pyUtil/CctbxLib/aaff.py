@@ -175,12 +175,36 @@ def deal_with_AAFF(self: RunRefinementPrg):
   result = None
   try:
     result = _deal_with_AAFF(self)
+    if result:
+      _embed_tshb(nsa2_get_param('file'))
     return result
   except Exception as e:
     calc_log.close_refinement(e)
     raise
   finally:
     calc_log.close_refinement()
+
+
+def _embed_tshb(table_file_name):
+  """ A .tshb table's densities go into the CIF (smtbx tshb_cif, _olex2_rho_* loops
+  plus the file's sha256), so the refinement can be redone from the CIF alone.
+  Here and not after the CIF write in refinement.py: _write_ids re-keys the table
+  to the refined sites after each cycle's CIF, and the CIF must hold that final file. """
+  t = str(table_file_name or '').strip()
+  if not t.lower().endswith('.tshb'):
+    return
+  t = os.path.join(OV.FilePath(), t)
+  cif = OV.file_ChangeExt(OV.FileFull(), 'cif')
+  if not (os.path.exists(t) and os.path.exists(cif)):
+    return
+  try:
+    from smtbx.structure_factors.direct import tshb_cif
+    matched, unmatched, spare = tshb_cif.add(cif, t)
+    if unmatched:
+      print("tshb in CIF: %d sites not in the atom loop: %s"
+            % (len(unmatched), " ".join(unmatched[:10])))
+  except Exception as e:  # an older cctbx without tshb_cif, or a CIF already holding one
+    print("tshb not embedded in the CIF: %s" % e)
 
 def _deal_with_AAFF(self: RunRefinementPrg):
   from NoSpherA2 import calc_log
