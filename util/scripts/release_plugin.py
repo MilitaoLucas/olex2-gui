@@ -11,7 +11,8 @@ It runs, in order, what the dev-notes page "Extension releases" describes:
 1. Local repository: tracked files must be committed; unpushed commits are
    offered for pushing. The server builds only what is pushed.
 2. Login: Windows' OpenSSH (its agent holds the key) with agent forwarding,
-   as distro@www.olex2.org. The VPN must be on.
+   as distro@www.olex2.org; if that is refused, PuTTY's plink with the key
+   in Pageant. The VPN must be on.
 3. Dev: plugin_update.py <Name> -n, then (after a yes) the real build. If
    the server's clone has commits the remote does not, it stops: that needs
    a person (merge or reset).
@@ -34,6 +35,8 @@ PLUGINS_PATH = '/var/www/plugins'
 CHAIN = ['alpha', 'beta', 'release']   # promote targets, lowest first
 CHANNEL_TAGS = {'alpha': '1.5-alpha', 'beta': '1.5-beta', 'release': '1.5'}
 WINDOWS_SSH = r'C:\Windows\System32\OpenSSH\ssh.exe'
+# fallback: PuTTY's plink with the key held by Pageant (as git uses on the desktop)
+PLINK = r'C:\Program Files\PuTTY\plink.exe'
 # where the plugin repositories live (plugin-<Name>), first match wins
 REPO_ROOTS = [
   os.path.expanduser(r'~\Dropbox\olex2_dev_bits\plugins'),
@@ -133,20 +136,28 @@ def check_local(repo, dry, assume_yes):
 
 # --- 2. the server -------------------------------------------------------------
 
-def ssh_command():
-  if os.path.isfile(WINDOWS_SSH):
-    return WINDOWS_SSH
-  found = shutil.which('ssh')
-  if not found:
-    raise Stop("no ssh found")
-  print("Note: %s not found, using %s; it may not reach the key in the Windows agent." % (WINDOWS_SSH, found))
-  return found
+def ssh_commands():
+  """The ways to log in, in the order they are tried: Windows OpenSSH (key
+  in the Windows ssh-agent), then plink (key in Pageant). Each is the
+  argument list that comes before host and command, with agent forwarding
+  (the server's git fetch needs the key)."""
+  out = []
+  ssh = WINDOWS_SSH if os.path.isfile(WINDOWS_SSH) else shutil.which('ssh')
+  if ssh:
+    out.append(('OpenSSH', [ssh, '-A', '-o', 'BatchMode=yes',
+                            '-o', 'ConnectTimeout=15']))
+  plink = PLINK if os.path.isfile(PLINK) else shutil.which('plink')
+  if plink:
+    out.append(('plink/Pageant', [plink, '-batch', '-agent', '-A']))
+  if not out:
+    raise Stop("neither ssh nor plink found")
+  return out
 
 
 def remote(ssh, cmd, show=True, timeout=600):
   """Run cmd on the server (with agent forwarding) and return (exit code,
   output). The output is printed as it comes when show is set."""
-  args = [ssh, '-A', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', HOST, cmd]
+  args = list(ssh) + [HOST, cmd]
   p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
   out = []
@@ -162,18 +173,28 @@ def remote(ssh, cmd, show=True, timeout=600):
   return p.returncode, "".join(out)
 
 
-def check_login(ssh):
+def check_login():
+  """Try each way to log in; return the first that works."""
   heading("Login: %s" % HOST)
-  code, out = remote(ssh, 'cd %s && echo LOGIN-OK' % PLUGINS_PATH, show=False, timeout=60)
-  if code == 0 and 'LOGIN-OK' in out:
-    print("OK")
-    return
-  if 'timed out' in out:
-    raise Stop("port 22 timed out: is the VPN on?\n" + out.strip())
-  if 'Permission denied' in out:
-    raise Stop("the key was refused. It is held by the Windows OpenSSH agent "
-               "(check with: ssh-add -l in PowerShell).\n" + out.strip())
-  raise Stop("login failed:\n" + out.strip())
+  failures = []
+  for label, ssh in ssh_commands():
+    try:
+      code, out = remote(ssh, 'cd %s && echo LOGIN-OK' % PLUGINS_PATH,
+                         show=False, timeout=60)
+    except Stop as e:
+      failures.append((label, str(e)))
+      continue
+    if code == 0 and 'LOGIN-OK' in out:
+      print("OK (%s)" % label)
+      return ssh
+    failures.append((label, out.strip()))
+    print("%s: not accepted, trying the next way" % label)
+  text = "\n".join("  %s: %s" % (l, o.splitlines()[-1] if o else '?')
+                   for l, o in failures)
+  if any('timed out' in o for _, o in failures):
+    raise Stop("port 22 timed out: is the VPN on?\n" + text)
+  raise Stop("no login worked. The key must be in the Windows OpenSSH agent "
+             "(ssh-add -l in PowerShell) or in Pageant.\n" + text)
 
 
 # --- 3. the dev build ----------------------------------------------------------
@@ -325,8 +346,7 @@ def main(argv=None):
     return 2
   try:
     check_local(find_repo(name, a.repo), a.dry_run, a.yes)
-    ssh = ssh_command()
-    check_login(ssh)
+    ssh = check_login()
     built = False
     if not a.no_build:
       built = build_dev(ssh, name, a.dry_run, a.yes)
