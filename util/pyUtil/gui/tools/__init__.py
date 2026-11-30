@@ -387,7 +387,9 @@ def add_tool_to_index(scope="", link="", path="", location="", before="", filety
       u = "%s\n%s" % (txt, t)
     else:
       u = ""
-      for line in txt.strip().split("\r\n"):
+      # splitlines: the index is written back below with \n only, so a second tool would otherwise see the whole
+      # index as one line and land at the very top of the tab (above the solve/refine toolbar)
+      for line in txt.strip().splitlines():
         if not line:
           continue
         li = line
@@ -856,8 +858,9 @@ def makeFormulaForsNumInfo():
       bgcolor="%(bgcolor)s"
     >''' % d
 
-  # the formula starts where the sNum title's text does (gui.timage.snumtitle.left)
-  indent = int(OV.GetParam('gui.timage.snumtitle.left') or 0)
+  # the formula starts where the sNum title's text does (gui.timage.snumtitle.left),
+  # less the two cellspacing='1' of the tables around it (snum-info.htm)
+  indent = max(0, int(OV.GetParam('gui.timage.snumtitle.left') or 0) - 2)
   spacer = "<td width='%i'><font size='1'>&nbsp;</font></td>" % indent if indent else ""
   update = '<table border="0" cellpadding="0" cellspacing="0"><tr>%s<td>%s</td><td>%s</td></tr></table>' % (spacer, formula_string, refresh_button)
   #fn = "%s_snumformula.htm" %OV.ModelSrc()
