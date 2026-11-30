@@ -331,7 +331,15 @@ def cuqct_tsc(wfn_file, cif, groups: list, hkl_file=None, save_k_pts=False, read
     if not joint or _split_joint(joint["req"]):
       return res
   except NameError:
-    if not joint or OV.GetVar('NoSpherA2-Error') == "Wfn-Interrupted":
+    if OV.GetVar('NoSpherA2-Error') == "Wfn-Interrupted":
+      raise
+    # NoSpherA2 (to master 6395ccc2) stops on a -mtc -tshb part whose atoms the SALTED model all drops, a lone ion
+    # in its own PART (COD 2018514); without -tshb the parts are streamed and that atom gets its spherical rows
+    log = OV.ModelSrc() + ".partitionlog"
+    if tshb and isinstance(wfn_file, list) and os.path.exists(log) and "0 asym atoms" in open(log).read():
+      print("NoSpherA2 could not write a .tshb for these parts; the table instead")
+      return _cuqct_tsc(wfn_file, cif, given, hkl_file, save_k_pts, read_k_pts, parts, None, False)
+    if not joint:
       raise
   for f in ("experimental.tsc", "experimental.tscb", "experimental.tshb"):
     if os.path.exists(f):
