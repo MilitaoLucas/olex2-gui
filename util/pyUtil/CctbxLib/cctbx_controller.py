@@ -427,7 +427,7 @@ class reflections(object):
       print("n reflections filtered by hkl: %i" %(
         self.f_sq_obs_merged.size() - self.n_filtered_by_resolution - self.f_sq_obs_filtered.size()), file=log)
 
-  def get_observations(self, twin_fractions, twin_components):
+  def get_observations(self, twin_fractions, twin_components, twin_cutoff=True):
     miller_set = miller.set(
       crystal_symmetry=self.f_sq_obs_filtered.crystal_symmetry(),
       indices=self.f_sq_obs_filtered.indices(),
@@ -446,8 +446,10 @@ class reflections(object):
         twin_fractions=twin_fractions,
         wavelengths=self.f_sq_obs_filtered.wavelengths)
     else:
+      # only the rounding rule needs the kwarg: an older cctbx lacks it
+      kw = {} if twin_cutoff else {'twin_cutoff': False}
       rv = self.f_sq_obs_filtered.as_xray_observations(
-        twin_components=twin_components)
+        twin_components=twin_components, **kw)
     rv.unique_mapped_miller_set = miller_set
     return rv
 

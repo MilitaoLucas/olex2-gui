@@ -536,8 +536,7 @@ class OlexCctbxAdapter(object):
       self.reflections._free_key = free_key
       self.reflections.free_flags = free_flags
       self.reflections.f_sq_obs_free = f_sq_obs_free
-      self.observations = self.reflections.get_observations(
-        self.twin_fractions, self.twin_components)
+      self.observations = self._twin_observations()
       olx.current_observations = self.observations
     self.free_flags = getattr(self.reflections, 'free_flags', None)
     self.f_sq_obs_free = getattr(self.reflections, 'f_sq_obs_free', None)
@@ -545,39 +544,71 @@ class OlexCctbxAdapter(object):
     if verbose:
       self.reflections.show_summary()
 
+  def _twin_observations(self):
+    # A non-integral TWIN law with HKLF 4: SHELXL drops a twin mate that misses
+    # a node by more than ~0.01 1/A (4086474, 4519106), but some deposits were
+    # refined with every mate rounded to the nearest node (4088875 La, mates
+    # measured out to 0.02 1/A). Both rules are tried once per reflection set
+    # and the one the input model fits better (wR2 on Fc^2) is kept.
+    r, tc = self.reflections, self.twin_components
+    laws = tuple(tuple(c.twin_law.as_double()) for c in tc) if tc else ()
+    cut = getattr(r, '_twin_cutoff', {}).get(laws)
+    if cut is None:
+      cut = True
+      if self.hklf_code < 5 and any(abs(x - round(x)) > 1e-6 for l in laws for x in l):
+        try:
+          wr = [self._twin_wr2(r.get_observations(self.twin_fractions, tc, twin_cutoff=k))
+                for k in (True, False)]
+          cut = wr[0] <= wr[1]
+          print("TWIN non-integral law: wR2(Fc^2) %.4f with off-node mates dropped, "
+                "%.4f rounded to the node -> %s" % (wr[0], wr[1], "dropped" if cut else "rounded"))
+        except Exception as e:
+          import traceback
+          print("TWIN non-integral law: rule test failed (%r at %s), off-node mates dropped"
+                % (e, traceback.extract_tb(e.__traceback__)[-1][1:3]))
+      if not hasattr(r, '_twin_cutoff'):
+        r._twin_cutoff = {}
+      r._twin_cutoff[laws] = cut
+    return r.get_observations(self.twin_fractions, tc, twin_cutoff=cut)
+
+  def _twin_wr2(self, obs):
+    # Fc in the model's group: the Fo set can be held in P1 (4086474, P-1)
+    fo, xs = self.reflections.f_sq_obs_filtered, self.xray_structure()
+    ms = miller.build_set(xs.crystal_symmetry(), fo.anomalous_flag(), d_min=0.9 * fo.d_min())
+    fc = f_calc_from_scatterers(ms, xs, "direct").norm()
+    tw = obs.twin(xs.space_group(), fo.anomalous_flag(), fc.indices(), fc.data()).data
+    s = obs.sigmas
+    w = 1 / flex.pow2(s.set_selected(s < 1e-6, 1e-6))
+    y = obs.data
+    k = flex.sum(w * y * tw) / flex.sum(w * tw * tw)
+    return (flex.sum(w * flex.pow2(y - k * tw)) / flex.sum(w * y * y)) ** 0.5
+
   def mask_fo_sq(self):
-    # OMIT/SHEL applied: an OMITted beamstop reflection (Fo ~ 0 against a
-    # large Fc) otherwise dominates the void difference density, and the
-    # mask then ruins the other low-angle reflections (231103_zzj_mof_kong:
-    # R1 2.61 % unmasked, 3.32 % masked, 2.05 % masked on filtered data).
-    # HKLF 5 keeps the merged set, its filtered set is per measurement.
+    # The merged set, OMITs included: the mask completes every reflection it is
+    # not given with |Fc| of the solvent-free model, so an OMITted low-angle
+    # reflection empties the void (4347859: 75.7 e on merged data, 0 e on the
+    # OMIT-filtered set; 24 of 146 COD voids). SHEL limits do not apply either.
+    # Only the test set is held out - it must not reach the mask: a test
+    # reflection's own Fo would otherwise flow into its F_calc through
+    # f_mask, and R_free would no longer be free.
     r = self.reflections
-    fo_sq = r.f_sq_obs_merged if self.hklf_code >= 5 or r.f_sq_obs_filtered is None\
-      else r.f_sq_obs_filtered
-    # the test set must not reach the mask: f_mask is the masked Fo-Fc map, so it
-    # fits each reflection whose Fo goes in (30OR: R_free 0.049 with the free Fo,
-    # 0.108 without, before any refinement). Least squares already refines on the
-    # work set; a likelihood target keeps the free reflections in, as flags.
-    flags = None
-    if fo_sq is r.f_sq_obs_filtered and likelihood_target_on():
+    fo_sq = r.f_sq_obs_merged
+    free = None
+    if self.hklf_code < 5 and r.f_sq_obs_filtered is not None:
       key = getattr(r, '_free_key', None)
-      if key and key[0]:
-        flags = getattr(r, 'free_flags', None)
-      if flags is None:
-        # the likelihood's own set (get_ml_kwds, also when the drawn split came back
-        # empty): a pure function of the indices, and the observations are built
-        # from this array (HKLF 4)
-        from smtbx.refinement import sigma_a
-        flags = sigma_a.deterministic_free_flags(
-          fo_sq, float(OV.GetParam('snum.refinement.ml.free_fraction')))
-      if flags.size() != fo_sq.size():
-        flags = None
-    if flags is None:
+      if key and key[0] and not key[1]:
+        free = getattr(r, 'f_sq_obs_free', None)
+      elif likelihood_target_on():
+        flags = getattr(r, 'free_flags', None) if key and key[0] else None
+        if flags is None:
+          from smtbx.refinement import sigma_a
+          flags = sigma_a.deterministic_free_flags(
+            r.f_sq_obs_filtered, float(OV.GetParam('snum.refinement.ml.free_fraction')))
+        if flags.size() == r.f_sq_obs_filtered.size():
+          free = r.f_sq_obs_filtered.select(flags)
+    if free is None or free.size() == 0:
       return fo_sq.average_bijvoet_mates()
-    # deterministic_free_flags splits Friedel pairs: averaged, a free reflection's
-    # work mate would bring its index (and nearly its Fo) back into the mask
-    return fo_sq.select(~flags).average_bijvoet_mates().lone_set(
-      fo_sq.select(flags).average_bijvoet_mates())
+    return fo_sq.average_bijvoet_mates().lone_set(free.average_bijvoet_mates())
 
   def mask_extra_set(self, fo_sq):
     """ The reflections the refinement or R_free needs f_mask for that the mask's
