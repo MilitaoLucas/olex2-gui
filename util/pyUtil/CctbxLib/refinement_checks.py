@@ -119,11 +119,30 @@ class RefinementChecks(object):
       "<font color='%s'><b>Not in .tsc, refined spherically: %s</b></font>"
       % (OV.GetParam('gui.red'), which))
 
+  def check_salted_spherical(self, log):
+    # atoms the SALTED model has no prediction for go into the table with spherical (Thakkar) densities;
+    # NoSpherA2 after 72ee7480 prints a '!' banner with the count, older ones only "Spherical remainder: n"
+    import os, re
+    if not os.path.exists(log):
+      return
+    txt = open(log, errors="replace").read()
+    n = [int(x) for x in re.findall(r"WARNING: (\d+) atom\(s\) are NOT described by the SALTED model", txt)]
+    if not n:
+      n = [int(x) for x in re.findall(r"Spherical remainder: (\d+)", txt)]
+    if not n and "Performing the remaining calculation of spherical atoms" not in txt:
+      return
+    what = "%d atom(s)" % sum(n) if n else "Some atoms"
+    msg = "WARNING: %s NOT described by the SALTED model - refined with spherical (IAM-quality) form factors, see %s" % (what, os.path.basename(log))
+    print("!" * 100 + "\n!!! " + msg + "\n" + "!" * 100)
+    olx.Echo(msg, m="warning")
+    self.refinement_has_failed.append("<font color='%s'><b>%s</b></font>" % (OV.GetParam('gui.red'), msg))
+
   def check_aspherical(self):
     # things a HAR is expected to get right and a plain refine with a tsc silently does not
     if not OV.IsNoSpherA2():
       return
     import os
+    self.check_salted_spherical(os.path.join(OV.FilePath(), OV.ModelSrc() + ".partitionlog"))
     from cctbx.eltbx import tiny_pse
     z_of = lambda symbol: tiny_pse.table(str(symbol).capitalize()).atomic_number()
     # etc/neutron.dist: "Z d" or "Z m1 m2 ... d", the same files NeutronHDist reads
