@@ -720,6 +720,12 @@ Please select one of the generators from the drop-down menu.""", "O", False)
 
     if not update:
       return True
+    from tsc_scatterer_resync import coincident_atoms, coincident_atoms_message
+    pairs = coincident_atoms(olexex.OlexRefinementModel()._atoms)
+    if pairs:
+      olx.Echo(coincident_atoms_message(pairs), m="error")
+      OV.SetVar('NoSpherA2-Error', "Coincident atoms")
+      return False
     if self.NoSpherA2 == "":
       olx.Echo("Could not locate usable NoSpherA2 executable", m="error")
       return False

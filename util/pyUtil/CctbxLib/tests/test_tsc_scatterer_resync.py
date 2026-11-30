@@ -189,6 +189,17 @@ def test_mapping_exyz_pair_takes_columns_in_turn():
     assert got == [0, 1, 2], got
 
 
+def test_coincident_atoms_same_part_only():
+    # same site + same PART aborts for any element (O/O2-, Fe/Co), a lattice translation is the same site;
+    # another PART on the site does not
+    at = lambda l, p, x: {'label': l, 'part': p, 'crd': [x]}
+    s = (0.25, 0.5, 0.0)
+    got = m.coincident_atoms([at('O1', 0, s), at('O2', 0, s), at('Fe1', 1, s), at('Co1', 1, (0.25, 0.5, 1.0)),
+                              at('C1', 2, s), at('C2', 0, (0.3, 0.5, 0.0))])
+    assert got == [('O1', 'O2'), ('Fe1', 'Co1')], got
+    assert 'O1 and O2' in m.coincident_atoms_message(got)
+
+
 def test_mapping_small_shift_follows_atoms():
     # a refinement shifts every atom a little; the table is in another order
     model = [_id(6, (0.1005, 0.20, 0.30)), _id(6, (0.40, 0.2004, 0.30)), _id(8, (0.50, 0.50, 0.5003))]

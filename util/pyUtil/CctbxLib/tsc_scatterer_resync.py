@@ -5,6 +5,30 @@ import cctbx.xray as xray_
 class ScattererResolutionError(Exception):
   pass
 
+
+def coincident_atoms(atoms):
+  """Label pairs of atoms on one site in one PART, any element. Two nuclei in
+  one point of one disorder component is no physical model: the wavefunction
+  is meaningless, and two atoms of one element share one scatterer id, so no
+  table can tell them apart (an EXYZ pair in COD 2236456, 1551111, 7127893
+  lost a column: "scatterer count changed"). atoms: OlexRefinementModel._atoms.
+  An EXYZ pair has bitwise identical sites, so they are compared exactly."""
+  # ponytail: exact site match, a near-coincident pair (0.001 A apart) passes
+  seen, pairs = {}, []
+  for a in atoms:
+    key = (a['part'],) + tuple(round(x % 1.0, 6) % 1.0 for x in a['crd'][0])
+    if key in seen:
+      pairs.append((seen[key], a['label']))
+    else:
+      seen[key] = a['label']
+  return pairs
+
+
+def coincident_atoms_message(pairs):
+  return ("%s: atoms on the same site in the same PART. Two atoms in one point of one disorder "
+          "component is not a physical model; put them in different PARTs or remove one. Aborting."
+          % ", ".join("%s and %s" % p for p in pairs))
+
 _ID_RECORD_BYTES = 16          # scatterer_id_big / atomID
 _LEGACY_ID_RECORD_BYTES = 8    # scatterer_id_5, written by NoSpherA2 12-29 July 2026
 _ID_MARKER = b'SCATTERER_IDS'

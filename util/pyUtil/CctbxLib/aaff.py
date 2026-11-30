@@ -398,6 +398,13 @@ Refinement aborted."""
           HAR_log.close()
           return False
 
+      from tsc_scatterer_resync import coincident_atoms, coincident_atoms_message
+      pairs = coincident_atoms(old_model._atoms)
+      if pairs:
+        olx.Echo(coincident_atoms_message(pairs), m="error")
+        HAR_log.close()
+        return False
+
       # Which column of the table describes each atom. Nothing is written here
       # but the columns of atoms moved onto a symmetry image of their site,
       # which must be rotated before they are refined against; the ids are
