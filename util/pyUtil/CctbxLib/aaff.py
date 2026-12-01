@@ -399,7 +399,7 @@ Refinement aborted."""
           return False
 
       from tsc_scatterer_resync import coincident_atoms, coincident_atoms_message
-      pairs = coincident_atoms(old_model._atoms)
+      pairs = coincident_atoms(old_model._atoms)[0]  # mixed-element pairs were warned about in NoSpherA2.py
       if pairs:
         olx.Echo(coincident_atoms_message(pairs), m="error")
         HAR_log.close()

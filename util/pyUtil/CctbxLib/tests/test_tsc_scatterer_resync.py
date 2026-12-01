@@ -190,14 +190,16 @@ def test_mapping_exyz_pair_takes_columns_in_turn():
 
 
 def test_coincident_atoms_same_part_only():
-    # same site + same PART aborts for any element (O/O2-, Fe/Co), a lattice translation is the same site;
-    # another PART on the site does not
-    at = lambda l, p, x: {'label': l, 'part': p, 'crd': [x]}
+    # same site + same PART: one element (O/O) aborts, two elements (Fe/Co) only warn; a lattice translation
+    # is the same site; another PART on the site is neither
+    at = lambda l, p, x: {'label': l, 'type': l.rstrip('0123456789'), 'part': p, 'crd': [x]}
     s = (0.25, 0.5, 0.0)
-    got = m.coincident_atoms([at('O1', 0, s), at('O2', 0, s), at('Fe1', 1, s), at('Co1', 1, (0.25, 0.5, 1.0)),
-                              at('C1', 2, s), at('C2', 0, (0.3, 0.5, 0.0))])
-    assert got == [('O1', 'O2'), ('Fe1', 'Co1')], got
-    assert 'O1 and O2' in m.coincident_atoms_message(got)
+    same, mixed = m.coincident_atoms([at('O1', 0, s), at('O2', 0, s), at('Fe1', 1, s),
+                                      at('Co1', 1, (0.25, 0.5, 1.0)), at('C1', 2, s), at('C2', 0, (0.3, 0.5, 0.0))])
+    assert same == [('O1', 'O2')], same
+    assert mixed == [('Fe1', 'Co1')], mixed
+    assert 'O1 and O2' in m.coincident_atoms_message(same) and 'Aborting' in m.coincident_atoms_message(same)
+    assert 'WARNING' in m.coincident_atoms_message(mixed, abort=False)
 
 
 def test_mapping_small_shift_follows_atoms():

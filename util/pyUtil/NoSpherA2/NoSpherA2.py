@@ -721,7 +721,10 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     if not update:
       return True
     from tsc_scatterer_resync import coincident_atoms, coincident_atoms_message
-    pairs = coincident_atoms(olexex.OlexRefinementModel()._atoms)
+    pairs, mixed = coincident_atoms(olexex.OlexRefinementModel()._atoms)
+    if mixed:
+      print(coincident_atoms_message(mixed, abort=False))
+      olx.Echo(coincident_atoms_message(mixed, abort=False).split("\n")[1], m="warning")
     if pairs:
       olx.Echo(coincident_atoms_message(pairs), m="error")
       OV.SetVar('NoSpherA2-Error', "Coincident atoms")
