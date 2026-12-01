@@ -2300,7 +2300,9 @@ class FullMatrixRefine(OlexCctbxAdapter):
         owner[i] = merged
     shared_u_of = {}
     for i, g in owner.items():
-      if i not in shared_u_of:
+      # "EADP P1 P1" (COD 7124477) names one atom twice: nothing to share,
+      # and shared_u rejects a one-atom group, which aborted the refinement
+      if i not in shared_u_of and len(g) > 1:
         current = adp.shared_u(g)
         constraints.append(current)
         for j in g:
@@ -2370,7 +2372,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
           dependent_occu[as_var_minus_one[0][0]] = current
           is_as_var = False
         self.shared_param_constraints.append((i, current, 1./scale, is_as_var))
-      elif len(eadp) > 1:
+      elif len(eadp) > 1 and eadp[0] in shared_u_of:
         self.shared_param_constraints.append((i, shared_u_of[eadp[0]], 1, True))
 
     if(len(equations)>0):
