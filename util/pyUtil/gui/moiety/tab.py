@@ -285,13 +285,15 @@ def show_tab():
   # (preserves dropdown selection and user charges through GUI reloads)
   grown_raw = _get_grown_moiety()
   same_structure = bool(raw_connected) and raw_connected == _tab_connected
-  if same_structure and grown_raw == _tab_grown:
+  # ... unless OlexFS lost the file: a skin/theme change runs olx.fs.Clear()
+  if same_structure and grown_raw == _tab_grown and _tab_file_exists():
     return ''
 
   # A different structure -- user charges belonged to the old one
   if not same_structure:
     _user_charges.clear()
-  _rebuild(raw_disconnected, raw_connected, grown_raw=grown_raw)
+  _rebuild(raw_disconnected, raw_connected, grown_raw=grown_raw,
+           selected_idx=_selected_idx if same_structure else 0)
   return ''
 
 
@@ -428,6 +430,15 @@ def clear_user_charges():
     _user_charges.clear()
     _rebuild_current()
   return ''
+
+
+def _tab_file_exists() -> bool:
+  """Is moiety-content.htm still in OlexFS?"""
+  try:
+    import olx
+  except ImportError:   # outside Olex2 (tests): nothing to keep
+    return True
+  return olx.fs.Exists('moiety-content.htm') == 'true'
 
 
 def _write_to_olexfs(filename: str, content: str) -> None:
