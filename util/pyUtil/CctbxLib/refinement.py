@@ -281,7 +281,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
         #OV.HKLSrc(nfn)
         #olex.m(f"file {OV.file_ChangeExt(nfn, 'res')}")
         #olex.m(f"reap {OV.file_ChangeExt(nfn, 'res')}")
-      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.FileName())
+      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.StructureName())
       original_hklsrc = OV.GetParam('snum.masks.original_hklsrc')
       if OV.HKLSrc() == modified_hkl_path and original_hklsrc is not None:
         # change back to original hklsrc
@@ -652,7 +652,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
         else:
           return
         stopwatch.start("CIF")
-        block_name = OV.FileName().replace(' ', '')
+        block_name = OV.StructureName().replace(' ', '')
         if self.on_completion:
           cif = iotbx.cif.model.cif()
           cif[block_name] = self.as_cif_block()
@@ -765,9 +765,20 @@ class FullMatrixRefine(OlexCctbxAdapter):
             param_name = annotations[index]
           print("the leading minor of order %i for %s (matrix row %i) is not "
                 "positive definite" % (index + 1, param_name, index))
-          print("This parameter is not determined by the data. Look for a "
-                "restraint or constraint involving it, or an atom that should "
-                "not be refined freely.")
+          hint = None
+          if param_name.lower() == "scalar parameter":
+            try:
+              hint = self._scalar_cholesky_hint()
+            except Exception as he:
+              print("(could not check the scalar parameters: %s)" % he)
+          if hint:
+            for line in hint:
+              print(line)
+            olx.Echo(hint[0], m="error")
+          else:
+            print("This parameter is not determined by the data. Look for a "
+                  "restraint or constraint involving it, or an atom that should "
+                  "not be refined freely.")
         if OV.IsDebugging():
           try:
             self._dump_refinement_diagnostics(e_string, offending_index=index)
@@ -808,7 +819,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
       else:
         return
       stopwatch.start("CIF")
-      block_name = OV.FileName().replace(' ', '')
+      block_name = OV.StructureName().replace(' ', '')
       cif = iotbx.cif.model.cif()
       # full: write_oxl needs the atom loops and would otherwise build the block again
       cif[block_name] = self.as_cif_block(full=True)
@@ -1035,6 +1046,49 @@ class FullMatrixRefine(OlexCctbxAdapter):
                  'u_aniso': f.grad_u_aniso(), 'occupancy': f.grad_occupancy()},
       })
     return out
+
+  def _scalar_cholesky_hint(self):
+    """ Lines telling the user why a SCALAR parameter (the row Cholesky named
+    has no atom) cannot be determined, or None when no known cause is found.
+
+    The one case found so far: a twin law that is itself a symmetry operation of
+    the space group, most commonly an inversion twin (TWIN with no matrix, or
+    TWIN -1 0 0 0 -1 0 0 0 -1) in a centrosymmetric group. Both twin domains
+    then give identical intensities, the data say nothing about BASF, and its
+    row of the normal matrix is zero (seen on a P-1 structure with BASF 0.75,
+    27 Nov 2026).
+    """
+    if not self.twin_components:
+      return None
+    # BASF numbering: batch scale factors (twin_fractions) come first
+    n_batch = len(self.twin_fractions or ())
+    sg = self.xray_structure().space_group()
+    rotations = set(tuple(op.r().as_double()) for op in sg.all_ops())
+    for i, twin in enumerate(self.twin_components):
+      if not twin.grad:
+        continue
+      law = tuple(twin.twin_law.as_double())
+      if law not in rotations:
+        continue
+      sg_symbol = sg.type().lookup_symbol()
+      is_inversion = law == (-1, 0, 0, 0, -1, 0, 0, 0, -1)
+      if is_inversion:
+        what = "the inversion twin law"
+        why = ("%s is centrosymmetric, so the inverted domain gives exactly the "
+               "same intensities as the main one." % sg_symbol)
+      else:
+        what = "twin law %s" % " ".join("%g" % v for v in law)
+        why = ("this matrix is a symmetry operation of %s, so the twin domain "
+               "gives exactly the same intensities as the main one." % sg_symbol)
+      return [
+        "Refinement failed: BASF %d (twin fraction for %s) cannot be "
+        "determined." % (n_batch + i + 1, what),
+        "  The reason: %s" % why,
+        "  The data say nothing about this fraction. Remove the TWIN and BASF "
+        "instructions (or use a twin law that is not a symmetry of the space "
+        "group) and refine again.",
+      ]
+    return None
 
   def _annotate_parameter_indices(self, message):
     """ Name the parameters any indices in a cctbx error message refer to.
@@ -2229,7 +2283,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
     #cif_block['_shelx_F_squared_multiplier'] = "%.3f" %(multiplier)
     dn = OV.GetParam("snum.cif.dataname", None)
     if not dn:
-      dn = OV.FileName().replace(' ', '')
+      dn = OV.StructureName().replace(' ', '')
     cif[dn] = cif_block
 
     return cif, fmt_str
@@ -2690,7 +2744,15 @@ class FullMatrixRefine(OlexCctbxAdapter):
         fo2 = fo2.customized_copy(space_group_info=sgtbx.space_group_info(self.space_group))
         fo2 = fo2.merge_equivalents(algorithm="shelx").array().map_to_asu()
         f_calc = f_calc.customized_copy(crystal_symmetry=fo2.crystal_symmetry())
-        f_calc = f_calc.common_set(fo2)
+        # fo2 is now in the asymmetric unit of the full space group, f_calc is
+        # not: an F_calc held as -h would be lost by common_set, and fo2 would
+        # be left longer than f_calc (range error in compute_weights)
+        f_calc = f_calc.select(f_calc.unique_under_symmetry_selection())\
+          .map_to_asu().common_set(fo2)
+        if f_calc.size() != fo2.size():
+          print("Difference map: %d of %d reflections have no F_calc, left out"
+                % (fo2.size() - f_calc.size(), fo2.size()))
+          fo2 = fo2.common_set(f_calc)
         rescale = True
       if self.f_mask:
         f_mask = self.f_mask.common_set(f_calc)
@@ -3101,6 +3163,10 @@ class FullMatrixRefine(OlexCctbxAdapter):
           " ".join("%.4f" % float(x) for x in weight)))
       return '\n'.join(out)
     def chirality():
+      # rsa() took 54 s after every refinement of a small Cs/Zn structure
+      # (2026-11-26, metal centres): opt-in, user.refinement.oxl_chirality
+      if not OV.GetParam('user.refinement.oxl_chirality', False):
+        return "not listed (switch on with user.refinement.oxl_chirality); rsa() gives them on request"
       # CIP descriptors for every stereocentre cost 43 s of a 180 s refine 2 on a
       # 1364-atom protein (30OR) and are not read there; listed up to this size
       n = self.xray_structure().scatterers().size()
@@ -3360,7 +3426,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
     if hasattr(self, 'oxl_hole'):
       sections.append(("Difference electron density, peaks and holes", peaks))
     with open(OV.file_ChangeExt(OV.FileFull(), 'oxl'), 'w') as f:
-      print("olex2.refine listing for %s" % OV.FileName(), file=f)
+      print("olex2.refine listing for %s" % OV.StructureName(), file=f)
       for title, make in sections:
         print("\n%s\n%s" % (title, '-'*len(title)), file=f)
         try:
@@ -3472,7 +3538,7 @@ def write_diagnostics_stuff(f_calc):
     d.setdefault('values', b)
     d.setdefault('indices', indices)
     d.setdefault('method', method)
-    d.setdefault('structure', OV.FileName())
+    d.setdefault('structure', OV.StructureName())
     out = open( '%s.pickle' %name, 'wb')
     pickle.dump(d, out)
     out.close()

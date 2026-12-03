@@ -644,7 +644,7 @@ class Graph(ArgumentParser):
 
     import plotly.graph_objs as go
     title = title_replace("%s for <b>%s</b>" %(self.graphInfo.get('Title'), self.graphInfo.get('TopRightTitle')))
-    name= "%s_%s" %(OV.FileName(), self.graphInfo.get('pop_html'))
+    name= "%s_%s" %(OV.StructureName(), self.graphInfo.get('pop_html'))
 
     #self.graphX = 1200
     #self.graphY = 800
@@ -1848,7 +1848,7 @@ class Analysis(Graph):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
 
     ## This used to just be the filename; not so good for mulit-structure CIFs!
     _ = ""
@@ -1873,7 +1873,7 @@ class Analysis(Graph):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
     self.datadir = OV.DataDir()
     self.data = {}
     fun = f
@@ -2153,7 +2153,7 @@ class Analysis(Graph):
   def output_data_as_csv(self, filename=None):
     from iotbx import csv_utils
     if filename is None:
-      filename = '%s-%s.csv' %(self.filename,self.item)
+      filename = '%s-%s.csv' %(OV.ModelSrc(),self.item)  # the structure, not a combined CIF
     filefull = '%s/%s' %(self.filepath,filename)
     f = open(filefull, 'w')
     for dataset in list(self.data.values()):
@@ -2322,7 +2322,7 @@ class WilsonPlot(Analysis):
       self.cctbx_wilson_statistics()
     else:
       olex.m('wilson -b=%i -p' %self.params.wilson_plot.n_bins)
-      filepath = "%s/%s.%s.csv" %(self.filepath,self.filename,"wilson")
+      filepath = "%s/%s.%s.csv" %(self.filepath,OV.FileName(),"wilson")
       self.get_simple_x_y_pair_data_from_file(filepath)
     self.make_empty_graph(axis_x = True)
     self.draw_pairs(reverse_y = True, no_negatives=False)
@@ -4256,31 +4256,13 @@ class HealthOfStructure():
     try:
       self.hkl_stats['MeanIOverSigma'] = 1/self.hkl_stats['Rsigma'] if self.hkl_stats['Rsigma'] else 0
       min_d = self.hkl_stats['MinD']
-      # Respect explicit SHEL/OMIT limits from INS so HOS d_min matches refinement limits.
-      try:
-        shel = olx.Ins('SHEL')
-      except Exception:
-        shel = "n/a"
-      if shel and shel != "n/a":
-        try:
-          shel_d = float(str(shel).split()[-1])
-          if shel_d > 0:
-            min_d = max(min_d, shel_d)
-        except Exception:
-          pass
-      try:
-        omit = olx.Ins('OMIT')
-      except Exception:
-        omit = "n/a"
-      if omit and omit != "n/a":
-        try:
-          omit_theta = float(str(omit).split()[-1])
-          from cctbx import uctbx
-          omit_d = uctbx.two_theta_as_d(omit_theta, self.radiation, deg=True)
-          if omit_d > 0:
-            min_d = max(min_d, omit_d)
-        except Exception:
-          pass
+      # The core already filters by SHEL and OMIT s 2theta: MinD is the d min
+      # of the data used, and LimDmin its (sorted) high-resolution limit.
+      # Do not parse the INS line here: 'SHEL 0.85 41' (reversed order, which
+      # SHELXL accepts) made the last number, 41 A, the d min.
+      lim_d = self.hkl_stats.get('LimDmin', 0)
+      if lim_d and lim_d > 0:
+        min_d = max(min_d, lim_d)
       self.hkl_stats['MinD'] = min_d
       self.theta_max = math.asin(min(1, self.radiation/(2*min_d)))*180/math.pi if min_d else 180
       if olx.IsFileType("ires") == 'true':
@@ -4297,9 +4279,26 @@ class HealthOfStructure():
       # adjust to the dataset theta max if needed
       if self.theta_max < self.theta_full:
         self.theta_full = self. theta_max
+      # Completeness can come back as '-nan(ind)' (seen on a P-1 structure with
+      # an inversion TWIN after a failed refinement). Leave such a value out:
+      # make_hos_images shows "n/a" for it, and the rest of the stats survive.
+      bad_completeness = []
       for x in (('full', self.theta_full), ('max', self.theta_max)):
-        self.hkl_stats['Completeness_laue_%s' %x[0]] = float(olx.xf.rm.Completeness(x[1]*2,True))
-        self.hkl_stats['Completeness_point_%s' %x[0]] = float(olx.xf.rm.Completeness(x[1]*2,False))
+        for kind, laue in (('laue', True), ('point', False)):
+          key = 'Completeness_%s_%s' %(kind, x[0])
+          raw = olx.xf.rm.Completeness(x[1]*2, laue)
+          try:
+            val = float(raw)
+          except (TypeError, ValueError):
+            val = float('nan')
+          if math.isnan(val):
+            self.hkl_stats.pop(key, None)
+            bad_completeness.append(key)
+          else:
+            self.hkl_stats[key] = val
+      if bad_completeness:
+        print("HOS: data completeness could not be calculated for this "
+              "structure (got '%s'); it is shown as n/a." %raw)
 
       # HKLF2 requires BASF-aware detwinning/scaling before merging statistics.
       # HOS defaults to olex_core stats, so override here with adapter-based values.
@@ -4930,7 +4929,16 @@ class HealthOfStructure():
         self.hkl_stats[laue_name] = 0
         self.hkl_stats[point_name] = 0
 
-      value_display = "%.1f" %(self.hkl_stats[laue_name]*100)
+      completeness_missing = (laue_name not in self.hkl_stats
+                              or point_name not in self.hkl_stats)
+      if completeness_missing:
+        # not calculable (see get_info_from_hkl_stats): grey bar, "n/a"
+        self.hkl_stats.setdefault(laue_name, 0)
+        self.hkl_stats.setdefault(point_name, 0)
+        value_display_extra = ""
+        value_display = "n/a"
+      else:
+        value_display = "%.1f" %(self.hkl_stats[laue_name]*100)
       value_display = value_display.replace("100.0", "100")
       value_display_extra = value_display_extra.replace("100.0", "100")
       if self.resolution_type == "full":

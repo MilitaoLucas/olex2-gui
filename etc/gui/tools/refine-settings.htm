@@ -156,7 +156,7 @@ $-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- ==================================== SOLVENT MASKING INTERFACE BEGIN == -->
-<!-- One row: Mask | program | Update Mask | Occ. | solvent r | trunc. (shrink r for Flat).
+<!-- One row: Mask | program | Update | Occ. | solvent r | trunc. (shrink r for Flat).
      Every cell has an explicit width and the labels are kept short, the sum stays
      below 100%: unsized cells once pushed the truncation input off the panel.
      Each <ignore> holds complete cells only and the row is closed exactly once,
@@ -203,14 +203,14 @@ Solvent masking is currently ignored for ED Dynamical Refinement
     "onchange=spy.change_hklsrc_according_to_mask_prg(html.GetValue('~name~'), gui)>>html.Update()",
     "bgcolor=GetVar(HtmlTableGroupBgColour)",
     "disabled=spy.gui.IsEDRefinement()",
-    "td1=<td width=17%>"
+    "td1=<td width=14%>"
     )
   $-
 
   $+
     html.Snippet("gui/snippets/input-checkbox-td",
     "name=SNUM_REFINEMENT_RECOMPUTE_MASK_BEFORE_REFINEMENT",
-    "label=Update Mask",
+    "label=Update ",
     "checked=spy.GetParam('snum.refinement.recompute_mask_before_refinement')",
     "oncheck=spy.SetMasking(html.GetState(~name~))>>
 spy.SetParam('snum.refinement.recompute_mask_before_refinement','true')>>
