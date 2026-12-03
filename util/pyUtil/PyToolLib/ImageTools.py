@@ -1344,7 +1344,22 @@ class ImageTools(FontInstances):
     image.paste(Image.new('RGBA', (size, size), colour), (l, t), mask)
     return image
 
-  def create_arrows(self, image, draw, height, direction, colour, type='simple', h_space=4, v_space=4, offset_y=0, char_pos=(0, 0), char_char="+", width=10, align='left', scale=1.0, disc_colour=None, top_bar=0):
+  @staticmethod
+  def cbtn_background(image, x, top_bar=0):
+    """The button background (r, g, b) behind the open/close mark: the
+    pixel at x, halfway down the space below the top bar."""
+    w, h = image.size
+    px = image.getpixel((min(w - 1, max(0, int(x))), min(h - 1, int((top_bar + h) / 2.0))))
+    if not isinstance(px, tuple):
+      px = (px, px, px)
+    return tuple(px[:3])
+
+  @staticmethod
+  def is_light_rgb(rgb):
+    r, g, b = rgb[:3]
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 >= 0.5
+
+  def create_arrows(self, image, draw, height, direction, colour, type='simple', h_space=4, v_space=4, offset_y=0, char_pos=(0, 0), char_char="+", width=10, align='left', scale=1.0, disc_colour=None, top_bar=0, state=None):
     if align == 'right':
       adval_parameter = OV.GetParam('gui.timage.adval')
       adval = int(round(adval_parameter * scale, 0))
@@ -1433,12 +1448,60 @@ class ImageTools(FontInstances):
       r = width - pad
 
       mark = self.get_PIL_image_from_olex_VFS('%s_raw.png' % direction)
+      # ring and arrow as two layers (flat or classic set, gui.theme.icons.
+      # mark_layers), painted apart below in the skin's icon colours; the
+      # mark is then only their outline, for size and place
+      from gui.theme import icons as theme_icons
+      layers = theme_icons.mark_layers('%s_raw.png' % direction)
+      if layers:
+        mark = Image.new('RGBA', layers['ring'].size, (0, 0, 0, 0))
+        mark.putalpha(ImageChops.lighter(layers['ring'], layers['arrow']))
 
       # the mark's square: the image height less the pads; under a bar on top
       # (top_bar, image pixels) its bottom stays and its top sits right under
       # the bar, the same share of the button at every GUI scale
       mark_size = int(image.size[1] - (pad*scale*2))
-      if top_bar:
+      # disc_L and ring_mix: None (auto) follows the button background
+      # behind the mark (light or dark); size and place are the same (2026-12-02)
+      back = self.cbtn_background(image, l + mark_size / 2.0, top_bar)
+      light = self.is_light_rgb(back)
+
+      def auto(name, on_light, on_dark):
+        v = OV.GetParam('gui.timage.cbtn.%s' % name)
+        return (on_light if light else on_dark) if v is None else v
+
+      if not OV.GetParam('gui.timage.cbtn.disc_fill', True):
+        disc_colour = None
+      elif disc_colour:
+        # the inside of the ring: on light buttons the button background, on
+        # dark ones the bar colour, both a little darker (gui.timage.cbtn.disc_L)
+        disc_colour = self.adjust_colour(back if light else disc_colour,
+                                         luminosity=auto('disc_L', 0.93, 0.85))
+      ring = mark.split()[3].point(lambda v: 255 if v > 128 else 0).getbbox() if (mark and top_bar and mark.mode == 'RGBA') else None
+      if ring:
+        # under a bar on top: the ring itself (not its sprite cell, which has
+        # a margin) fills the space below the bar, less gui.timage.cbtn.
+        # disc_margin screen pixels all round, centred there; same middle across
+        margin = (OV.GetParam('gui.timage.cbtn.disc_margin', 1) or 0) * scale
+        space = image.size[1] - top_bar
+        want = max(4, space - 2 * margin)
+        mw, mh = mark.size
+        cell = want / (float(max(ring[2] - ring[0], ring[3] - ring[1])) / mw)
+        mid_x = l + mark_size / 2.0
+        l = mid_x - cell * (ring[0] + ring[2]) / 2.0 / mw
+        # gui.timage.cbtn.disc_nudge: screen pixels up from the centre (1x, 2026-11-26)
+        nudge = (OV.GetParam('gui.timage.cbtn.disc_nudge', 1) or 0) * scale
+        t = top_bar + space / 2.0 - cell * (ring[1] + ring[3]) / 2.0 / mh - nudge
+        # gui.timage.cbtn.disc_top: screen pixels off the top of the ring,
+        # its bottom and right edges stay where they are
+        inset = (OV.GetParam('gui.timage.cbtn.disc_top', 1) or 0) * scale
+        if inset and inset < want:
+          shrink = cell * inset / float(want)
+          l += shrink * ring[2] / float(mw)
+          t += shrink * ring[3] / float(mh)
+          cell -= shrink
+        mark_size = int(round(cell))
+      elif top_bar:
         bottom = t + mark_size
         new_size = max(4, int(bottom - top_bar))
         l += (mark_size - new_size) / 2.0  # same middle across
@@ -1466,8 +1529,33 @@ class ImageTools(FontInstances):
         watermark = True
         if watermark:
           _ = mark_size
-          mark = mark.resize((_,_), Image.LANCZOS)
-          image = self.watermark(image, mark, (int(round(l)), int(round(t))), opacity=1)
+          pos = (int(round(l)), int(round(t)))
+          opacity = 1.0
+          if layers:
+            # the ring: the button background mixed towards the button's text
+            # colour (gui.timage.cbtn.ring_mix), so it is lighter than a dark
+            # button and shows on a grey one; the arrow in full colour.  Open
+            # (state on): ring and arrow in the highlight colour
+            text = OV.GetParam('gui.timage.cbtn.font_colour')
+            text = text.rgb if text is not None else ((0, 0, 0) if light else (255, 255, 255))
+            mix = min(1.0, max(0.0, float(auto('ring_mix', 0.65, 0.45))))
+            ring_colour = tuple(int(round(b + (f - b) * mix)) for b, f in zip(back, text[:3]))
+            arrow_colour = layers['arrow_colour']
+            if state in ('on', 'hoveron'):
+              ring_colour = arrow_colour = OV.GetParam('gui.html.highlight_colour').rgb
+            if image.mode != 'RGBA':
+              image = image.convert('RGBA')
+            for cover, colour, strength in ((layers['ring'], ring_colour, opacity),
+                                            (layers['arrow'], arrow_colour, 1.0)):
+              a = cover.resize((_, _), Image.LANCZOS)
+              if strength < 1:
+                a = a.point(lambda v, s=strength: int(round(v * s)))
+              layer = Image.new('RGBA', (_, _), tuple(colour[:3]) + (255,))
+              layer.putalpha(a)
+              image.alpha_composite(layer, pos)
+          else:
+            mark = mark.resize((_,_), Image.LANCZOS)
+            image = self.watermark(image, mark, pos, opacity=opacity)
         else:
           mark_colouriszed = self.colourize(mark, (0, 0, 0), self.params.html.base_colour.rgb)
           IM = Image.new('RGBA', mark.size)

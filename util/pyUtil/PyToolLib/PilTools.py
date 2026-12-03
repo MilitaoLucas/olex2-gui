@@ -3075,10 +3075,13 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       sidefill = bar_fill
       if 'arrow' in arrows and OV.GetParam('gui.timage.cbtn.arrow_disc', False):
         disc_colour = fill
+        # under a bar on top the disc takes the bar's colour
+        # (gui.timage.cbtn.disc_bar; False: the darker state colour as before)
+        if side == 'top' and OV.GetParam('gui.timage.cbtn.disc_bar', True):
+          disc_colour = bar_fill
       # a bar on top (cbtn style 'tab') is drawn as well as the disc
       if disc_colour is None or side == 'top':
         image = IT.add_whitespace(image=image, side=side, weight=weight * self.scale, colour = sidefill, overwrite=True)
-
     if 'arrow' in arrows:
       draw = ImageDraw.Draw(image)
       direction = "up"
@@ -3108,7 +3111,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         else:
           fill = IT.adjust_colour(fill,luminosity = 0.8)
       top_bar = self.top_bar_px(arrows) * self.scale if 'bar:top' in arrows else 0
-      image = IT.create_arrows(image, draw, height, direction=direction, colour=fill, type='dots', align = align, width=width, scale=scale, disc_colour=disc_colour, top_bar=top_bar)
+      image = IT.create_arrows(image, draw, height, direction=direction, colour=fill, type='dots', align = align, width=width, scale=scale, disc_colour=disc_colour, top_bar=top_bar, state=state)
 
     if 'char' in arrows:
       draw = ImageDraw.Draw(image)

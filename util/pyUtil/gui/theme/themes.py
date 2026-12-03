@@ -346,10 +346,18 @@ def use(name=None, look=None):
   flat = compose(package, shown)
   shipped = os.path.normcase(os.path.normpath(entry['dir'])).startswith(
     os.path.normcase(os.path.normpath(shipped_dir())))
-  if not apply_flat(flat, name, entry['dir'] if entry['kind'] == 'package' else None, shipped):
-    return False
+  # set before applying: icons.sprite_path() looks for the sprite of the theme in use
+  before = (OV.GetParam('user.theme.name'), OV.GetParam('user.theme.look'))
+  # the other look of the same theme keeps the icon set the user chose
+  # (Settings): only a change of theme brings the theme's own set
+  if before[0] == name:
+    flat.pop('icon_set', None)
   OV.SetParam('user.theme.name', name)
   OV.SetParam('user.theme.look', look)  # the wish stays, also if this theme lacks it
+  if not apply_flat(flat, name, entry['dir'] if entry['kind'] == 'package' else None, shipped):
+    OV.SetParam('user.theme.name', before[0])
+    OV.SetParam('user.theme.look', before[1])
+    return False
   olex.m('spy.SaveUserParams()')
   return True
 
