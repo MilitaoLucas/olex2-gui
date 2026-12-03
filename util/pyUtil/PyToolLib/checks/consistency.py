@@ -228,14 +228,28 @@ def sha256(path):
   return h.hexdigest()
 
 
+def file_label(name):
+  """The file name alone: the CIF may record a full path (NoSpherA2 writes the .tsc's Windows path, in CIF text
+  often with doubled backslashes), which is no use in a note and too long for a panel line."""
+  n = (name or "").replace("\\\\", "\\").strip().rstrip("\\/")
+  return n.replace("\\", "/").split("/")[-1] or (name or "")
+
+
 def form_factor_table(cd):
-  """The tsc/tscb the CIF names, with its verification; None for spherical refinements."""
+  """The tsc/tscb the CIF names, with its verification; None for spherical refinements. file is the file's
+  name only; it is looked for where the CIF says, else next to the CIF (a CIF from another machine)."""
   s = cd.nsa2_settings()
   if s.get("use_aspherical") != "True":
     return None
   name = (s.get("file") or s.get("source") or "").strip()
-  p = os.path.join(cd.folder, name) if name else None
-  info = dict(file=name, cif_sha=s.get("file_hash"), sha=None, present=bool(p and os.path.isfile(p)))
+  label = file_label(name)
+  p = None
+  for c in ([os.path.join(cd.folder, name.replace("\\\\", "\\")), os.path.join(cd.folder, label)] if name else []):
+    if os.path.isfile(c):
+      p = c
+      break
+  info = dict(file=label, path=p or name.replace("\\\\", "\\"), cif_sha=s.get("file_hash"), sha=None,
+              present=bool(p))
   if info["present"]:
     info["sha"] = sha256(p)
   info["ok"] = bool(info["sha"] and info["cif_sha"] and info["sha"] == info["cif_sha"])
@@ -247,10 +261,11 @@ def tsc_belongs(cd, out):
   t = form_factor_table(cd)
   if t is None:
     raise Skip("not an aspherical (NoSpherA2) refinement")
+  where = dict(file=t["file"], path=t["path"])   # the note names the file; tools may show the path (CifPlus: a button)
   if not t["present"]:
-    _add(out, "tsc", "Form-factor table %s" % (t["file"] or "?"), False, "not found next to the CIF")
+    _add(out, "tsc", "Form-factor table %s" % (t["file"] or "?"), False, "not found next to the CIF", values=where)
   elif not t["cif_sha"]:
-    _add(out, "tsc", "Form-factor table %s" % t["file"], False, "the CIF records no hash for it", "info")
+    _add(out, "tsc", "Form-factor table %s" % t["file"], False, "the CIF records no hash for it", "info", values=where)
   else:
     _add(out, "tsc", "Form-factor table %s is the one the CIF names" % t["file"], t["ok"],
-         "file sha256 %s…, CIF records %s…" % (t["sha"][:12], t["cif_sha"][:12]))
+         "file sha256 %s…, CIF records %s…" % (t["sha"][:12], t["cif_sha"][:12]), values=where)

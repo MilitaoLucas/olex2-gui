@@ -500,3 +500,16 @@ class TestPlatonFormula(unittest.TestCase):
     self.assertTrue(same_formula("C58 H67 Al2 B4 F56 N4 O6 Y [+ solvent]", "C58 H67 Al2 B4 F56 N4 O6 Y"))
     self.assertFalse(same_formula("C6 H12 O6", "C6 H10 O6"))
     self.assertFalse(same_formula("C6 H12 O6", "C6 H12 O6 N"))
+
+
+class TestFileLabel(unittest.TestCase):
+  """The form-factor note names the file, not the full path the CIF records (it widened the CifPlus panel)."""
+
+  def test_path_to_name(self):
+    from checks.consistency import file_label
+    doubled = "C:" + "\\\\".join(["", "Users", "Horst", "RSC", "System_2", "x.tsc"])   # as NoSpherA2 writes it in the CIF
+    self.assertEqual(file_label(doubled), "x.tsc")
+    self.assertEqual(file_label("C:\\Users\\Horst\\x.tscb"), "x.tscb")
+    self.assertEqual(file_label("/home/me/run/x.tsc"), "x.tsc")
+    self.assertEqual(file_label("x.tsc"), "x.tsc")
+    self.assertEqual(file_label(""), "")
