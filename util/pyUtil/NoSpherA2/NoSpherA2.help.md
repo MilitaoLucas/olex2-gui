@@ -83,7 +83,7 @@ All the settings for calculating the .tsc file are found under this tool tab. Th
 Some parts of the NoSpherA2 interface are hidden by default and switched on per user. Each has its own flag in the **user.NoSpherA2** scope, set from the console with **spy.SetParam('user.NoSpherA2.&lt;flag&gt;', True)** followed by **html.Update()**, or in your user phil file:
 
 - **show\_OCC** - offers **OCC**, the wavefunction code compiled into NoSpherA2, in the source list.
-- **show\_partitioning** - shows the **Partitioning** row (the partitioning scheme of the density).
+- **show\_partitioning** - adds the experimental **TFVC** scheme to the **Partitioning** row.
 - **show\_broken\_sym** - shows the **Broken Symmetry** switch in the **Molecule** box (ORCA).
 - **show\_CE** - shows the **Energies** row (SALTED interaction energies) in NoSpherA2 Properties.
 - **show\_XCW** - shows the **NoSpherA2 XCW** block for X-ray constrained wavefunction fitting (see below).
@@ -225,7 +225,7 @@ In this example, interactions between PARTs 1 and 2 would be unphysical, each PA
 <font color='red'>**IMPORTANT: Superposition of two atoms with partial occupancy freely refined without assignment to PARTs will lead to SEVERE problems during the wavefunction calculation, as this will involves two overlapping atoms. In such cases, the SCF wavefunction calculation will most probably fail, but in any case, it will NEVER give reasonable results!**</font>
 
 # NoSpherA2 Partitioning
-Experimental, shown with **show\_partitioning** (see **NoSpherA2 Options**). **Scheme** chooses how the molecular density is divided into atoms: **Hirshfeld** is the default of HAR. With **RI-Fit** the density is fitted in an auxiliary basis (**Aux.**), and **Restrain** can restrain the fitted atomic densities to another partitioning, up to multipole order **Max l** (charges only for Nuclear, Mulliken and Sanderson).
+**Scheme** chooses how the molecular density is divided into atoms: **Hirshfeld** is the default of HAR; **EMBIS**, **MBIS**, **RI-Fit** and **Becke** are the alternatives (TFVC only with **show\_partitioning**, see **NoSpherA2 Options**). With **RI-Fit** the density is fitted in an auxiliary basis (**Aux.**), and **Restrain** can restrain the fitted atomic densities to another partitioning, up to multipole order **Max l** (charges only for Nuclear, Mulliken and Sanderson).
 
 # NoSpherA2 Fragments
 Options of fragment HAR (fragHAR), which calculates the wavefunction of the structure in capped fragments. **Rad. tol.** is the tolerance in &Aring; added to the sum of covalent radii when bonded neighbours are searched for the caps. **Test Frags.** tests the fragments that are built, **H-bond** includes hydrogen-bonded neighbours in the caps and **Min. H-bond** keeps only the minimal set of them.

@@ -158,6 +158,9 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
   # and its electron count must allow the multiplicity
   import numpy as np
   import olex_core
+  from collections import Counter
+  from math import gcd
+  from functools import reduce
   from crystal_energies import _cell_matrix, _floats, _radius
   lines = open(xyz_fn).read().splitlines()
   n = int(lines[0])
@@ -207,20 +210,28 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
   if cut.any():
     pairs = ["%s(%d)-%s" % (el[i], i + 1, lab[src[k]]) for i, k in zip(*np.nonzero(cut))]
     warnings.append("%d bonds lead out of the fragment (grow it, or accept for a polymer): %s" % (len(pairs), " ".join(pairs[:8])))
-  # separate molecules in one wavefunction: a packed cluster, or a salt/solvate that wants PARTs or Hybrid
+  # ions and solvent molecules belong in one wavefunction (also 1:2 and the like); only n copies of the whole unit mean a packed model
   B = (np.linalg.norm(X[:, None, :] - X[None, :, :], axis=2) < rx[:, None] + rx[None, :] + 0.4)
-  comp, seen = 0, set()
+  comps, seen = [], set()
   for i in range(n):
     if i in seen:
       continue
-    comp, todo = comp + 1, [i]
+    c, todo = [], [i]
     while todo:
       j = todo.pop()
       if j not in seen:
         seen.add(j)
+        c.append(j)
         todo.extend(np.nonzero(B[j])[0])
-  if comp > 1:
-    warnings.append("the fragment is %d separate molecules in one wavefunction (fuse a packed model; salts and solvates want PARTs or Hybrid)" % comp)
+    comps.append(c)
+  site = src[D.argmin(axis=1)]
+  copies = reduce(gcd, Counter(tuple(sorted(site[c])) for c in comps).values())
+  if copies > 1:
+    warnings.append("the fragment is %d symmetry copies of one formula unit (fuse a packed model)" % copies)
+  def hill(c):
+    k = Counter(el[i] for i in c)
+    order = (["C", "H"] if "C" in k else []) + sorted(e for e in k if "C" not in k or e not in ("C", "H"))
+    return "".join(e + (str(k[e]) if k[e] > 1 else "") for e in order)
   for w in warnings:
     olx.Echo("Fragment check: " + w, m="warning")
   if not parity:
@@ -229,7 +240,7 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
   mult = int(nsa2_get_param('multiplicity') if mult is None else mult)
   ne = sum(ELEMENTS_BY_SYMBOL.get(e, 0) for e in el) - charge
   if (ne + mult) % 2 == 0:
-    msg = "the fragment has %d electrons with charge %d, multiplicity %d is impossible" % (ne, charge, mult)
+    msg = "the fragment %s has %d electrons with charge %d, multiplicity %d is impossible" % (" + ".join(hill(c) for c in comps), ne, charge, mult)
     olx.Echo("Fragment check: " + msg, m="error")
     OV.SetVar('NoSpherA2-Error', "Multiplicity")
     raise NameError(msg)
@@ -1173,11 +1184,11 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
       amp = float(efield[1:])
       direction = efield[0]
       if direction == "x":
-        scf_block += f"    EField {amp}, 0.0, 0.0"
+        scf_block += f"    EField {amp}, 0.0, 0.0\n"
       elif direction == "y":
-        scf_block += f"    EField 0.0, {amp}, 0.0"
+        scf_block += f"    EField 0.0, {amp}, 0.0\n"
       elif direction == "z":
-        scf_block += f"    EField 0.0, 0.0, {amp}"
+        scf_block += f"    EField 0.0, 0.0, {amp}\n"
       if direction != "0":
         scf_block += "   Guess MORead\n   MOInp \"zero.gbw\"\n"
     if Full_HAR:

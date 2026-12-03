@@ -540,18 +540,19 @@ def wsl_distro_cell(span=2):
   return g_field("WSL", _param_combo("NoSpherA2_WSL_distro@refine", "spy.NoSpherA2.get_distro_list()", "distro"), span)
 
 def partitioning_scheme_line():
-  if OV.GetParam('user.NoSpherA2.show_partitioning') != True:
-    return ""
-  ri_fit = nsa2_get_param('NoSpherA2_Partition') == "RI-Fit"
+  # TFVC only with show_partitioning (guru mode), or when it is already chosen
+  guru = OV.GetParam('user.NoSpherA2.show_partitioning') == True
+  part = nsa2_get_param('NoSpherA2_Partition')
+  schemes = "Hirshfeld;EMBIS;MBIS;RI-Fit;Becke" + (";TFVC" if guru or part == "TFVC" else "")
   rows = [[g_field("Scheme", _param_combo("NoSpherA2_partitioning_scheme@refine",
-                                           "'Hirshfeld;RI-Fit;TFVC;Becke;MBIS;EMBIS'",
-                                           "NoSpherA2_Partition", update=True))]]
-  if ri_fit:
+                                           "'%s'" % schemes, "NoSpherA2_Partition", update=True))]]
+  if part == "RI-Fit":
     rows[0].append(g_field("Aux.", _param_combo("NoSpherA2_Aux_basis@refine",
                                                  "auto;combo_basis_fit;def2_universal_jkfit;def2_universal_jfit;def2_svp_rifit;hgbsp3_7;def2_qzvppd_rifit;tzvp_jkfit;cc-pvqz-jkfit",
                                                  "auxiliary_basis", update=True), span=2))
+    tfvc = "TFVC;" if guru or nsa2_get_param('RI_restraint') == "TFVC" else ""
     restrain = [g_field("Restrain", _param_combo("NoSpherA2_RI_restraint@refine",
-                                                  "'Off;Hirshfeld;TFVC;MBIS;EMBIS;Nuclear;Mulliken;Sanderson'",
+                                                  "'Off;Hirshfeld;%sMBIS;EMBIS;Nuclear;Mulliken;Sanderson'" % tfvc,
                                                   "RI_restraint", update=True))]
     # Nuclear, Mulliken and Sanderson only restrain charges, NoSpherA2 ignores the order for them
     if nsa2_get_param('RI_restraint') in ("Hirshfeld", "TFVC", "MBIS", "EMBIS"):
@@ -881,7 +882,7 @@ def make_XCW_GUI():
        _xcw_text("start", "&lambda; Start", "start", 12, 14) + \
        _xcw_text("step", "Step", "step_size", 8, 14) + \
        _xcw_text("end", "End", "end", 7, 14) + \
-       "<td width='31%'></td>" + \
+       _xcw_combo("weight", "Weight", "weight", "sigma;shelx;shelx_opt;unit;stl;chebyshev_opt;robust;refinement", 10, 21) + \
        end_line()
   # SCF presets
   t += begin_new_line("NoSpherA2_XCW", "4") + \

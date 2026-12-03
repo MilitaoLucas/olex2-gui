@@ -187,6 +187,23 @@ class NoSpherA2GridTestCase(unittest.TestCase):
           kwargs = {"ptb": True} if name in self.WITH_PTB else {}
           self.assertGrid(self.render(name, **kwargs), "%s on=%s disordered=%s" % (name, on, disordered))
 
+  def test_partitioning_hides_tfvc_outside_guru_mode(self):
+    for guru, part, tfvc in ((False, "Hirshfeld", False), (True, "Hirshfeld", True), (False, "TFVC", True)):
+      self.params = {"user.NoSpherA2.show_partitioning": guru, "NoSpherA2_Partition": part}
+      items = _Inputs(self.render("partitioning_scheme_line")).inputs["NoSpherA2_partitioning_scheme@refine"]["items"]
+      self.assertIn("Hirshfeld;EMBIS;MBIS;RI-Fit;Becke", items)
+      self.assertEqual("TFVC" in items, tfvc, (guru, part))
+
+  def test_orca_embedding_without_guru_mode(self):
+    # Embed for every user on an ordered structure, Mol/Ion once it is ticked, nothing with disorder
+    for embed, disordered, shown in ((False, False, ("NoSpherA2_ORCA_embedding@refine",)),
+                                     (True, False, ("NoSpherA2_ORCA_embedding@refine", "NoSpherA2_ORCA_embedding_type@refine")),
+                                     (True, True, ())):
+      self.params, self.disordered = {"ORCA_USE_CRYSTAL_QMMM": embed}, disordered
+      inputs = _Inputs(self.render("make_ORCA_GUI", new_ORCA=True)).inputs
+      for name in ("NoSpherA2_ORCA_embedding@refine", "NoSpherA2_ORCA_embedding_type@refine"):
+        self.assertEqual(name in inputs, name in shown, (embed, disordered, name))
+
   def test_hybrid_parts_fill_the_grid(self):
     for software in ("  ORCA", "  pySCF", "ELMOdb", "  discamb"):
       self.params = {"parts": [0, 1, 2], "Hybrid.software_Part1": software,
