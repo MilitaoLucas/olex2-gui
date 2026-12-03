@@ -57,6 +57,8 @@ SIZE_PATTERNS = (
   'gui.timage.*.info_circle',
   'gui.timage.*.width_adjust',
   'gui.timage.*.filefullinfo_size',
+  # the space group in the sNum title: its font sizes are fixed px x this
+  'gui.timage.*.sginfo_scale',
   'gui.timage.*.type_band_height',
   'gui.timage.*.type_band_period',
   'gui.css.*.font_size',
@@ -87,8 +89,10 @@ OLEX2_FONT_SIZES = (8, 28)
 
 # the centred text in the panel images sat low after rounding at some steps
 # (gui.timage.text_nudge, screen pixels up; 1.25x seen 2026-11-25); a value
-# a skin or theme sets itself is left alone
-TEXT_NUDGE = {1.25: 1}
+# a skin or theme sets itself is left alone.  Per type (timage.<type>.
+# text_nudge) the value is added to the global one: h3 sat high with it
+# (1.25x, 2026-11-26)
+TEXT_NUDGE = {1.25: {'timage.text_nudge': 1, 'timage.h3.text_nudge': -1}}
 
 # panel widths at which the HTML text gets one step larger or smaller
 # (gui/skin export_parameters): moved with the panel, so the steps above are
@@ -192,9 +196,12 @@ def scaled_values(pairs, factor):
       new = _times(value, factor)
     if new is not None and new != value:
       out[name[len('gui.'):]] = new
-  nudge = TEXT_NUDGE.get(factor)
-  if nudge and not dict(pairs).get('gui.timage.text_nudge'):
-    out['timage.text_nudge'] = nudge
+  values = dict(pairs)
+  for key, nudge in TEXT_NUDGE.get(factor, {}).items():
+    name = 'gui.' + key
+    # only a declared parameter (an older gui.params has no per-type one)
+    if name in values and not values[name]:
+      out[key] = nudge
   return out
 
 

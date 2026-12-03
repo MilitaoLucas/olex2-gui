@@ -1017,11 +1017,13 @@ class ImageTools(FontInstances):
                          getXY_only=False,
                          scale=1,
                          centre_height=None,
-                         centre_top=0):
+                         centre_top=0,
+                         extra_nudge=0):
     """centre_height: the capitals are centred in an image of this height
     (pixels, as drawn) from the font's own measures; top_left[1] and the old
     top adjustments are then not used. centre_top: that space starts this
-    far down (e.g. below a tab's highlight bar)."""
+    far down (e.g. below a tab's highlight bar). extra_nudge: screen pixels
+    up added to gui.timage.text_nudge (gui.timage.<type>.text_nudge)."""
 
     # if max_width < 100:
     #  max_width = OV.GetParam('gui.htmlpanelwidth')
@@ -1051,7 +1053,8 @@ class ImageTools(FontInstances):
       # gui.timage.text_nudge: screen pixels up for all centred image text
       # (set per GUI scale by gui.theme.scale: rounding at 1.25x)
       try:
-        nudge = float(OV.GetParam('gui.timage.text_nudge', 0) or 0) * float(OV.GetParam('gui.internal_scale', 1) or 1)
+        nudge = (float(OV.GetParam('gui.timage.text_nudge', 0) or 0) + float(extra_nudge or 0)) \
+                * float(OV.GetParam('gui.internal_scale', 1) or 1)
       except (TypeError, ValueError):
         nudge = 0
       self.txt_top = int(round(centre_top + centre_height / 2.0

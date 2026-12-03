@@ -7,6 +7,7 @@ etc/styles, icon sources in etc/gui/images/src.
   icons.py      classic/flat icon set: switching, painting, VFS images
   flaticons.py  the flat sprite format and colour roles (PIL only)
   overlay.py    values laid over the skin (DataDir/theme_overlay.json)
+  shipped.py    saving a look into a shipped theme (gui.params, etc/themes)
   live.py       hooks that survive skin changes and VFS clears
 
 The theme designer is the ThemeBuilder plugin (plugin-ThemeBuilder); the icon
@@ -22,6 +23,7 @@ from . import fontfiles
 from . import glcolours
 from . import scale
 from . import themes
+from . import shipped
 
 # theme font files usable by the console, 3D labels and panel text; before the
 # first skin load sets those fonts
@@ -63,4 +65,5 @@ OV.registerFunction(glcolours.text_colours_update, False, 'gui.theme')
 OV.registerFunction(scale.scale_probe, False, 'gui.theme')
 OV.registerFunction(scale.click_probe, False, 'gui.theme')
 OV.registerFunction(scale.page_profile, False, 'gui.theme')
+OV.registerFunction(shipped.save_shipped, False, 'gui.theme')
 themes.register()  # spy.gui.theme.use / look / size / theme_items / has_look

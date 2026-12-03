@@ -1,7 +1,8 @@
 """The icon set of the theme: classic (etc/gui/images/src/icons.png) or flat.
 
 user.icon_set = classic|flat.  The flat icons are drawn as SVG in
-etc/gui/images/src/icons/, built into icons_flat.png (build/build_icons.py) and
+etc/gui/images/src/icons/, built into icons_flat.png (build_icons.py in the DevTools plugin;
+a theme package may carry its own icons_flat.png, see sprite_path()) and
 painted here in the skin colours (flaticons.py, gui.icons.* in gui.params).
 Anything the flat set has not drawn yet comes from the classic set.
 
@@ -10,6 +11,7 @@ PilTools keeps the classic drawing and asks this module at four places:
   toolbar_cell(key)               icon_items: the flat cell, or None for classic
   toolbar_border(border, state)   icon_items: the frame round an icon
   make_action_and_player_images() end of make_icon_items
+  make_fb_images(fresh=True)      end of make_images_from_fb_png
 """
 import io
 import os
@@ -42,8 +44,31 @@ def current():
   return OV.GetParam('user.icon_set', 'classic')
 
 
+SPRITE = 'icons_flat.png'
+
+
+def core_sprite_path():
+  return os.path.join(OV.BaseDir(), 'etc', 'gui', 'images', 'src', SPRITE)
+
+
+def theme_sprite_path():
+  """icons_flat.png in the folder of the theme in use, or None.  A theme
+  package may bring its own flat icons (same cells as the core sheet, built
+  with build_icons.py --theme); without one the core sheet is used."""
+  from . import themes
+  name, _ = themes.current()
+  if not name:
+    return None
+  entry = themes.find(themes.available(), name)
+  if not entry or entry['kind'] != 'package':
+    return None
+  path = os.path.join(entry['dir'], SPRITE)
+  return path if os.path.isfile(path) else None
+
+
 def sprite_path():
-  return os.path.join(OV.BaseDir(), 'etc', 'gui', 'images', 'src', 'icons_flat.png')
+  """The flat sheet to paint: the theme's own, else the core one."""
+  return theme_sprite_path() or core_sprite_path()
 
 
 def load():
@@ -110,8 +135,20 @@ def make_action_and_player_images():
     OlexVFS.save_image_to_olex(im, "player-%s.png" % which, 2)
 
 
-# the open/close marks of the cbtn buttons: VFS name -> flat icon
-MARKS = {'up_raw.png': 'circle-arrow-up', 'down_raw.png': 'circle-arrow-down'}
+# icons PilTools.make_images_from_fb_png cuts from images.png: VFS name -> flat
+# icon.  With the flat set they are replaced at the size the classic one has,
+# on its background if that is opaque; the classic image is kept to go back.
+FB_IMAGES = {
+  'next.png': 'circle-arrow-right', 'right.png': 'circle-arrow-right',
+  'previous.png': 'circle-arrow-left',
+  'up.png': 'circle-arrow-up', 'up_raw.png': 'circle-arrow-up',
+  'down.png': 'circle-arrow-down', 'down_raw.png': 'circle-arrow-down',
+  'delete.png': 'delete', 'delete_small.png': 'delete',
+  'settings_small.png': 'settings',
+  'warning.png': 'warning', 'warning_big.png': 'warning',
+  'info_tiny.png': 'info',
+}
+_classic_fb = {}  # VFS name -> PNG bytes of the classic image
 _mark_weights = {}  # flat icon key -> role coverages
 
 
@@ -122,7 +159,7 @@ def mark_layers(name):
   coverages at the size of the drawing.  The classic mark (one white glyph)
   is split at a radius: the ring outside, the arrow inside; both sets are
   painted in the flat palette of the skin.  None if there is no mark."""
-  key = MARKS.get(name)
+  key = FB_IMAGES.get(name)
   if not key:
     return None
   if current() == 'flat' and _sheet is None:
@@ -164,6 +201,40 @@ def classic_mark_split(im, inner=0.72):
   return ImageChops.subtract(alpha, arrow), arrow
 
 
+def _fit(icon, size, bg):
+  """The square icon, as large as fits, centred on a size canvas."""
+  w, h = size
+  side = max(1, min(w, h))
+  im = icon.resize((side, side), Image.LANCZOS)
+  out = Image.new('RGBA', size, bg or (0, 0, 0, 0))
+  out.alpha_composite(im, ((w - side) // 2, (h - side) // 2))
+  return out
+
+
+def make_fb_images(fresh=False):
+  """Put the flat drawings in place of the images.png icons (FB_IMAGES), or
+  the classic ones back.  fresh: PilTools has just made the classic images
+  (skin change), so keep those as the classic copies."""
+  if fresh:
+    _classic_fb.clear()
+  if current() == 'flat' and _sheet is None:
+    load()
+  for name, key in FB_IMAGES.items():
+    if name not in _classic_fb:
+      data = OlexVFS.read_from_olex(name)
+      if not data:
+        continue  # not made in this Olex2 (yet)
+      _classic_fb[name] = bytes(data)
+    classic = Image.open(io.BytesIO(_classic_fb[name])).convert('RGBA')
+    icon = flat_icon(key)
+    if icon is None:
+      OlexVFS.save_image_to_olex(classic, name, 2)
+      continue
+    corner = classic.getpixel((0, 0))
+    bg = corner if corner[3] == 255 else None
+    OlexVFS.save_image_to_olex(_fit(icon, classic.size, bg), name, 2)
+
+
 def rebuild():
   """Redraw the toolbar, action and player icons after a set or colour change."""
   from PilTools import TI
@@ -171,6 +242,7 @@ def rebuild():
   TI.basedir = OV.BaseDir()
   TI.no_need_to_refresh_image_type.pop('icons', None)
   TI.make_icon_items()
+  make_fb_images()
   olex.m('html.Update')
 
 

@@ -18,6 +18,7 @@ Nothing but PIL is needed at runtime.
 
 LAYOUT is the single list of icons: name -> cell, plus optional role
 overrides, e.g. {'acc': 'red'} draws the accent of 'delete' in the skin's red.
+An override may also be a fixed '#rrggbb' colour (logos such as 'cap').
 """
 
 from PIL import Image, ImageChops
@@ -63,8 +64,13 @@ LAYOUT = {
   'dot-arrow-right': (7, 0), 'dot-arrow-left': (7, 1),
   'dot-arrow-down': (7, 2), 'dot-arrow-up': (7, 3),
   'more': (7, 4, {'acc': 'green'}), 'less': (7, 5, {'acc': 'red'}),
-  'refresh': (7, 6), 'anisH': (7, 7), 'cap': (7, 8),
+  'refresh': (7, 6), 'anisH': (7, 7),
+  'cap': (7, 8, {'acc': '#4d82c6'}),  # CrysAlisPro logo: its own blue, every skin
   'mask': (8, 5),
+  # icons PilTools cut from images.png until now (icons.FB_IMAGES)
+  'circle-arrow-right': (8, 0), 'circle-arrow-left': (8, 1),
+  'circle-arrow-up': (8, 2), 'circle-arrow-down': (8, 3),
+  'warning': (8, 4),
   # action buttons (gui.images.get_action_button_html) and the image player
   'up': (6, 1), 'down': (6, 2),
   'player-back': (9, 0), 'player-forward': (9, 1), 'player-play': (9, 2),
@@ -184,7 +190,8 @@ def paint(weights, palette, overrides=None):
     w = weights[role]
     if not w.getbbox():
       continue
-    cr, cg, cb, ca = palette[overrides.get(role, role)]
+    name = overrides.get(role, role)
+    cr, cg, cb, ca = palette[name] if name in palette else _rgba(name)
     for i, c in enumerate((cr * ca / 255.0, cg * ca / 255.0, cb * ca / 255.0, ca)):
       f = c / 255.0
       acc[i] = ImageChops.add(acc[i], w.point(lambda v, f=f: int(v * f + 0.5)))

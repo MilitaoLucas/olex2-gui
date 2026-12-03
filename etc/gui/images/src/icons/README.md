@@ -9,8 +9,8 @@ colours: `spy.gui.theme.designer()`).  The code is in `util/pyUtil/gui/theme`
 
 | To change ... | edit | then |
 |---|---|---|
-| the **drawing** of an icon | `etc/gui/images/src/icons/<name>.svg` | run `gui/theme/build/build_icons.py` |
-| **add** an icon | new `<name>.svg` here + a cell in `LAYOUT` in `util/pyUtil/gui/theme/flaticons.py` + `iconIndex` in `PilTools.make_icon_items` | run `gui/theme/build/build_icons.py` |
+| the **drawing** of an icon | `etc/gui/images/src/icons/<name>.svg` | run `build_icons.py` (DevTools plugin) |
+| **add** an icon | new `<name>.svg` here + a cell in `LAYOUT` in `util/pyUtil/gui/theme/flaticons.py` + `iconIndex` in `PilTools.make_icon_items` | run `build_icons.py` (DevTools plugin) |
 | which **colour** a part of one icon gets (e.g. delete in red) | the role override in `LAYOUT` (`flaticons.py`), e.g. `'delete': (6, 0, {'acc': 'red'})` | restart / switch icons |
 | the **colours** for everybody | `gui.icons` defaults in `gui.params` (None = skin colour) | |
 | the colours of **one skin** | an `icons { ... }` block inside `gui { }` in `etc/skins/<skin>.phil` (the designer's *Show as phil* prints it) | change skin |
@@ -46,12 +46,35 @@ After `build_icons.py`, switch icons in Olex2 (or restart) to see the result.
 ## Building
 
     pip install resvg-py
-    python util/pyUtil/gui/theme/build/build_icons.py            # -> ../icons_flat.png
-    python util/pyUtil/gui/theme/build/build_icons.py --preview  # also preview.png here, in four skins
+    # needs OLEX2_DIR=<Olex2 base folder> when run outside Olex2
+    python <olex2_dev_bits>/plugins/plugin-DevTools/build/build_icons.py            # -> ../icons_flat.png
+    python <olex2_dev_bits>/plugins/plugin-DevTools/build/build_icons.py --preview  # also preview.png here, in four skins
 
 `icons_flat.png` is the only file Olex2 reads.  It keeps the cells of the old
 `icons.png` (10 x 10 cells of 64 px); `../icons_256_large.png` is the old set
 at four times the size, the reference the flat icons were drawn from.
 Icons not drawn yet fall back to the classic ones.
 
-Still to draw: `platon`, `dimas`, `olex`, `cctbx` (logos) and `cap`.
+**In Olex2:** ThemeBuilder > Icons > *Rebuild icons* runs the same build (with
+a Python that has resvg-py, found on the PATH or set in
+`themebuilder.icons.python`) and redraws the toolbar.
+
+**Theme icons:** a theme package may carry its own `icons_flat.png` next to
+its `theme.json`; Olex2 uses it while that theme is in use, else the core one.
+To make it, put the changed drawings in `<theme>/icons/<name>.svg` and run
+`build_icons.py --theme <theme folder>` (or *Rebuild icons* while the theme
+is in use): its SVGs replace the core ones of the same name, the rest come
+from core.
+
+Still to draw: `dimas`, `olex`, `cctbx` (logos).
+
+**Icons from images.png:** the arrows in circles (`next`, `previous`, `up`,
+`down`), the X (`delete`, `delete_small`), the gear (`settings_small`),
+`warning` and `info_tiny` used to be cut from `../images.png` only.  With the
+flat set they are drawn from this sheet (`FB_IMAGES` in
+`util/pyUtil/gui/theme/icons.py` says which icon each one uses) at the size
+of the classic image.
+
+Logos keep their own colour: draw them in one role and give that role a
+fixed `'#rrggbb'` in `LAYOUT` (flaticons.py), e.g. `'cap': (7, 8, {'acc': '#4d82c6'})`
+for the CrysAlisPro logo.
