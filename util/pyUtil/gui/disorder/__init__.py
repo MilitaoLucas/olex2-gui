@@ -311,15 +311,13 @@ def has_disorder(num_return: bool = False):
 # The core gaps are in hugo dev-notes 'ShowP and uniq'.
 
 def _visible_atom_labels() -> list[str]:
-  """Names of the atoms on screen.  Goes through the selection, which is
-  put back afterwards (by name, so symmetry copies of it come along)."""
+  """Names of the atoms on screen.  Goes through the selection and leaves
+  it empty: putting it back by name is wrong (sel() gives bonds as atom
+  pairs), and show_parts, the only caller, changes the view anyway."""
   import olex
-  before = olex.f('sel()')
   olex.m('sel -a')
   labels = olex.f('sel(a)').split()
   olex.m('sel -u')
-  if before.strip():
-    olex.m('sel ' + before)
   return labels
 
 
@@ -399,13 +397,14 @@ def show_parts(parts='') -> None:
   if not scoped:
     olex.m(plain)
     return
-  before = olex.f('sel()')
+  # The selection is not put back afterwards: sel() lists bonds as atom
+  # pairs, so 'sel <that>' selected atoms -- hidden ones and PART 0 ones
+  # too -- and the Col step then gave them the PART material, which
+  # recoloured every C atom (ito227c, 2026-12-03).  ShowP drops it anyway.
   if not _show_in_view(numbers):
     print("[disorder] no atom on screen is in PART 0 or %s: showing all fragments"
           % ' '.join(map(str, numbers)))
     olex.m(plain)
-  if before.strip():
-    olex.m('sel ' + before)
 
 
 def _colour_and_select(parts: list[int]) -> None:

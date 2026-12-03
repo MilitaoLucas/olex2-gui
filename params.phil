@@ -1651,9 +1651,9 @@ user
   edit_ins_atom_order = ins_atom
     .type = str
   parts{
-    keep_unique = True
+    keep_unique = False
       .type = bool
-    select = True
+    select = False
       .type = bool
     colour = True
       .type = bool
