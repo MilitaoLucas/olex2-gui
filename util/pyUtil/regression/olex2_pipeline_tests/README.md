@@ -12,9 +12,10 @@ macro layer are genuine.
 ## Running
 
 ```
-set PYTHONHOME=C:\Python38
+set PYTHONHOME=<the Python olex2c was built against, 3.13 since Nov 2026>
+set OLEX2_DIR=<rundir>
 set OLEX2_TEST_GROUPS=macros,refine,solve,nosphera2
-olex2c.exe -b <rundir> pipeline.olx
+olex2c.exe script pipeline.olx
 ```
 
 where `pipeline.olx` is one line:

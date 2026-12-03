@@ -15,13 +15,15 @@ import time
 
 import olx
 
-# py.Run executes the file without setting __file__, so the location has to
-# come from Olex2 rather than from the module
-try:
-  _here = os.path.dirname(os.path.abspath(__file__))
-except NameError:
-  _here = os.path.join(olx.BaseDir(), "util", "pyUtil", "regression",
-                       "olex2_pipeline_tests")
+# py.Run execs the file from its own folder without setting __file__, and
+# the tests move the cwd (user '<scratch>'), so pin the folder down now
+_cands = [os.getcwd(), os.path.join(olx.BaseDir(), "util", "pyUtil",
+                                    "regression", "olex2_pipeline_tests")]
+if "__file__" in globals():
+  _cands.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = next((os.path.abspath(c) for c in _cands
+              if os.path.isfile(os.path.join(c, "pipeline_tests.py"))),
+             _cands[-1])
 if _here not in sys.path:
   sys.path.insert(0, _here)
 
