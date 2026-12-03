@@ -28,16 +28,16 @@ def GetCheckcifReport(outputtype='pdf', send_fcf=False):
   if not os.path.exists(file_name):
     threadPrint("\n ++ There is no cif file to check! Please add the 'ACTA' command to Shelx!")
     return
-  out_file_name = "%s_cifreport.%s" %(OV.FileName(), outputtype)
+  out_file_name = "%s_cifreport.%s" %(OV.StructureName(), outputtype)
   eindex = 1
   while os.path.exists(out_file_name):
     try:
       os.remove(out_file_name)
     except:
-      out_file_name = "%s_cifreport-%i.%s" %(OV.FileName(), eindex, outputtype)
+      out_file_name = "%s_cifreport-%i.%s" %(OV.StructureName(), eindex, outputtype)
       eindex += 1
 
-  metacif_path = '%s/%s.metacif' %(OV.StrDir(), OV.FileName())
+  metacif_path = '%s/%s.metacif' %(OV.StrDir(), OV.StructureName())
   OV.CifMerge(metacif_path)
 
   rFile = open(file_name, 'rb')
@@ -144,7 +144,7 @@ def is_it_global(string):
 def get_snums_in_cif():
   snums = []
   if OV.FileExt() != "cif":
-    return [OV.FileName()]
+    return [OV.StructureName()]
   cnt = int(olx.xf.DataCount())
   for i in range(0, cnt):
     name = olx.xf.DataName(i)

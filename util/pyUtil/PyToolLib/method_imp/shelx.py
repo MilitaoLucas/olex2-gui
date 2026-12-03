@@ -121,7 +121,7 @@ class Method_shelx_refinement(Method_shelx, Method_refinement):
       from smtbx import masks
       from libtbx import easy_pickle
       #from iotbx.shelx import hklf
-      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.FileName())
+      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.StructureName())
 
       prg = OV.GetParam("snum.refinement.recompute_mask_before_refinement_prg")
       method = gui.tools.GetMaskInfo.get_masking_method()
@@ -912,6 +912,6 @@ def post_solution_html(d):
   import gui.tools
   debug = OV.IsDebugging()
   t = gui.tools.TemplateProvider.get_template('program_output', force=debug)%d
-  f_name = OV.FileName() + "_solution_output.html"
+  f_name = OV.StructureName() + "_solution_output.html"
   OlexVFS.write_to_olex(f_name, t)
   OV.UpdateHtml()

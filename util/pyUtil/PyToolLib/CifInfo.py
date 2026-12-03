@@ -462,7 +462,7 @@ class ExtractCifInfo(CifTools):
     if "cif" == OV.FileExt().lower():
       return
     super(ExtractCifInfo, self).__init__()
-    self.state_file = os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" %OV.FileName())
+    self.state_file = os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" %OV.StructureName())
     evaluate_conflicts = OV.get_bool_from_any(evaluate_conflicts)
     run = OV.get_bool_from_any(run)
     self.ignore = ["?", "'?'", ".", "'.'"]

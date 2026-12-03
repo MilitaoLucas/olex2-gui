@@ -342,7 +342,7 @@ OV.registerFunction(SwitchAllAlertsOn)
 
 def VVD_to_phil():
   phil_strings = []
-  structureVVDPath = r"%s/%s.vvd" %(OV.StrDir(),OV.FileName())
+  structureVVDPath = r"%s/%s.vvd" %(OV.StrDir(),OV.StructureName())
   # Changed pickle file name from 'vvd.pickle' to 'OV.FileName().vvd'
   oldPicklePath = r"%s/vvd.pickle" %OV.StrDir()
   #snum_scopes = ('refinement','dimas','metacif','history','solution','report','workflow')

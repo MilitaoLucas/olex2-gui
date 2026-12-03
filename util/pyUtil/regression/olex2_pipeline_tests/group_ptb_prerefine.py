@@ -76,7 +76,7 @@ def _arm(cycles):
 
 
 def _log(folder):
-  path = os.path.join(folder, "olex2", "%s_calculation_log.txt" % OV.FileName())
+  path = os.path.join(folder, "olex2", "%s_calculation_log.txt" % OV.StructureName())
   if not os.path.exists(path):
     raise AssertionError("no calculation log at %s" % path)
   with open(path, encoding="utf-8", errors="ignore") as f:
@@ -168,7 +168,7 @@ def t_log_rule(suite):
   folder = M.sample_copy(suite, SAMPLE)
   M._load_model(folder, M._model_file(folder))
   os.makedirs(os.path.join(folder, "olex2"), exist_ok=True)
-  path = os.path.join(folder, "olex2", "%s_calculation_log.txt" % OV.FileName())
+  path = os.path.join(folder, "olex2", "%s_calculation_log.txt" % OV.StructureName())
 
   def block(source, method, basis, rows, generator=None):
     s = "\n=== NoSpherA2 refinement: x ===\nsettings (%s, from cycle 1):\n" % source

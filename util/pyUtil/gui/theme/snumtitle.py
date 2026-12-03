@@ -95,7 +95,7 @@ def redraw():
   if not OV.HasGUI or olx.IsFileLoaded() == 'false':
     return
   from PilTools import TI
-  image = TI.make_timage('snumtitle', OV.FileName(), 'on', titleCase=False)
+  image = TI.make_timage('snumtitle', OV.StructureName(), 'on', titleCase=False)
   OlexVFS.save_image_to_olex(image, 'sNumTitle.png', 1)
   OV.CopyVFSFile('sNumTitle.png', 'SNUMTITLE', 2)
   olex.m('html.Update')

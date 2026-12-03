@@ -49,7 +49,7 @@ def _p(key):
 def _path():
   d = os.path.join(OV.FilePath(), "olex2")
   os.makedirs(d, exist_ok=True)
-  return os.path.join(d, "%s_calculation_log.txt" % OV.FileName())
+  return os.path.join(d, "%s_calculation_log.txt" % OV.StructureName())
 
 
 def _write(*lines):
@@ -282,7 +282,7 @@ def _level(source, settings):
 
 
 def _path_if_any():
-  path = os.path.join(OV.FilePath(), "olex2", "%s_calculation_log.txt" % OV.FileName())
+  path = os.path.join(OV.FilePath(), "olex2", "%s_calculation_log.txt" % OV.StructureName())
   return path if os.path.exists(path) else None
 
 

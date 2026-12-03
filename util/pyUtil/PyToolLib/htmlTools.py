@@ -1203,7 +1203,7 @@ def CheckForImage(name):
     if "logo" in name:
       TI.create_logo()
     elif "sNumTitle" in name:
-      sNum = OV.FileName()
+      sNum = OV.StructureName()
       image = TI.make_timage('snumtitle', sNum, 'on', titleCase=False)
       name = r"sNumTitle.png"
       OlexVFS.save_image_to_olex(image, name, 1)

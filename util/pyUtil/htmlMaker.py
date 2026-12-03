@@ -419,7 +419,7 @@ class GeneratedGuiMaker(object):
       today = datetime.date.today()
       date = today.strftime("%x")
       journal = OV.get_cif_item('_publ_requested_journal')
-      fileName = olx.FileName()
+      fileName = OV.StructureName()
       authorList = OV.GetParam('snum.metacif.publ_author_names')
       authors = ''
       if authorList is None:

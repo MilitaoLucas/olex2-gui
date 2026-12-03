@@ -2155,7 +2155,7 @@ def calc_polarizabilities(efield = 0.005, resolution = 0.1, radius = 2.5):
 
   NSA2_log = "NoSpherA2.log"
   if os.path.exists(NSA2_log):
-    shutil.copy(NSA2_log, olx.FileName()+".polarizability")
+    shutil.copy(NSA2_log, OV.StructureName()+".polarizability")
 
 OV.registerFunction(calc_polarizabilities, namespace="NoSpherA2")
 

@@ -835,7 +835,7 @@ class OlexCctbxAdapter(object):
         crystal_symmetry=self.xray_structure().crystal_symmetry(),
         indices=flex.miller_index(indices)).auto_anomalous()
       return miller.array(miller_set=miller_set, data=flex.complex_double(data)).map_to_asu()
-    mask_fn = os.path.join(OV.StrDir(), OV.FileName())+"-f_mask.pickle"
+    mask_fn = os.path.join(OV.StrDir(), OV.StructureName())+"-f_mask.pickle"
     if os.path.exists(mask_fn):
       return easy_pickle.load(mask_fn)
     import olex_core
@@ -2631,7 +2631,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
         if not dump or not os.path.isdir(OV.FilePath()):
           return
         import json
-        with open(os.path.join(OV.FilePath(), OV.FileName() + ".typing.log"),
+        with open(os.path.join(OV.FilePath(), OV.StructureName() + ".typing.log"),
                   "a") as f:
           f.write(json.dumps(dict(allowed=sorted(allowed), atoms=rows,
                                   iters=n_iter, consistency=cons)) + "\n")
@@ -2709,7 +2709,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
         np.array([op.t().as_double() for op in ops]))
       if os.environ.get("OLEX2_TYPING_DUMP") and os.path.isdir(OV.FilePath()):
         import json
-        with open(os.path.join(OV.FilePath(), OV.FileName() + ".gnn.log"),
+        with open(os.path.join(OV.FilePath(), OV.StructureName() + ".gnn.log"),
                   "a") as f:
           f.write(json.dumps(dict(formula=F, changed=changed)) + "\n")
       if not changed:
@@ -2801,7 +2801,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
     # structure, and every benchmark case, still uses seeds 1..n_trials.
     # snum.solution.remember_seeds = False: seeds 1..n_trials every time.
     # Delete the file to start over at seed 1.
-    seed_fn = os.path.join(OV.StrDir(), OV.FileName() + ".flint_seeds")
+    seed_fn = os.path.join(OV.StrDir(), OV.StructureName() + ".flint_seeds")
     remember = OV.GetParam('snum.solution.remember_seeds') in (None, True)
     memo = []
     if remember:
@@ -2886,7 +2886,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
     summary = StringIO()
     multi_trial.show(result, out=summary)
     verdict = summary.getvalue().strip().splitlines()[-1]
-    path = os.path.join(OV.FilePath(), OV.FileName() + ".solve")
+    path = os.path.join(OV.FilePath(), OV.StructureName() + ".solve")
     try:
       import time
       # a retry round (`overrides`) appends to the first round's log
@@ -2895,7 +2895,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
           f.write("\n#### retry with %s ####\n" % ", ".join(
             "%s=%s" % kv for kv in sorted(overrides.items())))
         f.write("FLINT %s: %d trial(s) on %d thread(s), %s, %s\n"
-                % (OV.FileName(), n_trials, n, olx.xf.au.GetCell(),
+                % (OV.StructureName(), n_trials, n, olx.xf.au.GetCell(),
                    time.strftime("%Y-%m-%d %H:%M")))
         f.write("space group %s, %d reflections, max %d solving iterations\n"
                 % (olx.xf.au.GetCellSymm("hall"), f_obs.size(),
@@ -2926,7 +2926,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
     seed = getattr(getattr(self, 'multi_trial_result', None), 'best_seed', None)
     if not seed or OV.GetParam('snum.solution.remember_seeds') is False:
       return
-    seed_fn = os.path.join(OV.StrDir(), OV.FileName() + ".flint_seeds")
+    seed_fn = os.path.join(OV.StrDir(), OV.StructureName() + ".flint_seeds")
     try:
       with open(seed_fn, "w") as f:
         f.write("%d\nkeep %d %s\n" % (self.next_seed, seed, " ".join(
@@ -3279,7 +3279,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
           # "TITL 2016333 in P 21 21 21 in P 21 21 21".
           for line in writer.generator(
               structure,
-              title=OV.FileName(),
+              title=OV.StructureName(),
               full_matrix_least_squares_cycles=4,
               sort_scatterers=False):
             f.write(line)
@@ -3532,7 +3532,7 @@ class OlexCctbxFlipSolvent(OlexCctbxAdapter):
       print("Flip solvent: %d cycles, threshold %.2f sigma, %d void(s), "
             "%.0f electrons in the region, R %.4f"
             % (n_cycles, delta_sigma, m.n_voids(), electrons, r_last))
-      with open('%s/%s-mask.log' %(OV.FilePath(), OV.FileName()), 'w') as f:
+      with open('%s/%s-mask.log' %(OV.FilePath(), OV.StructureName()), 'w') as f:
         print("Solvent by charge flipping in the region", file=f)
         print("cycles %d" % n_cycles, file=f)
         print("threshold %.3f sigma" % delta_sigma, file=f)
@@ -3646,7 +3646,7 @@ class OlexCctbxFlatSolvent(OlexCctbxAdapter):
             "%.0f A^3 (%.1f%% of the cell), R %.4f"
             % (self.k_sol, self.b_sol, m.n_voids(), volume,
                100.0*m.n_solvent_grid_points()/m.mask.data.size(), self.r_fit))
-      with open('%s/%s-mask.log' %(OV.FilePath(), OV.FileName()), 'w') as f:
+      with open('%s/%s-mask.log' %(OV.FilePath(), OV.StructureName()), 'w') as f:
         print("Flat two-parameter bulk solvent", file=f)
         print("k_sol %.4f e/A^3" % self.k_sol, file=f)
         print("B_sol %.2f A^2" % self.b_sol, file=f)
@@ -3683,7 +3683,7 @@ class OlexCctbxMasks(OlexCctbxAdapter):
     if recompute in ('false', 'False'): recompute = False
     map_type = self.params.type
     filepath = OV.StrDir()
-    pickle_path = '%s/%s-%s.pickle' %(filepath, OV.FileName(), map_type)
+    pickle_path = '%s/%s-%s.pickle' %(filepath, OV.StructureName(), map_type)
     if os.path.exists(pickle_path) and not recompute:
       data = easy_pickle.load(pickle_path)
       crystal_gridding = maptbx.crystal_gridding(
@@ -3698,7 +3698,7 @@ class OlexCctbxMasks(OlexCctbxAdapter):
     if recompute or data is None:
       # remove modified hkl (for shelxl) if we are recomputing the mask
       # and change back to original hklsrc
-      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.FileName())
+      modified_hkl_path = "%s/%s-mask.hkl" %(OV.FilePath(), OV.StructureName())
       if os.path.exists(modified_hkl_path):
         os.remove(modified_hkl_path)
         original_hklsrc = OV.GetParam('snum.masks.original_hklsrc')
@@ -3780,7 +3780,7 @@ class OlexCctbxMasks(OlexCctbxAdapter):
       #merging = self.reflections.merging
       #min_d_star_sq, max_d_star_sq = fo2.min_max_d_star_sq()
       #(h_min, k_min, l_min), (h_max, k_max, l_max) = fo2.min_max_indices()
-      with open('%s/%s-mask.log' %(OV.FilePath(), OV.FileName()),'w') as f:
+      with open('%s/%s-mask.log' %(OV.FilePath(), OV.StructureName()),'w') as f:
         print(out.getvalue(), file=f)
       print(out.getvalue())
       cif_block['_smtbx_masks_void_probe_radius'] = self.params.solvent_radius
@@ -3801,7 +3801,7 @@ class OlexCctbxMasks(OlexCctbxAdapter):
 
       cif_block.update(mdict)
       cif = model.cif()
-      data_name = OV.FileName().replace(' ', '')
+      data_name = OV.StructureName().replace(' ', '')
       cif[data_name] = cif_block
 
       mask_cif_path = os.path.splitext(OV.HKLSrc())[0] + ".sqf"

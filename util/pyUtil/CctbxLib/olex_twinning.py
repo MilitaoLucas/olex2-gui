@@ -1142,7 +1142,7 @@ class OlexCctbxTwinLaws(OlexCctbxAdapter):
       yield asu_unique[i]
 
   def find_twin_laws_tests(self):
-    filename=OV.FileName()+'_test_records.txt'
+    filename=OV.StructureName()+'_test_records.txt'
     open(filename,'w').close()
     hkl=self.bad_hkl
     hkl_all=self.all_hkl

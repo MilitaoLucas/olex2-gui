@@ -60,7 +60,7 @@ class MultipleDataset:
     op = os.path.split(self.cif_name)[0]
     cp = os.path.split(olx.FileFull())[0]
     if op == cp:
-      file_name = olx.FileName()
+      file_name = OV.StructureName()
       for index, name, display, sk, do_show in self.datasets:
         if name == file_name:
           return  index

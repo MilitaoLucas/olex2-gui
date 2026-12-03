@@ -822,6 +822,12 @@ class OlexFunctions(guiFunctions.GuiFunctions):
   def ModelSrc(self, force_cif_data=False):
     try: #remove later!!HP
       model_src = olx.xf.rm.ModelSrc()
+      # a CIF with several structures: always the structure's (data block's)
+      # name, never the file's -- Olex2 gives the file name here
+      if (not model_src or model_src == self.FileName()) and self._is_multi_cif():
+        name = olx.xf.DataName(int(olx.xf.CurrentData()))
+        if name:
+          return name
       if not model_src:
         i = int(olx.xf.CurrentData())
         if i != 0 or force_cif_data:
@@ -831,6 +837,31 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     except:
       return self.FileName()
     return model_src
+
+  def StructureName(self):
+    """The name of the structure: what everything made for it (pictures,
+    reports, logs, graphs, titles) is called.  In a CIF holding several
+    structures the current data block's name, never the CIF's; otherwise the
+    file name.  Files that Olex2 or a refinement program writes or reads next
+    to the loaded file (.ins/.res/.hkl/.lst/.fcf, .tsc, ...) stay with
+    FileName()."""
+    try:
+      if self._is_multi_cif():
+        name = olx.xf.DataName(int(olx.xf.CurrentData()))
+        if name:
+          return name
+    except Exception as err:  # no model loaded, odd CIF: the file name will do
+      print("StructureName: %s; using the file name" % err)
+    return self.FileName()
+
+  def _is_multi_cif(self):
+    """Whether the loaded file is a CIF holding more than one structure
+    (named data blocks; an unnamed global block does not count)."""
+    if not self.FileFull().lower().endswith('.cif'):
+      return False
+    names = set(olx.xf.DataName(i) for i in range(int(olx.xf.DataCount())))
+    names.discard('')
+    return len(names) > 1
 
   def FilePath(self,FilePath=None):
     if FilePath is not None:
@@ -1188,8 +1219,8 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     olexex.setAllMainToolbarTabButtons()
 
   def GetCrystalData(self):
-    crystal_data_file = olex.m("cif2doc crystal_data.htm -n=%s_crystal_data.htm" %OV.FileName())
-    rFile = open('%s_crystal_data.htm' %OV.FileName(),'r')
+    crystal_data_file = olex.m("cif2doc crystal_data.htm -n=%s_crystal_data.htm" %OV.StructureName())
+    rFile = open('%s_crystal_data.htm' %OV.StructureName(),'r')
     crystal_data = rFile.read()
     rFile.close()
     return crystal_data

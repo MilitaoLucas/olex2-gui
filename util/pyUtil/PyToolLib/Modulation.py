@@ -769,8 +769,8 @@ def write_mscif(path=""):
   h, m, i_obs, sig = _data()
   _, xs = _structure()
   tab, kw = _calc_kw()
-  path = path or os.path.join(OV.FilePath(), OV.FileName() + "_modulated.cif")
-  mscif.write(xs, path, h, m, f_sq_meas=i_obs, f_sq_sigma=sig, name=OV.FileName() or "olex2", table=tab,
+  path = path or os.path.join(OV.FilePath(), OV.StructureName() + "_modulated.cif")
+  mscif.write(xs, path, h, m, f_sq_meas=i_obs, f_sq_sigma=sig, name=OV.StructureName() or "olex2", table=tab,
               radiation=kw.get("radiation", "xray"))
   print("modulation: wrote %s (%d atoms, %d reflections)" % (path, len(xs.atoms), len(m)))
   return path
@@ -838,7 +838,7 @@ def movie(path="", frames=24, amplify=10, size=640, ms=80):
       dr.ellipse([xy[k][0] - r, xy[k][1] - r, xy[k][0] + r, xy[k][1] + r], fill=c, outline=(0, 0, 0))
     dr.text((10, 10), "t = %.2f   displacements x%g   %s" % (t, float(amplify), xs.ssg.label()), fill=(0, 0, 0))
     imgs.append(img.convert("P", palette=Image.ADAPTIVE))
-  path = path or os.path.join(OV.FilePath(), OV.FileName() + "_modulation.gif")
+  path = path or os.path.join(OV.FilePath(), OV.StructureName() + "_modulation.gif")
   imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=int(ms), loop=0)
   print("modulation: %d frames, %s cells, -> %s" % (len(imgs), "x".join(map(str, cells)), path))
   return path
@@ -874,7 +874,7 @@ def de_wolff(label="", axis="", width=1.0, kind="obs", follow=False, path="", sh
   dr.line(list(zip(px, py)), fill=(0, 255, 255), width=2)
   dr.text((4, 4), "%s  %s (+-%g A) vs x4  %s%s  rho %.2f..%.2f e/A^3" % (
     label, "xyz"[ax], float(width), kind, ", following" if follow else "", rho.min(), rho.max()), fill=(255, 255, 255))
-  path = path or os.path.join(OV.FilePath(), "%s_deWolff_%s_%s_%s.png" % (OV.FileName(), label, "xyz"[ax], kind))
+  path = path or os.path.join(OV.FilePath(), "%s_deWolff_%s_%s_%s.png" % (OV.StructureName(), label, "xyz"[ax], kind))
   img.save(path)
   print("modulation: de Wolff section %s %s-x4 (%s) -> %s" % (label, "xyz"[ax], kind, path))
   if show in (True, "True", "true"):

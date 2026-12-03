@@ -185,11 +185,11 @@ href='spy.gui.report.publication.remove_cif_from_merge_list("%s")>>html.Update'>
       OV.SetParam('snum.report.merge_these_cifs', ciflist)
       return
     copy_from = "%s/etc/CIF/cif_templates/%s.cif" %(OV.BaseDir(), value)
-    copy_to = "%s/%s_%s.cif" %(OV.FilePath(), OV.FileName(), value)
+    copy_to = "%s/%s_%s.cif" %(OV.FilePath(), OV.StructureName(), value)
     if not os.path.isfile(copy_to):
       if os.path.isfile(copy_from):
         if copy_from.lower() != copy_to.lower():
-          txt = open(copy_from,'r').read().replace("FileName()", OV.FileName())
+          txt = open(copy_from,'r').read().replace("FileName()", OV.StructureName())
           open(copy_to,'w').write(txt)
     ciflist = OV.GetCifMergeFilesList()
     if copy_to not in ciflist:
@@ -250,7 +250,7 @@ def ResolvePrograms():
 def get_report_title():
   title = OV.GetParam('snum.report.title')
   if not title:
-    title = OV.FileName()
+    title = OV.StructureName()
   if "()" in title:
     title = olex.f(title)
   OV.SetParam('snum.report.title', title)
@@ -320,10 +320,10 @@ def get_crystal_image(p=None,n=4,get_path_only=True):
       if '.vzs' in current_image:
         splitbit = '.vzs'
         directory = current_image.split(splitbit)[0] + splitbit
-        if not images_zip_name == OV.FileName():
+        if not images_zip_name == OV.StructureName():
           import zipfile
           images_zip = zipfile.ZipFile(directory, "r")
-          images_zip_name = OV.FileName()
+          images_zip_name = OV.StructureName()
         filename = current_image.split(splitbit)[1][1:]
         content = images_zip.read(filename)
         OlexVFS.write_to_olex("crystal_image.jpg", content)
@@ -344,7 +344,7 @@ def get_crystal_image(p=None,n=4,get_path_only=True):
       return None
     import zipfile
     images_zip = zipfile.ZipFile(directory, "r")
-    images_zip_name = OV.FileName()
+    images_zip_name = OV.StructureName()
     file_list = [x for x in images_zip.filelist if x.filename.endswith('.jpg')]
 
   else:
