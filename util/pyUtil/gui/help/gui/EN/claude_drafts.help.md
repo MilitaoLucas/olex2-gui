@@ -69,46 +69,6 @@ Electron density maps calculated from the current model and reflection data (obs
 The current CIF contains several datasets (data blocks). Each one is shown as a button; click one to make it the current structure. The highlighted button is the dataset shown now.
 
 
-# GUI Side
-*Draft by Claude, written from the code - not yet reviewed.*
-
-Moves the Olex2 panel to the other side of the window (left or right of the structure view).
-
-
-# GUI Icons
-*Draft by Claude, written from the code - not yet reviewed.*
-
-The icon set of the panel buttons: **Classic** (the original Olex2 icons) or **Flat** (plain icons drawn in the colours of the current theme). **Designer...** (only when the theme designer is installed) opens the theme designer.
-
-
-# GUI File Type Mark
-*Draft by Claude, written from the code - not yet reviewed.*
-
-How the structure title bar shows which kind of file is open (e.g. ins/res or cif): **Stripes** draws a striped band in the title, **Colour** colours the whole title as before.
-
-
-# Auto Save View
-*Draft by Claude, written from the code - not yet reviewed.*
-
-## Save View
-When ticked, the current view (orientation and zoom) is saved when you leave a structure and restored the next time it is opened.
-
-## Load last
-When ticked, Olex2 opens the structure you had open last when it starts.
-
-
-# Modules Update Notification
-*Draft by Claude, written from the code - not yet reviewed.*
-
-When ticked, Olex2 shows a dialogue when updates for installed extension modules are available. Untick it to update modules only by hand.
-
-
-# WSL Mode
-*Draft by Claude, written from the code - not yet reviewed.*
-
-Windows only: runs external programs that need Linux (e.g. some quantum-chemistry back ends) through the Windows Subsystem for Linux and a Conda environment. Olex2 must be restarted for the change to take effect.
-
-
 # Z
 *Draft by Claude, written from the code - not yet reviewed.*
 

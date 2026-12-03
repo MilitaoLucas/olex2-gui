@@ -9,6 +9,8 @@ shipped or kept in svn. From the command line (checks, tests):
     python util/pyUtil/gui/help/help_index.py <Olex2 BaseDir>
     python util/pyUtil/gui/help/help_index.py <Olex2 BaseDir> --check
         (list the 'i' buttons in the GUI files that have no help)
+    python util/pyUtil/gui/help/help_index.py <Olex2 BaseDir> --export-web=<website folder>
+        (the help entries the website pages use, see export_web())
 
 Help files
 ----------
@@ -71,7 +73,7 @@ LEGACY_HELP_FILES = (
   'PluginLib/plugin-SISYPHOS/sisyphos.md',
 )
 INDEX_NAME = 'help_index.json'
-INDEX_VERSION = 1
+INDEX_VERSION = 3   # 2: 'draft'; 3: 'fp' / 'en_fp' (translation up to date?)
 SKIP_DIRS = {'.git', '.svn', '__pycache__'}
 
 _here = os.path.dirname(os.path.abspath(__file__))
@@ -104,17 +106,35 @@ def is_language_dir(name):
   return len(name) == 2 and name.isalpha() and name.isupper() and name != 'EN'
 
 
-def find_help_files(root, all_md=False, lang=None):
+_LANG_SUFFIX = re.compile(r'\.([A-Z]{2})' + re.escape(HELP_SUFFIX) + '$')
+
+
+def file_language(name):
+  """'DE' for a translation named like plugin.DE.help.md (the form plugins
+  use, next to plugin.help.md), else None."""
+  m = _LANG_SUFFIX.search(name)
+  return m.group(1) if m and m.group(1) != 'EN' else None
+
+
+def find_help_files(root, all_md=False, lang=None, follow_links=False):
   """Help files under root (*.help.md; every *.md with all_md=True).
-  lang=None: the English help, language folders skipped; lang='DE': only
-  the files inside DE folders."""
+  lang=None: the English help; language folders and *.XX.help.md skipped.
+  lang='DE': the translations only -- files inside DE folders and files
+  named *.DE.help.md.
+  follow_links=True: also look inside linked folders (the plugins a
+  development tree has as junctions in PluginLib)."""
   out = []
-  for folder, dirs, files in os.walk(root):
+  for folder, dirs, files in os.walk(root, followlinks=follow_links):
     dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith('_')
                and (not is_language_dir(d) or d == lang)]
-    if lang and lang not in os.path.normpath(folder).split(os.sep):
-      continue
+    in_lang_dir = bool(lang) and lang in os.path.normpath(folder).split(os.sep)
     for f in files:
+      fl = file_language(f)
+      if lang:
+        if not (fl == lang or (in_lang_dir and fl is None and f.endswith(HELP_SUFFIX))):
+          continue
+      elif fl:
+        continue
       if f.endswith(HELP_SUFFIX) or (all_md and f.endswith('.md')):
         out.append(os.path.join(folder, f))
   return sorted(out)
@@ -162,11 +182,64 @@ def _image_markers(html, md_dir, base_dir):
   return _IMG.sub(repl, html)
 
 
+# An entry written by Claude from the code and not yet reviewed has this line
+# right under its heading.  Deleting the line approves the entry.
+DRAFT_MARKER = 'Draft by Claude, written from the code - not yet reviewed'
+_DRAFT_LINE = re.compile(r'^[ \t]*[*_]?[ \t]*' + re.escape(DRAFT_MARKER) + r'\.?[ \t]*[*_]?[ \t]*$',
+                         re.IGNORECASE | re.MULTILINE)
+
+
+# A translated entry records the English it was made from: the line
+#   [comment]: < en-fp: 1a2b3c4d >
+# right under its heading, with the fingerprint (fingerprint()) of the English
+# entry.  When the English changes, the translation is out of date.
+_FP_LINE = re.compile(r'^[ \t]*\[comment\]:[ \t]*<[ \t]*en-fp:[ \t]*([0-9a-f]{8})[ \t]*>[ \t]*$',
+                      re.MULTILINE)
+
+
+# The same help file is also shown on the OlexSys website (export_web()).
+# Parts that belong to only one of the two are marked with lines that are
+# invisible in any markdown viewer (empty link definitions):
+#   [web]: <>      ...   [/web]: <>      website only, dropped here
+#   [olex2]: <>    ...   [/olex2]: <>    help box only, dropped on the website
+# The markers stand on lines of their own, with blank lines around them.
+_WEB_BLOCK = re.compile(r'^[ \t]*\[web\]:[ \t]*<>[ \t]*\n.*?^[ \t]*\[/web\]:[ \t]*<>[ \t]*(\n|\Z)',
+                        re.MULTILINE | re.DOTALL)
+_OLEX2_MARK = re.compile(r'^[ \t]*\[/?olex2\]:[ \t]*<>[ \t]*(\n|\Z)', re.MULTILINE)
+# Where the tool is in Olex2, for the website byline (one line under the
+# heading, '/' between the levels):  [location]: < Work / Toolbox Work / Finishing >
+_LOCATION_LINE = re.compile(r'^[ \t]*\[location\]:[ \t]*<[^\n]*>[ \t]*(\n|\Z)', re.MULTILINE)
+
+
+def strip_web(text):
+  """The text as the help box shows it: website-only blocks and location
+  lines removed, help-only markers taken out (their content stays)."""
+  text = text.replace('\r\n', '\n')
+  return _LOCATION_LINE.sub('', _OLEX2_MARK.sub('', _WEB_BLOCK.sub('', text)))
+
+
+def fingerprint(body):
+  """8 hex digits for the text of an entry (markers removed, whitespace
+  ignored): what a translation records as its en-fp.  Website-only text is
+  not part of it -- translations are for the help box."""
+  import hashlib
+  body = _FP_LINE.sub('', _DRAFT_LINE.sub('', strip_web(body)))
+  norm = ' '.join(body.replace('@@', '##').split())
+  return hashlib.sha1(norm.encode('utf-8')).hexdigest()[:8]
+
+
 def parse_help_file(path, base_dir):
   """[(ID, html)] for one help file."""
+  return [(hid, html) for hid, html, meta in parse_help_entries(path, base_dir)]
+
+
+def parse_help_entries(path, base_dir):
+  """[(ID, html, meta)] for one help file.  meta: 'fp' (fingerprint of the
+  entry), 'draft' (True if it carries DRAFT_MARKER), 'en_fp' (the en-fp line
+  of a translation, or None); both marker lines are taken out of the html."""
   md = _markdown2()
   with open(path, encoding='utf8', errors='ignore') as f:
-    text = f.read()
+    text = strip_web(f.read())
   md_dir = os.path.dirname(path)
   # protect sub-headings, then split on top-level headings
   text = text.replace('####', '@@@@').replace('###', '@@@').replace('##', '@@')
@@ -182,6 +255,13 @@ def parse_help_file(path, base_dir):
     if not hid:
       continue
     body = '\n'.join(lines[1:])
+    meta = {'fp': fingerprint(body), 'draft': bool(_DRAFT_LINE.search(body)), 'en_fp': None}
+    m = _FP_LINE.search(body)
+    if m:
+      meta['en_fp'] = m.group(1)
+    if meta['draft'] or m:
+      body = _FP_LINE.sub('', _DRAFT_LINE.sub('', body))
+      item = lines[0] + '\n' + body
     if '-target\n' in item:
       html = item.split('-target\n', 1)[1].strip()
     else:
@@ -192,7 +272,7 @@ def parse_help_file(path, base_dir):
     html = html.strip().replace('<p>', '').replace('</p>', '')
     html = html.replace('<table><tbody><tr><td>',
                         "<table width='100%%'><tbody><tr><td width='25%%'>")
-    out.append((hid, html))
+    out.append((hid, html, meta))
   return out
 
 
@@ -210,10 +290,14 @@ def build(paths, base_dir, entries=None, files=None):
     # entries from an earlier version of this file are replaced
     for hid in [k for k, v in entries.items() if v['src'] == rel]:
       del entries[hid]
-    for hid, html in parse_help_file(path, base_dir):
+    for hid, html, meta in parse_help_entries(path, base_dir):
       if hid in entries and entries[hid]['src'] != rel:
         duplicates.append((hid, entries[hid]['src'], rel))
-      entries[hid] = {'html': html, 'src': rel}
+      entries[hid] = {'html': html, 'src': rel, 'fp': meta['fp']}
+      if meta['draft']:
+        entries[hid]['draft'] = True
+      if meta['en_fp']:
+        entries[hid]['en_fp'] = meta['en_fp']
     files[rel] = os.path.getmtime(path)
   return entries, files, duplicates
 
@@ -252,6 +336,166 @@ def build_index(base_dir):
   paths = find_help_files(root) + legacy_help_files(base_dir)
   entries, files, dups = build(paths, base_dir)
   return {'version': INDEX_VERSION, 'entries': entries, 'files': files}, dups
+
+
+# ---------------------------------------------------------------------------
+# Help files for the website
+# ---------------------------------------------------------------------------
+
+WEB_INDEX_NAME = 'index.json'
+WEB_TEXT_DIR = os.path.join('assets', 'olex2-help')    # read by the build, not published
+WEB_IMAGE_DIR = os.path.join('static', 'olex2-help')   # published as /olex2-help/...
+_MD_IMAGE = re.compile(r'!\[[^\]]*\]\(\s*([^)\s]+)')
+_ENTRY_START = re.compile(r'^#[ \t]+(.+?)[ \t]*#*[ \t]*$', re.MULTILINE)
+_SITE_HELP_ID = re.compile(r'\{\{[%<]\s*olexhelp\s+"([^"]+)"')
+
+
+def site_help_ids(site_dir):
+  """{ID: [page paths]} of the help entries the website pages ask for with
+  {{% olexhelp "ID" %}}."""
+  out = {}
+  content = os.path.join(site_dir, 'content')
+  for folder, dirs, files in os.walk(content):
+    dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+    for f in files:
+      if f.endswith(('.md', '.html')):
+        p = os.path.join(folder, f)
+        with open(p, encoding='utf8', errors='ignore') as fh:
+          for hid in _SITE_HELP_ID.findall(fh.read()):
+            out.setdefault(hid, []).append(os.path.relpath(p, site_dir).replace(os.sep, '/'))
+  return out
+
+
+def split_entries(text):
+  """[(ID, text of the entry incl. its heading)] of a help file, in order."""
+  text = text.replace('\r\n', '\n')
+  starts = [(m.start(), help_id(m.group(1))) for m in _ENTRY_START.finditer(text)]
+  return [(hid, text[a:b].rstrip() + '\n')
+          for (a, hid), (b, _) in zip(starts, starts[1:] + [(len(text), None)])]
+
+
+def export_web(base_dir, site_dir):
+  """Put the help entries that the website's pages use into the website:
+  their text in <site>/assets/olex2-help (only those entries, each file at its
+  path relative to util/pyUtil), their images and screenshots in
+  <site>/static/olex2-help, and assets/olex2-help/index.json:
+  {"entries": {ID: path}, "screenshots": ..., "revisions": ..., "pages": ...}.
+  Nothing else leaves Olex2: a page asking for an entry is the decision to
+  publish it.  Both folders are rewritten from scratch.
+  Returns (entries, missing IDs)."""
+  import shutil
+  if not os.path.isdir(os.path.join(site_dir, 'content')):
+    raise ValueError("not a Hugo site (no content folder): %s" % site_dir)
+  root = os.path.join(base_dir, 'util', 'pyUtil')
+  wanted = site_help_ids(site_dir)
+  found = {}    # ID -> (rel path, entry text, md_dir); the first file wins (core before plugins)
+  # follow_links: plugins kept in their own repositories are junctions in PluginLib
+  for path in find_help_files(root, follow_links=True) + legacy_help_files(base_dir):
+    with open(path, encoding='utf8', errors='ignore') as f:
+      entries = split_entries(f.read())
+    for hid, text in entries:
+      if hid in wanted and hid not in found:
+        found[hid] = (os.path.relpath(path, root).replace(os.sep, '/'), text,
+                      os.path.dirname(path))
+  text_dir = os.path.join(site_dir, WEB_TEXT_DIR)
+  image_dir = os.path.join(site_dir, WEB_IMAGE_DIR)
+  for d in (text_dir, image_dir):
+    if os.path.isdir(d):
+      shutil.rmtree(d)
+    os.makedirs(d)
+  files, screenshots, images = {}, {}, set()
+  for hid, (rel, text, md_dir) in sorted(found.items()):
+    files.setdefault(rel, []).append(text)
+    for src in _MD_IMAGE.findall(text):
+      if '://' not in src and not src.startswith('/'):
+        img = os.path.normpath(os.path.join(md_dir, src))
+        if os.path.isfile(img):
+          images.add(img)
+    shots = find_screenshots(md_dir, hid)
+    if shots:
+      images.update(shots.values())
+      screenshots[hid] = {k: os.path.relpath(v, root).replace(os.sep, '/')
+                          for k, v in shots.items()}
+  for rel, texts in files.items():
+    dest = os.path.join(text_dir, rel)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, 'w', encoding='utf8', newline='\n') as f:
+      f.write('\n'.join(texts))
+  for img in images:
+    dest = os.path.join(image_dir, os.path.relpath(img, root))
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copyfile(img, dest)
+  entries = {hid: v[0] for hid, v in found.items()}
+  with open(os.path.join(text_dir, WEB_INDEX_NAME), 'w', encoding='utf8') as f:
+    json.dump({'entries': entries, 'screenshots': screenshots,
+               'revisions': svn_revisions(root, sorted(files)),
+               'pages': {hid: wanted[hid] for hid in entries}},
+              f, indent=1, sort_keys=True)
+  missing = {hid: pages for hid, pages in wanted.items() if hid not in found}
+  return entries, missing
+
+
+SCREENSHOT_DIR = '_screenshots'   # '_': sorts apart from the language folders
+_SCREENSHOT_EXT = ('.png', '.jpg', '.jpeg', '.webp')
+
+
+def find_screenshots(md_dir, hid):
+  """Screenshots of help entry `hid` for the website, in a
+  folder next to its help file (_screenshots), named after the entry in lower case:
+  moiety_formula_light.png and moiety_formula_dark.png (one per theme), or
+  moiety_formula.png (for both).  Returns {'light': path, 'dark': path},
+  {'any': path} or {}."""
+  folder = os.path.join(md_dir, SCREENSHOT_DIR)
+  if not os.path.isdir(folder):
+    return {}
+  names = {f.lower(): f for f in os.listdir(folder)}
+  out = {}
+  for key, suffix in (('light', '_light'), ('dark', '_dark'), ('any', '')):
+    for ext in _SCREENSHOT_EXT:
+      name = names.get(hid.lower() + suffix + ext)
+      if name:
+        out[key] = os.path.join(folder, name)
+        break
+  if 'light' in out or 'dark' in out:
+    out.pop('any', None)
+  return out
+
+
+def svn_revisions(root, rels):
+  """{rel: {'rev': last-changed svn revision or None, 'state': svn status
+  ('normal', 'modified', 'unversioned', ...)}} for files below root, so that
+  the website knows which version of the help it shows.  {} without svn."""
+  import subprocess
+  import xml.etree.ElementTree as ET
+  if not rels:
+    return {}
+  out = {r: {'rev': None, 'state': 'unversioned'} for r in rels}
+  def run(*args):
+    return subprocess.run(['svn'] + list(args) + ['--xml'] + rels, cwd=root,
+                          capture_output=True, text=True).stdout
+  try:
+    info, status = run('info'), run('status', '-v')
+  except OSError as e:
+    print("help_index: no svn revisions for the website help (%s)" % e)
+    return {}
+  if '<entry' not in info:
+    return {}   # not an svn working copy (an export, the tests)
+  def key(path):
+    return os.path.relpath(os.path.join(root, path), root).replace(os.sep, '/')
+  try:
+    for entry in ET.fromstring(info).iter('entry'):
+      commit = entry.find('commit')
+      k = key(entry.get('path'))
+      if k in out and commit is not None:
+        out[k]['rev'] = int(commit.get('revision'))
+    for entry in ET.fromstring(status).iter('entry'):
+      k, wc = key(entry.get('path')), entry.find('wc-status')
+      if k in out and wc is not None:
+        out[k]['state'] = wc.get('item')
+  except ET.ParseError as e:   # not a working copy, svn error text
+    print("help_index: could not read svn output for the website help (%s)" % e)
+    return {}
+  return out
 
 
 def write_index(index, path):
@@ -323,6 +567,75 @@ def check_buttons(base_dir, entries):
   return missing
 
 
+def _english_and_translation(base_dir, lang):
+  english = build_index(base_dir)[0]['entries']
+  trans = build(core_help_files(base_dir, lang), base_dir)[0]
+  return english, trans
+
+
+def translation_status(base_dir, lang):
+  """{'stale': [(ID, file)], 'unstamped': [(ID, file)], 'missing': [ID],
+  'drafts_translated': [(ID, file)]} for one language: stale = the English
+  changed since the translation (en-fp differs); unstamped = no en-fp line;
+  missing = reviewed English entries without translation."""
+  english, trans = _english_and_translation(base_dir, lang)
+  st = {'stale': [], 'unstamped': [], 'missing': [], 'drafts_translated': []}
+  for hid, t in sorted(trans.items()):
+    e = english.get(hid)
+    if e is None:
+      continue
+    if e.get('draft'):
+      st['drafts_translated'].append((hid, t['src']))
+    elif not t.get('en_fp'):
+      st['unstamped'].append((hid, t['src']))
+    elif t['en_fp'] != e['fp']:
+      st['stale'].append((hid, t['src']))
+  st['missing'] = sorted(h for h, e in english.items() if h not in trans and not e.get('draft'))
+  return st
+
+
+def stamp_translations(base_dir, lang, force=False):
+  """Write the en-fp line under each heading of the lang translations that
+  has none (force: replace existing ones too -- after a translation has been
+  brought up to date).  Returns the number of entries stamped."""
+  english = build_index(base_dir)[0]['entries']
+  n = 0
+  for path in core_help_files(base_dir, lang):
+    with open(path, encoding='utf8') as f:
+      lines = f.read().split('\n')
+    out, changed, i = [], False, 0
+    while i < len(lines):
+      line = lines[i]
+      out.append(line)
+      i += 1
+      if line.startswith('#') and not line.startswith('##'):
+        e = english.get(help_id(line))
+        has = i < len(lines) and _FP_LINE.match(lines[i])
+        if e is None or e.get('draft') or (has and not force):
+          continue
+        stamp = '[comment]: < en-fp: %s >' % e['fp']
+        if has:
+          if lines[i] != stamp:
+            lines[i] = stamp
+            changed, n = True, n + 1
+        else:
+          out.append(stamp)
+          changed, n = True, n + 1
+    if changed:
+      with open(path, 'w', encoding='utf8', newline='') as f:
+        f.write('\n'.join(out))
+  return n
+
+
+def draft_ids(entries):
+  """{help file: [IDs]} of the entries that still carry DRAFT_MARKER."""
+  out = {}
+  for hid, e in sorted(entries.items()):
+    if e.get('draft'):
+      out.setdefault(e['src'], []).append(hid)
+  return out
+
+
 def main(argv):
   if sys.version_info[0] < 3:
     # old release scripts still call this with Python 2; the index is no
@@ -330,7 +643,32 @@ def main(argv):
     print("help_index.py: Python 3 needed; nothing to do (Olex2 builds the help index itself).")
     return 0
   check = '--check' in argv
-  argv = [a for a in argv if a != '--check']
+  status = [a.split('=', 1)[1] for a in argv if a.startswith('--status=')]
+  stamp = [a.split('=', 1)[1] for a in argv if a.startswith('--stamp=')]
+  force = '--force' in argv
+  web = [a.split('=', 1)[1] for a in argv if a.startswith('--export-web=')]
+  argv = [a for a in argv if not a.startswith('--')]
+  if web and len(argv) == 1:
+    entries, missing = export_web(os.path.abspath(argv[0]), os.path.abspath(web[0]))
+    print("website help: %i entries -> %s" % (len(entries), web[0]))
+    for hid in sorted(entries):
+      print("  %s  (%s)" % (hid, entries[hid]))
+    for hid, pages in sorted(missing.items()):
+      print("  NOT FOUND: %s, asked for by %s" % (hid, ', '.join(pages)))
+    return 1 if missing else 0
+  if (status or stamp) and len(argv) == 1:
+    base_dir = os.path.abspath(argv[0])
+    for lang in stamp:
+      print("%s: %i entries stamped" % (lang, stamp_translations(base_dir, lang, force)))
+    for lang in status:
+      st = translation_status(base_dir, lang)
+      print("%s: %i out of date, %i without en-fp, %i not translated, %i translated drafts"
+            % (lang, len(st['stale']), len(st['unstamped']), len(st['missing']),
+               len(st['drafts_translated'])))
+      for key in ('stale', 'unstamped', 'drafts_translated'):
+        for hid, src in st[key]:
+          print("  %s %s (%s)" % (key, hid, src))
+    return 0
   if len(argv) != 1:
     print(__doc__)
     return 1
@@ -341,6 +679,10 @@ def main(argv):
     print("'i' buttons without help: %i" % sum(len(v) for v in missing.values()))
     for rel in sorted(missing):
       print("  %s: %s" % (rel, ', '.join(missing[rel])))
+    drafts = draft_ids(index['entries'])
+    print("Drafts not yet reviewed: %i" % sum(len(v) for v in drafts.values()))
+    for rel in sorted(drafts):
+      print("  %s: %s" % (rel, ', '.join(drafts[rel])))
     return 0
   out = os.path.join(base_dir, 'util', 'pyUtil', 'gui', 'help', INDEX_NAME)
   write_index(index, out)

@@ -12,6 +12,12 @@ from htmlTools import *
 import olex
 import olx
 import gui
+
+# shown under a help entry that still carries help_index.DRAFT_MARKER;
+# translated through dictionary.txt like any other GUI text
+DRAFT_NOTE = "Draft by Claude, written from the code - not yet reviewed."
+# shown under a translation made from an older version of the English entry
+STALE_NOTE = "The English help has changed since this was translated."
 import olex_core
 
 p_path = os.path.dirname(os.path.abspath(__file__))
@@ -74,7 +80,8 @@ class GetHelp(VFSDependent):
 
   # Olex2 language name -> help language folder (gui/help/gui/<code>)
   LANGUAGE_CODES = {'German': 'DE', 'French': 'FR', 'Spanish': 'ES', 'Russian': 'RU',
-                    'Greek': 'EL', 'Japanese': 'JA', 'Chinese': 'ZH', 'Arabic': 'AR'}
+                    'Greek': 'EL', 'Japanese': 'JA', 'Chinese': 'ZH', 'Arabic': 'AR',
+                    'Portuguese': 'PT'}
 
   def _language_code(self):
     try:
@@ -155,13 +162,25 @@ class GetHelp(VFSDependent):
     if self.language != 'EN':
       lang_path = os.path.join(OV.DataDir(), 'help_index_%s.json' % self.language)
       lang_index = help_index.read_index(lang_path) or {'entries': {}, 'files': {}}
-      changed, dups = help_index.refresh(
-        lang_index, help_index.core_help_files(base, self.language), base)
+      lang_files = help_index.core_help_files(base, self.language)
+      for root in self._extra_roots():   # plugins: plugin.DE.help.md or DE/ folders
+        if os.path.isdir(root):
+          lang_files += help_index.find_help_files(root, lang=self.language)
+      lang_files = sorted(set(lang_files))
+      changed, dups = help_index.refresh(lang_index, lang_files, base)
       for hid, a, b in dups:
         print("Help (%s): duplicate ID %s in %s and %s" % (self.language, hid, a, b))
       if changed:
         self._write_cache(lang_index, lang_path)
-      entries.update(lang_index['entries'])
+      for hid, e in lang_index['entries'].items():
+        # an English draft is not translated: a translation made from it is
+        # stale once the draft is reviewed, so the draft stays in English
+        en = entries.get(hid, {})
+        if not en.get('draft'):
+          e = dict(e)
+          if e.get('en_fp') and en.get('fp') and e['en_fp'] != en['fp']:
+            e['stale'] = True   # the English changed since this was translated
+          entries[hid] = e
       files.update(lang_index['files'])
     self._index = {'entries': entries, 'files': files}
     return self._index
@@ -200,6 +219,13 @@ class GetHelp(VFSDependent):
   def _display_html(self, entry):
     html = re.sub(r'\{\{HELPIMG\|([^|]*)\|([^|]*)\|([^}]*)\}\}', self._image_html, entry['html'])
     html = self.format_html(html)
+    if entry.get('stale'):
+      html += ("<br><br><font size='-1' color='%s'><i>%s</i></font>"
+               % (OV.GetParam('gui.help.highlight_colour').hexadecimal, STALE_NOTE))
+    if entry.get('draft'):
+      # a whole text node, so gui.lang translates it from dictionary.txt
+      html += ("<br><br><font size='-1' color='%s'><i>%s</i></font>"
+               % (OV.GetParam('gui.help.highlight_colour').hexadecimal, DRAFT_NOTE))
     if self._developing():
       md_file = os.path.join(OV.BaseDir(), entry['src'])
       try:
@@ -305,9 +331,11 @@ class GetHelp(VFSDependent):
     """
     cmd = m.group(1).replace('"', "'")
     width = 7 * len(cmd) + 16
-    return ('$+ html.Snippet(GetVar(default_link),"value=%s","hint=%s","onclick=%s",'
+    # $+ and $- on lines of their own, as everywhere in the GUI: written on
+    # one line, the button worked but a stray '$-' was left in the text
+    return ('\n$+\nhtml.Snippet(GetVar(default_link),"value=%s","hint=%s","onclick=%s",'
             '"width=%i","fit=false","flat=True","fgcolor=#ffffff",'
-            '"bgcolor=GetVar(gui.action_colour)")$-' % (cmd, cmd, cmd, width))
+            '"bgcolor=GetVar(gui.action_colour)")\n$-\n' % (cmd, cmd, cmd, width))
 
   def format_html(self, txt):
     while "\n" in txt:
