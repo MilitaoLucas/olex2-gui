@@ -120,6 +120,17 @@ ThemeBuilder plugin. -->
     )$-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_TAB_LAYOUTS';help_ext=GUI_Tab_Layouts;1 -->
+  <td width='23%'>
+    <b>Tab layouts</b>
+  </td>
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Edit",
+      "onclick=spy.gui.layout.editor()",
+    )$-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_LINKS';help_ext=GUI_Links;1 -->
   <td width='23%'>
@@ -305,7 +316,6 @@ ThemeBuilder plugin. -->
    $-</td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='START_OLEX2_IN';help_ext=Start_Olex2_in;1 -->
   <td width='23%'>
     <b>Start Olex2 in:</b>
@@ -330,7 +340,7 @@ ThemeBuilder plugin. -->
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SAVE_VIEW';help_ext=Auto_Save_View;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LOAD_LAST';help_ext=Load_Last;1 -->
   <td width='23%'>
    <b>%Load last%:</b>
   </td>

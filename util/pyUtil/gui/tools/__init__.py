@@ -405,6 +405,10 @@ def add_tool_to_index(scope="", link="", path="", location="", before="", filety
   else:
     OlexVFS.write_to_olex(file_to_write_to, txt, 0)
 
+  # a user layout (gui.layout) may put this tool on another tab or hide it
+  from gui import layout
+  layout.tool_added()
+
   make_single_gui_image(link, img_type=level)
 
 def checkErrLogFile():

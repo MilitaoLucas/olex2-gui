@@ -460,7 +460,7 @@ class Skin():
 
     self.TI.run_timage(force_images=False)
     if olx.IsFileLoaded() =='true':
-      im = self.TI.make_timage('snumtitle', OV.FileName(), 'on', titleCase=False)
+      im = self.TI.make_timage('snumtitle', OV.StructureName(), 'on', titleCase=False)
       OlexVFS.save_image_to_olex(im, "sNumTitle.png", 1)
     #import initpy
     # initpy.set_plugins_paths()
@@ -507,6 +507,8 @@ class Skin():
       olex.m("spy.make_HOS()")
 
     # olx.fs.Clear above also took the plugins' index entries and header images
+    from gui import layout
+    layout.before_vfs_restore()
     live.restore_vfs()
 
     try:
@@ -517,6 +519,7 @@ class Skin():
           print("Could not load ressources for '%s': %s" % (item, err))
     except:
       pass
+    layout.after_vfs_clear()
 
     try:
       olex.m(f"console.offset {OV.GetParam('gui.console_offset', 10)}")
@@ -571,13 +574,13 @@ class Skin():
         sg =  olex.f('sg()')
       except:
         return
-      if olex_fs.Exists("sNumTitle.png") and self.sNum == OV.FileName()\
+      if olex_fs.Exists("sNumTitle.png") and self.sNum == OV.StructureName()\
          and self.sg == sg and self.data_index == data_idx:
         if timing:
           print("run_skin sNumTitle took %.4fs (not run)" % (time.time() - t))
         return
       items = {}
-      sNum = items.setdefault("sNum", OV.FileName())
+      sNum = items.setdefault("sNum", OV.StructureName())
       image = self.TI.make_timage('snumtitle', sNum, 'on', titleCase=False)
       name = r"sNumTitle.png"
       OlexVFS.save_image_to_olex(image, name, 1)
@@ -585,7 +588,7 @@ class Skin():
 
       if timing:
         print("run_skin sNumTitle took %.4fs" % (time.time() - t))
-      self.sNum = OV.FileName()
+      self.sNum = OV.StructureName()
       try:
         self.sg = olex.f('sg()')
       except:

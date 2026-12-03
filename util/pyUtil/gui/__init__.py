@@ -90,9 +90,9 @@ olex.registerFunction(SwitchPanel, False, "gui")
 
 
 def SwitchTool(name=None):
-  #e.g h2-tools-images
-  l = name.split("-")
-  SwitchPanel(l[1])
+  #e.g h2-tools-images; the tab is where the user's layout has put it
+  from gui import layout
+  SwitchPanel(layout.tab_of(name))
   OV.SetItemState("%s 1" %name)
 olex.registerFunction(SwitchTool, False, "gui")
 
@@ -412,7 +412,7 @@ def get_default_notification(txt="", txt_col='green_text', update=True):
   if _ == 'true':
     poly = " | polymeric"
   if txt == "__structure___loaded_":
-    txt = "%s is loaded" %olx.FileName()
+    txt = "%s is loaded" %OV.StructureName()
     prg = OV.GetParam("snum.solution.program")
     cl = OV.GetParam("snum.solution.%s.command_line" %prg) if prg else None
     if cl:
@@ -838,3 +838,5 @@ def cbtn_on(cmds: str):
   olx.Run(cmds)
 
 olex.registerFunction(cbtn_on, False, "gui")
+
+from . import layout  # spy.gui.layout.*: the user's tab layouts

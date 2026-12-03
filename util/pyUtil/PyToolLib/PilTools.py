@@ -866,7 +866,7 @@ class timage(ArgumentParser):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
     self.datadir = OV.DataDir()
     self.sNum = self.filename
     #MakeAllRBars_instance.run_MakeAllRBars()
@@ -1177,6 +1177,10 @@ class timage(ArgumentParser):
       IM =  Image.new('RGBA', (10,10), OV.GetParam('gui.%s' %col).rgb)
       name = "bar_%s.png" %col
       OlexVFS.save_image_to_olex(IM, name, 2)
+
+    # user.icon_set = flat: the theme draws these icons from the flat set
+    from gui.theme import icons as theme_icons
+    theme_icons.make_fb_images(fresh=True)
 
   def make_buttons(self):
     available_width = IT.skin_width_table
@@ -2022,7 +2026,10 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
           use_new = True
           if use_new:
             ## need different width for tab items
-            image = self.make_timage(item_type='tab', item=item.lstrip('g3-'), state=state, width=width)
+            # the user's layout may give the tab another label (gui.layout)
+            from gui import layout
+            label = layout.tab_label(item.lstrip('g3-'))
+            image = self.make_timage(item_type='tab', item=label, state=state, width=width)
           else:
             image = self.tab_items(item, state)
           name = r"tab-%s%s.png" %(item, state)
@@ -2630,6 +2637,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       underground = self.params.html.table_bg_colour.rgb
 
     elif "tab" in item_type:
+      # the tab row sits on the table colour: the rounded corner shows it
+      underground = self.params.html.table_bg_colour.rgb
       if state == 'on':
         font_colour = self.highlight_colour
 
@@ -2725,6 +2734,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         rounded = OV.GetParam('gui.timage.tab.rounded')
         corner_rad = OV.GetParam('gui.timage.tab.corner_rad') or corner_rad
         light_kind = 'tab'
+        underground = self.params.html.table_bg_colour.rgb
 
     self.font_colour = font_colour
     # gap: the button is drawn this much narrower and the panel colour fills
@@ -2768,7 +2778,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       info_size = OV.GetParam('gui.timage.snumtitle.filefullinfo_size') * self.scale
       #filefullinfo_colour = OV.GetParam('gui.timage.snumtitle.filefullinfo_colour').rgb
       info_top = self.drawFileFullInfo(draw, image.size, filefullinfo_colour, right_margin=5, height=height, font_size=info_size, left_start=(OV.GetParam('gui.timage.snumtitle.left') or 5) * self.scale)
-      sg, s = self.drawSpaceGroupInfo(draw, luminosity=OV.GetParam('gui.timage.snumtitle.sg_L'), right_margin=3 * self.scale, max_height=image.size[1])
+      sg, s = self.drawSpaceGroupInfo(draw, font_colour=self.sg_colour_on(image), right_margin=3 * self.scale, max_height=image.size[1])
       r,g,b,a = sg.split()
       
       top = (IT.sys_top_adjust(1, self.scale)) + OV.GetParam('gui.font_top_system_adjust', 0)
@@ -2911,7 +2921,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
                             titleCase=title_case,
                             font_colour=font_colour,
                             centre_height=((centre_height or image.size[1]) - centre_top) if centre else None,
-                            centre_top=centre_top)
+                            centre_top=centre_top,
+                            extra_nudge=(OV.GetParam('gui.timage.%s.text_nudge' % item_type, 0) or 0) if item_type else 0)
     return image
 
   def make_timage_border (self, image, weight=1, fill='#ababab'):
@@ -3175,16 +3186,23 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     return (top - IT.font_shift_px(font, txt)
             + 2 * IT.middle_px(font, txt) - IT.baseline_px(font))
 
-  def drawSpaceGroupInfo(self, draw, luminosity=1.9, right_margin=8, font_name="Serif", max_height=50):
+  @staticmethod
+  def sg_colour_on(image):
+    """Pure white, unless the title is very light (then near-black): judged
+    from the right quarter of the title image, where the space group goes.
+    Mid colours such as the green 'cif' title keep white."""
+    w, h = image.size
+    patch = image.crop((w - max(1, w // 4), 0, w, h)).convert('RGB').resize((1, 1))
+    r, g, b = patch.getpixel((0, 0))
+    if (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 > 0.8:
+      return (20, 20, 20)
+    return (255, 255, 255)
+
+  def drawSpaceGroupInfo(self, draw, font_colour=(255, 255, 255), right_margin=8, font_name="Serif", max_height=50):
     dr = draw
     im = Image.new('RGBA', (self.width, max_height * self.scale), (0,0,0,0))
     draw = ImageDraw.Draw(im)
     upon_advance = None
-    base_colour = self.params.html.base_colour.rgb
-    font_colour = IT.adjust_colour(base_colour, luminosity=luminosity)
-    #if OV.IsEDData():
-      #font_colour = self.params.ed_fg.rgb
-    scale = OV.GetParam('gui.timage.snumtitle.sginfo_scale')
     fscale = self.scale * OV.GetParam('gui.timage.snumtitle.sginfo_scale')
     try:
       txt_l = []

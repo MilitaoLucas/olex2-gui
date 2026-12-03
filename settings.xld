@@ -26,11 +26,6 @@
   <shortcut key="F11" macro="Fullscreen(not(Fullscreen()))">
   <shortcut key="Ctrl+M" macro="spy.gui.maps.MapView()">
   <shortcut key="Ctrl+P" macro="spy.gui.images.MakeBitmapImage()">
-  <shortcut key="Ctrl+0" macro="showP 0">
-  <shortcut key="Ctrl+1" macro="showP 1">
-  <shortcut key="Ctrl+Shift+1" macro="showP 0 1">
-  <shortcut key="Ctrl+2" macro="showP 2">
-  <shortcut key="Ctrl+Shift+2" macro="showP 0 2">
   <shortcut key="Ctrl+Shift+y" macro="spy.SetParam(snum.refinement.auto.tidy,True)>>html.Update">
   <shortcut key="Ctrl+y" macro="spy.SetParam(snum.refinement.auto.tidy,False)>>html.Update">
   <shortcut key="break" macro="echo ++INTERRUPT++>>spy.stopProcess()">
@@ -42,6 +37,16 @@
   <shortcut key="Ctrl+Shift+A" macro="spy.gui.About()">
   <shortcut key="Ctrl+Shift+/" macro="conn $M 0">
   <shortcut key="Ctrl+/" macro="conn $M 12">
+  <shortcut key="Alt+0" macro="spy.gui.layout.use(0)">
+  <shortcut key="Alt+1" macro="spy.gui.layout.use(1)">
+  <shortcut key="Alt+2" macro="spy.gui.layout.use(2)">
+  <shortcut key="Alt+3" macro="spy.gui.layout.use(3)">
+  <shortcut key="Alt+4" macro="spy.gui.layout.use(4)">
+  <shortcut key="Alt+5" macro="spy.gui.layout.use(5)">
+  <shortcut key="Alt+6" macro="spy.gui.layout.use(6)">
+  <shortcut key="Alt+7" macro="spy.gui.layout.use(7)">
+  <shortcut key="Alt+8" macro="spy.gui.layout.use(8)">
+  <shortcut key="Alt+9" macro="spy.gui.layout.use(9)">
   >
 <menus
     <item title="Help;About" macro="spy.gui.About()">

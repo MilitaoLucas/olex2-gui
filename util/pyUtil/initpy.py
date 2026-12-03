@@ -214,6 +214,13 @@ def do_init():
     olx.Echo(e, m="error")
   stopwatch.stop()
 
+  # the tools are all in the tab index files now: apply the user's layout
+  try:
+    from gui import layout
+    layout.startup()
+  except Exception as e:
+    olx.Echo("Tab layout: %s" % e, m="error")
+
   if OV.IsDebugging():
     olx.stopwatch.log()
   else:
@@ -221,6 +228,11 @@ def do_init():
     olx.stopwatch.reset()
 
   print("Welcome to Olex2")
+  try:
+    print("Version: %s, GUI revision %s, compiled %s"
+          % (OV.GetTag(), OV.GetSVNVersion(), OV.GetCompilationInfo()))
+  except Exception as e:
+    print("Version information unavailable: %s" % e)
   print("\nWe are grateful to our users for testing and supporting Olex2")
   print("Please find the link to credits in the About box")
   print("\nDolomanov, O.V.; Bourhis, L.J.; Gildea, R.J.; Howard, J.A.K.; Puschmann, H.," +\
