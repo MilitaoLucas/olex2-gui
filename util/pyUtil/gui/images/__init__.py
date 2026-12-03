@@ -109,29 +109,130 @@ def _pict(command, path, plan=None):
     olex.m(command)
 
 
-def _make_trimmed(pict, nbg, filefull, resolution, target_width):
-  """The image trimmed to the structure, from where its atoms are on screen
-  (gui.images.screenbox): one rendering at the size that makes the structure
-  target_width wide with its padding and border, then a crop.  No pixels are
-  compared, so a gradient, a picture or a transparent background trims like a
-  plain one.  False if the structure's box cannot be had."""
+def _without_map_areas(window, model):
+  """Where pixels may count for the box when a shown map is disregarded:
+  [(left, top, right, bottom)] in window pixels -- the atoms' box from their
+  positions (a few pixels wider) and a band for the legend from its stored
+  place to the window's right edge.  The map is NOT switched off for this:
+  xgrid.Visible(false) throws the map away (it has to be calculated again),
+  2026-11-26.  None when the atoms' box cannot be had."""
+  from . import screenbox
+  atoms = screenbox.drawn_atoms(model) or screenbox.atoms_with_reach()
+  atom_box = screenbox.screen_box(atoms, screenbox.basis(), window,
+                                  angle=screenbox.perspective_angle())
+  if not atom_box:
+    return None
+  slack = 6
+  areas = [(atom_box[0] - slack, atom_box[1] - slack,
+            atom_box[2] + slack, atom_box[3] + slack)]
+  elements = set(screenbox.element_of(a[0]) for a in atoms) - {''}
+  legend = screenbox.legend_box(model, len(elements))
+  if legend:
+    row = (legend[3] - legend[1]) / float(max(1, len(elements)))
+    # the stored Top is about one row off the drawn legend (see legend.py)
+    areas.append((legend[0] - row, legend[1] - 2 * row, window[0], legend[3] + 2 * row))
+  return areas
+
+
+def drawn_box(window, model=None, labels_hidden=True, label_areas=()):
+  """(left, top, right, bottom) in window pixels of everything Olex2 draws
+  (atoms, bonds, legend, ...), from a transparent picture of the screen at
+  screen size: what is not background has alpha.  Exact for the legend,
+  whose size Olex2 does not tell.  labels_hidden: Olex2's own labels are
+  left out (vector mode prints its own); when they are in the picture,
+  label_areas (window-pixel boxes where labels are expected) count too.
+  Unless user.image.bitmap.trim_map_defines_box (default off), a shown map
+  stays in the picture but only counts where the atoms and the legend are
+  (_without_map_areas).  None if it cannot be had."""
+  import olx
+  from PIL import Image
+  from . import labelmode
+  path = os.path.join(OV.DataDir(), 'trim_probe.png')
+  saved = labelmode._hide_fonts() if labels_hidden and not labelmode.show_both() else []
+  try:
+    olex.m('picta -nbg "%s" 1' % path)
+  finally:
+    labelmode._restore_fonts(saved)
+  if not os.path.exists(path):
+    return None
+  try:
+    im = Image.open(path)
+    im.load()
+    if im.mode != 'RGBA':
+      return None
+    alpha = im.split()[-1]
+    size = im.size
+  finally:
+    os.unlink(path)
+  fx = window[0] / float(size[0])
+  fy = window[1] / float(size[1])
+  areas = None
+  if (olx.xgrid.Visible() == 'true'
+      and not OV.GetParam('user.image.bitmap.trim_map_defines_box', False)):
+    if model is None:
+      from . import labels
+      model = labels.current_model()
+    areas = _without_map_areas(window, model)
+    if areas and not labels_hidden:
+      # Olex2's labels are in the picture: where they are expected, a bit wider
+      areas += [(b[0] - 20, b[1] - 20, b[2] + 20, b[3] + 20) for b in label_areas]
+  if areas:
+    from PIL import ImageDraw
+    mask = Image.new('L', size, 0)
+    draw = ImageDraw.Draw(mask)
+    for a in areas:
+      draw.rectangle((a[0] / fx, a[1] / fy, a[2] / fx, a[3] / fy), fill=255)
+    alpha = Image.composite(alpha, mask, mask)  # alpha inside the areas, 0 outside
+  bbox = alpha.getbbox()
+  if not bbox:
+    return None
+  return (bbox[0] * fx, bbox[1] * fy, bbox[2] * fx, bbox[3] * fy)
+
+
+def _make_trimmed(pict, nbg, filefull, resolution, target_width, labels_in_picture=False):
+  """The image trimmed to the structure: the box of what Olex2 draws comes
+  from a transparent screen-size picture (drawn_box), the vector labels'
+  boxes are added; then one rendering at the size that makes this box
+  target_width wide with its padding and border, and a crop.  The background
+  is never compared, so a gradient, a picture or a transparent background
+  trims like a plain one.  When the transparent picture fails, the box comes
+  from where the atoms are on screen (gui.images.screenbox) and the measured
+  legend size.  labels_in_picture: normal mode, Olex2 draws the labels
+  itself, so they are part of the transparent picture.  False if no box can
+  be had."""
   import sys
   from . import labelmode, labels, screenbox
   try:
     window = screenbox.window_size()
     view = screenbox.basis()
     model = labels.current_model()
-    # every atom drawn (grown copies too, hidden ones not), with perspective
-    atoms = screenbox.drawn_atoms(model) or screenbox.atoms_with_reach()
-    atom_box = screenbox.screen_box(atoms, view, window,
-                                    angle=screenbox.perspective_angle())
+    label_boxes = labelmode.label_boxes_px(model)
+    drawn = None
+    try:
+      if labels_in_picture:
+        drawn = drawn_box(window, model, labels_hidden=False, label_areas=label_boxes)
+        label_boxes = []  # in the picture already
+      else:
+        drawn = drawn_box(window, model)
+    except Exception as err:
+      print("Trim: transparent screen picture failed (%s: %s); using the atom "
+            "positions" % (type(err).__name__, err))
+      if hasattr(sys, '_wing_debugger'):
+        raise
+    if drawn:
+      atoms, atom_box, legend = None, drawn, None
+    else:
+      # every atom drawn (grown copies too, hidden ones not), with perspective
+      atoms = screenbox.drawn_atoms(model) or screenbox.atoms_with_reach()
+      atom_box = screenbox.screen_box(atoms, view, window,
+                                      angle=screenbox.perspective_angle())
+      if atom_box:
+        # the legend belongs to the picture too
+        elements = set(screenbox.element_of(a[0]) for a in atoms) - {''}
+        legend = screenbox.legend_box(model, len(elements))
     if not atom_box or atom_box[2] <= atom_box[0]:
       print("Trim: no atoms on screen; trimming by the background colour")
       return False
-    # the legend and the labels belong to the picture too
-    elements = set(screenbox.element_of(a[0]) for a in atoms) - {''}
-    legend = screenbox.legend_box(model, len(elements))
-    label_boxes = labelmode.label_boxes_px(model)
     box = screenbox.union(atom_box, legend, *label_boxes)
   except Exception as err:  # any failure: fall back to the trim by colour, say why
     import traceback
@@ -141,10 +242,12 @@ def _make_trimmed(pict, nbg, filefull, resolution, target_width):
     if hasattr(sys, '_wing_debugger'):
       raise
     return False
-  print("Trim: %d atoms -> %.0f x %.0f px; legend %s; %d labels -> %.0f x %.0f px "
+  print("Trim: %s -> %.0f x %.0f px; legend %s; %d labels -> %.0f x %.0f px "
         "(window %d x %d, perspective %s)"
-        % (len(atoms), atom_box[2] - atom_box[0], atom_box[3] - atom_box[1],
-           'at %.0f,%.0f' % legend[:2] if legend else 'hidden', len(label_boxes),
+        % ('drawn picture' if atoms is None else '%d atoms' % len(atoms),
+           atom_box[2] - atom_box[0], atom_box[3] - atom_box[1],
+           'included' if atoms is None else
+           ('at %.0f,%.0f' % legend[:2] if legend else 'hidden'), len(label_boxes),
            box[2] - box[0], box[3] - box[1], window[0], window[1],
            screenbox.perspective_angle() or 'off'))
   plan = None
@@ -202,6 +305,12 @@ def MakeBitmapImage(notify_listener=True, output_folder=None):
       pict, nbg, filefull, resolution, filesize):
     # experimental vector mode: trimmed from the geometry (works on gradients)
     pass
+  elif (OV.GetParam('user.image.bitmap.trim') and olx.xgrid.Visible() == 'true'
+        and not OV.GetParam('user.image.bitmap.trim_map_defines_box', False)
+        and _make_trimmed(pict, nbg, filefull, resolution, filesize, labels_in_picture=True)):
+    # normal mode with a map shown: the trim by colour would count the whole
+    # map, so the box comes from the atoms and the legend (drawn_box)
+    pass
   elif OV.GetParam('user.image.bitmap.trim'):
     # normal mode, as Olex2 always did it: an intermediate bitmap is trimmed by
     # the background colour (not for gradient or picture backgrounds)
@@ -215,7 +324,9 @@ def MakeBitmapImage(notify_listener=True, output_folder=None):
       # _pict: plain 'pict' in normal mode; draws the labels in vector mode
       _pict('pict%s %s "%s" %s %s' %(pict, nbg, filefull, resolution, int(round(filesize,0))),
             filefull.strip("'").strip('"'))
-      if OV.GetParam('user.image.bitmap.transparent_background'):
+      # transparent only when the picture really is (-nbg): a jpg keeps the
+      # screen background, which a white trim colour never matches -> no trim
+      if nbg:
         trimcolour=(255,255,255,0)
       else:
         trimcolour = None
@@ -313,7 +424,7 @@ def GetImageFilename(image_type):
       current = int(olx.xf.CurrentData())
       filename = olx.xf.DataName(current)
     except:
-      filename = OV.FileName()
+      filename = OV.StructureName()
     if not filename:
       import gui
       filename = gui.FileSave("Choose Filename", "*.%s" %fileext, OV.FilePath())
@@ -358,7 +469,7 @@ def MakeLabelledImage(path=''):
     try:
       name = olx.xf.DataName(int(olx.xf.CurrentData()))
     except (ValueError, RuntimeError, AttributeError):
-      name = OV.FileName()
+      name = OV.StructureName()
     path = os.path.join(OV.FilePath(), name)
   if path.lower().endswith(('.png', '.jpg', '.tif', '.bmp')):
     path = os.path.splitext(path)[0]
