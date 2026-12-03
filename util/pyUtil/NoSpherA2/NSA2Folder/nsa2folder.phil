@@ -1,4 +1,3 @@
-
 nsa2folder{
   columns = 4
     .type = int
@@ -6,4 +5,7 @@ nsa2folder{
   chip_height = 46
     .type = int
     .help = "Height of a chip in pixels."
+  hide_unusable = False
+    .type = bool
+    .help = "Hide the runs whose tables cannot be used with the model as it is now (Tidy shows them all the same)."
 }

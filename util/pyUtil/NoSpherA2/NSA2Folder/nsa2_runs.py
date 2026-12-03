@@ -321,11 +321,14 @@ def scan(struct_dir, name):
   runs.sort(key=lambda r: r["time"])
   # a run switched to and then archived again by NoSpherA2 under a new name
   # (its table rewritten, so a new time): the same logs, shown once
-  seen, unique = set(), []
+  seen, unique = {}, []
   for r in runs:
+    r["folders"] = [r["folder"]]
     if r["fp"] and r["fp"] in seen:
+      # deleting the run shown deletes this copy too
+      seen[r["fp"]]["folders"].append(r["folder"])
       continue
-    seen.add(r["fp"])
+    seen[r["fp"]] = r
     unique.append(r)
   runs = unique
   top = _find(struct_dir, name, TABLE_ENDINGS)
@@ -539,3 +542,197 @@ def switch_to(struct_dir, name, run):
     if f.endswith(TABLE_ENDINGS):
       table = dst
   return table
+
+
+# -- following a label table onto renamed atoms ------------------------------
+# A table that names its columns by label (NoSpherA2 before July 2026) stops
+# fitting once the atoms are renamed. Where the run kept the positions it was
+# computed for, in column order (the ORCA log, a .wfn, a .molden), its columns
+# are matched to the model's atoms by element and position instead, and the
+# copied-in table gets those positions as scatterer ids: from then on it is an
+# ordinary id table, and the refinement follows its atoms (and rotates the
+# columns of atoms on a symmetry image) as it does any other.
+
+BOHR = 0.529177210903
+
+
+def _numbers(parts):
+  try:
+    return tuple(float(x) for x in parts)
+  except ValueError:
+    return None
+
+
+def _orca_positions(text):
+  key = "CARTESIAN COORDINATES (ANGSTROEM)"
+  i = text.find(key)
+  if i < 0:
+    return None
+  out = []
+  for line in text[i:].splitlines()[2:]:
+    p = line.split()
+    xyz = _numbers(p[1:]) if len(p) == 4 else None
+    if xyz is None:
+      break
+    out.append((p[0], xyz))
+  return out or None
+
+
+def _wfn_positions(text):
+  # AIM .wfn: "  O    1    (CENTRE  1)   x y z  CHARGE =  8.0", in bohr
+  out = []
+  for m in re.finditer(r"(?m)^\s*([A-Za-z]{1,2})\s*\d+\s+\(CENTRE\s*\d+\)\s+"
+                       r"(\S+)\s+(\S+)\s+(\S+)\s+CHARGE", text):
+    xyz = _numbers(m.group(2, 3, 4))
+    if xyz is None:
+      return None
+    out.append((m.group(1), tuple(v * BOHR for v in xyz)))
+  return out or None
+
+
+def _molden_positions(text):
+  m = re.search(r"(?im)^\[Atoms\]\s*(\w*)", text)
+  if not m:
+    return None
+  scale = BOHR if m.group(1).lower().startswith("au") else 1.0
+  out = []
+  for line in text[m.end():].splitlines()[1:]:
+    p = line.split()
+    if not p or p[0].startswith("["):
+      break
+    xyz = _numbers(p[3:6]) if len(p) >= 6 else None
+    if xyz is None:
+      return None
+    out.append((p[0], tuple(v * scale for v in xyz)))
+  return out or None
+
+
+def run_positions(run):
+  """[(element, (x, y, z) in A)] the run was computed for, in its table's
+  column order, or None when it kept none (a pTB log, a .gbw)."""
+  candidates = [(run.get("log"), _orca_positions)]
+  folder, table = run.get("folder"), run.get("table")
+  if folder and table:
+    stem = os.path.splitext(os.path.basename(table))[0]
+    candidates += [(os.path.join(folder, stem + ".wfn"), _wfn_positions),
+                   (os.path.join(folder, stem + ".molden"), _molden_positions)]
+  for path, reader in candidates:
+    if not path or not os.path.exists(path):
+      continue
+    try:
+      with open(path, errors="replace") as f:
+        found = reader(f.read())
+    except (IOError, OSError):
+      continue
+    if found:
+      return found
+  return None
+
+
+def _mat(m, v):
+  return tuple(sum(m[i][j] * v[j] for j in range(3)) for i in range(3))
+
+
+def _wrap(d):
+  return tuple(x - round(x) for x in d)
+
+
+def _length(orth, d):
+  return sum(x * x for x in _mat(orth, d)) ** 0.5
+
+
+def align_columns(columns, model, ops, orth, tolerance=0.5):
+  """Put the table's columns on the model's atoms by element and position.
+
+  columns: [(Z, fractional xyz)] the table was computed for, in column order;
+  model: [(Z, fractional xyz)] the atoms now; ops: [(R, t)] of the space group;
+  orth: fractional -> cartesian (A).
+
+  The run may have used another origin (a polar axis floats, a new solution
+  starts anywhere) and other symmetry images of the atoms. One translation s
+  is looked for that puts every column on a symmetry image of an atom of its
+  element, each atom taken once. A translation changes nothing in an
+  atom-centred table, so the column at x + s still describes that atom; one
+  on an image R.x + t is rotated by the refinement as for any atom moved by
+  symmetry. All or nothing, and two solutions that disagree are refused.
+
+  Returns ([(model index, fractional xyz) per column], worst distance in A),
+  or None.
+  """
+  images = {}
+  for j, (z, f) in enumerate(model):
+    for r, t in ops:
+      images.setdefault(z, []).append((j, tuple(a + b for a, b in zip(_mat(r, f), t))))
+  if any(z not in images for z, _f in columns):
+    return None
+  anchor = min(range(len(columns)), key=lambda c: len(images[columns[c][0]]))
+  az, af = columns[anchor]
+  found = None
+  for _j, img in images[az]:
+    s = tuple(a - b for a, b in zip(img, af))
+    out, taken, worst = [], set(), 0.0
+    for z, f in columns:
+      p = tuple(a + b for a, b in zip(f, s))
+      near = sorted((_length(orth, _wrap(tuple(a - b for a, b in zip(p, g)))), j, g)
+                    for j, g in images[z])
+      d, j, g = near[0]
+      if d > tolerance or j in taken or any(
+          d2 <= tolerance for d2, j2, _g in near[1:] if j2 != j):
+        out = None
+        break
+      taken.add(j)
+      worst = max(worst, d)
+      out.append((j, tuple(a - round(a - b) for a, b in zip(p, g))))
+    if out is None:
+      continue
+    if found is not None and [j for j, _p in found[0]] != [j for j, _p in out]:
+      return None
+    if found is None or worst < found[1]:
+      found = (out, worst)
+  return found
+
+
+# -- tidying up ---------------------------------------------------------------
+
+def folder_size(path):
+  """Bytes in the files directly in `path` (a history folder holds no sub-folders)."""
+  total = 0
+  try:
+    for e in os.scandir(path):
+      if e.is_file():
+        total += e.stat().st_size
+  except OSError:
+    return 0
+  return total
+
+
+def run_size(run):
+  """Bytes a run takes in the history (with the copies shown as it); 0 for the
+  latest, not yet archived run, which is not in the history."""
+  if run.get("live"):
+    return 0
+  return sum(folder_size(f) for f in run.get("folders", [run["folder"]]))
+
+
+def delete_run(struct_dir, run):
+  """Remove a run's history folder(s). Only folders directly inside this
+  structure's history are removed; the latest, not yet archived run (its
+  files are the structure's own) never. Returns the folders removed."""
+  if run.get("live"):
+    raise ValueError("%s is the latest run, not in the history" % run["label"])
+  root = os.path.normcase(os.path.abspath(history_root(struct_dir)))
+  removed = []
+  for f in run.get("folders", [run["folder"]]):
+    path = os.path.abspath(f)
+    if os.path.normcase(os.path.dirname(path)) != root:
+      raise ValueError("%s is not a folder of %s" % (path, root))
+    shutil.rmtree(path)
+    removed.append(path)
+  return removed
+
+
+def human_size(n):
+  for unit in ("B", "kB", "MB", "GB"):
+    if n < 1024 or unit == "GB":
+      return ("%d %s" if unit == "B" else "%.1f %s") % (n, unit)
+    n /= 1024.0

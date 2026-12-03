@@ -1,4 +1,5 @@
 import datetime
+import math
 import os
 import shutil
 import sys
@@ -324,6 +325,135 @@ class TestXHARPyQE(Base):
     run = R._make_run(self.dir, "s", "live", datetime.datetime(2026, 11, 16, 16, 4))
     self.assertEqual(run["program"], "XHARPy-QE")
     self.assertEqual((run["energy"], run["log"], run["wfn"]), ("", None, None))
+
+
+ORCA_GEOMETRY = """
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      2.708898    5.157754    8.774070
+  H      3.883597    4.588133   10.900940
+  C      2.289285    5.065313    7.408816
+
+----------------------------
+CARTESIAN COORDINATES (A.U.)
+"""
+WFN = """GAUSSIAN              10 MOL ORBITALS    100 PRIMITIVES        2 NUCLEI
+  O    1    (CENTRE  1)   1.00000000  0.00000000  0.00000000  CHARGE =  8.0
+  CL   2    (CENTRE  2)   0.00000000  2.00000000  0.00000000  CHARGE = 17.0
+CENTRE ASSIGNMENTS    1  1
+"""
+
+# P2(1), monoclinic: fractional -> cartesian (A), and its two operations
+_A, _B, _C, _BETA = 7.77, 8.72, 10.86, math.radians(102.98)
+ORTH = ((_A, 0.0, _C * math.cos(_BETA)), (0.0, _B, 0.0), (0.0, 0.0, _C * math.sin(_BETA)))
+P21 = [(((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0)),
+       (((-1, 0, 0), (0, 1, 0), (0, 0, -1)), (0, 0.5, 0))]
+MODEL = [(8, (0.10, 0.20, 0.30)), (8, (0.30, 0.25, 0.10)), (6, (0.20, 0.40, 0.25)),
+         (1, (0.05, 0.10, 0.35)), (1, (0.35, 0.15, 0.05))]
+
+
+def _screw(f):
+  return (-f[0], f[1] + 0.5, -f[2])
+
+
+class TestPositions(unittest.TestCase):
+
+  def test_orca_log(self):
+    pos = R._orca_positions(ORCA_GEOMETRY)
+    self.assertEqual([e for e, _p in pos], ["O", "H", "C"])
+    self.assertEqual(pos[2][1], (2.289285, 5.065313, 7.408816))
+
+  def test_wfn_is_in_bohr(self):
+    pos = R._wfn_positions(WFN)
+    self.assertEqual([e for e, _p in pos], ["O", "CL"])
+    self.assertAlmostEqual(pos[1][1][1], 2 * R.BOHR)
+
+  def test_run_without_positions(self):
+    d = tempfile.mkdtemp()
+    try:
+      log = os.path.join(d, "x.wfnlog")
+      with open(log, "w") as f:
+        f.write(PTB_LOG)
+      self.assertIsNone(R.run_positions(dict(log=log, folder=d, table=os.path.join(d, "x.tscb"))))
+      with open(os.path.join(d, "x.wfn"), "w") as f:
+        f.write(WFN)
+      self.assertEqual(len(R.run_positions(dict(log=log, folder=d, table=os.path.join(d, "x.tscb")))), 2)
+    finally:
+      shutil.rmtree(d)
+
+
+class TestAlign(unittest.TestCase):
+
+  def test_in_place(self):
+    cols = [(z, f) for z, f in reversed(MODEL)]          # another column order
+    placed, worst = R.align_columns(cols, MODEL, P21, ORTH)
+    self.assertEqual([j for j, _f in placed], [4, 3, 2, 1, 0])
+    self.assertAlmostEqual(worst, 0.0)
+
+  def test_other_origin_and_symmetry_image(self):
+    # as the sucrose runs: the model taken as its screw image, the origin
+    # shifted along the polar axis, small refinement shifts on top
+    cols = []
+    for k, (z, f) in enumerate(MODEL):
+      g = _screw(f)
+      cols.append((z, (g[0] + 0.004 * k, g[1] + 0.37, g[2] - 1.0)))
+    placed, worst = R.align_columns(cols, MODEL, P21, ORTH)
+    self.assertEqual([j for j, _f in placed], [0, 1, 2, 3, 4])
+    self.assertLess(worst, 0.5)
+    # each column keeps its own geometry: only one shift for all of them
+    s = [a - b for a, b in zip(placed[0][1], cols[0][1])]
+    for (j, f), (_z, c) in zip(placed, cols):
+      d = [a - b - t for a, b, t in zip(f, c, s)]
+      self.assertTrue(all(abs(x - round(x)) < 1e-9 for x in d))
+
+  def test_another_model_is_refused(self):
+    cols = [(z, f) for z, f in MODEL]
+    cols[2] = (6, (0.70, 0.40, 0.75))                    # one atom elsewhere
+    self.assertIsNone(R.align_columns(cols, MODEL, P21, ORTH))
+
+  def test_unknown_element_is_refused(self):
+    cols = [(z, f) for z, f in MODEL]
+    cols[0] = (17, cols[0][1])
+    self.assertIsNone(R.align_columns(cols, MODEL, P21, ORTH))
+
+
+class TestTidy(TestScan):
+
+  def test_sizes(self):
+    runs = R.scan(self.dir, self.name)
+    self.assertGreater(R.run_size(runs[0]), 0)
+    self.assertEqual(R.run_size(runs[-1]), 0)          # live: not in the history
+    self.assertEqual(R.human_size(512), "512 B")
+    self.assertEqual(R.human_size(3 * 1024 * 1024), "3.0 MB")
+
+  def test_delete(self):
+    runs = R.scan(self.dir, self.name)
+    gone = R.delete_run(self.dir, runs[1])
+    self.assertEqual(len(gone), 1)
+    self.assertFalse(os.path.exists(runs[1]["folder"]))
+    self.assertEqual(len(R.scan(self.dir, self.name)), 4)
+
+  def test_never_the_live_run_or_elsewhere(self):
+    runs = R.scan(self.dir, self.name)
+    with self.assertRaises(ValueError):
+      R.delete_run(self.dir, runs[-1])
+    stray = dict(runs[0], folders=[self.dir])         # not a history folder
+    with self.assertRaises(ValueError):
+      R.delete_run(self.dir, stray)
+    self.assertTrue(os.path.isdir(self.dir))
+
+  def test_copies_go_with_the_run_shown(self):
+    runs = R.scan(self.dir, self.name)
+    # the same logs archived again under a later name: shown once
+    src = runs[0]["folder"]
+    dup = src[:-2] + "59"
+    shutil.copytree(src, dup)
+    runs = R.scan(self.dir, self.name)
+    self.assertEqual(len(runs), 5)
+    self.assertEqual(len(runs[0]["folders"]), 2)
+    R.delete_run(self.dir, runs[0])
+    self.assertFalse(os.path.exists(src) or os.path.exists(dup))
 
 
 if __name__ == "__main__":

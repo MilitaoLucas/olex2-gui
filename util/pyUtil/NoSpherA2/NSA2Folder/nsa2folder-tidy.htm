@@ -1,0 +1,29 @@
+<!-- #include tool-row gui/blocks/tool-row.htm;name=NSA2Folder_Tidy;1; -->
+  <td ALIGN='left' width='34%'>
+  $spy.nsa2folder.marked_summary()
+  </td>
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Mark unusable",
+  "name=NSA2FOLDER_MARK_UNUSABLE",
+  "onclick=spy.nsa2folder.mark_unusable()",
+  "td1=<td ALIGN='right' width='24%'>"
+  )
+  $-
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Clear marks",
+  "name=NSA2FOLDER_CLEAR_MARKS",
+  "onclick=spy.nsa2folder.clear_marks()",
+  "td1=<td ALIGN='right' width='21%'>"
+  )
+  $-
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Delete marked",
+  "name=NSA2FOLDER_DELETE",
+  "onclick=spy.nsa2folder.delete_marked()",
+  "td1=<td ALIGN='right' width='21%'>"
+  )
+  $-
+<!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->

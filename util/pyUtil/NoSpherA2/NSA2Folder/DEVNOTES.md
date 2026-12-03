@@ -35,7 +35,9 @@ block does not appear, that is the place to look.
 
 - `nsa2_runs.py`: reading the history, grouping, switching. No Olex2 imports.
 - `nsa2_folder.py`: the Olex2 part (chips, image map, `spy.nsa2folder.*`).
-- `nsa2folder.htm` (the h3 block), `nsa2folder.phil` (columns, chip height).
+- `nsa2folder.htm` (the h3 block), `nsa2folder-tidy.htm` (the Tidy row; put in the VFS
+  under that bare name by `_inject_h3`, `#includeif spy.nsa2folder.is_tidy()`),
+  `nsa2folder.phil` (columns, chip height, hide_unusable).
 - `tests/test_nsa2_runs.py`: unittest on a synthetic history in a temp dir.
 
 ## How the data hangs together
@@ -70,6 +72,20 @@ block does not appear, that is the place to look.
 
 ## Switching (`use_run`)
 
+0. A table that names its columns by label (before July 2026) whose labels
+   the model no longer has (`_label_problem`; e.g. O001 -> O1) is matched by
+   position instead: the positions the run was computed for, in column order
+   (ORCA log "CARTESIAN COORDINATES (ANGSTROEM)", .wfn, .molden;
+   `run_positions`), are put on the model's atoms by element with one common
+   translation (another origin -- a polar axis floats -- and symmetry images
+   allowed; `align_columns`, all or nothing). After the copy (step 2) the
+   table gets those positions as scatterer ids (`update_scatterers_in_file`):
+   an ordinary id table from then on, and the refinement rotates the columns
+   of atoms on a symmetry image as for any symmetry move. The history copy is
+   not touched. Refused, with nothing changed, when the run kept no positions
+   (pTB logs), is disordered (parts), or does not match one to one.
+   Sucrose 2026-11-24: 10 of 13 such runs matched (0.09-0.43 A); the O001
+   runs sit at origin + b/2 and on the 2(1) image.
 1. What is in the structure folder is cleared into the history
    (`archive_top`). A run switched to earlier is recognised by its logs and
    wavefunctions (`copy_of`, by name, size and time); its copies are removed.
@@ -88,6 +104,21 @@ block does not appear, that is the place to look.
    about here and again when a refinement reads the table
    (cctbx_olex_adapter._report_table_fingerprint). Warned, not refused, like
    the cell/hkl checks. Older tables carry no H record and pass silently.
+
+## Usable or not, hiding, tidying up
+
+- `_verdict(run)`: ('', '') or (problem, why), cached per (table, mtime, size,
+  model labels); the model context (ids, cell, ops) is cached per labels too.
+  Unusable = label table whose labels the model lacks AND no position match.
+- Unusable chips are faded (colour 35 %, text 55 % towards the background),
+  the tooltip says why, a click prints it. A series is faded only when none of
+  its runs can be used; its click uses its latest usable run.
+- `nsa2folder.hide_unusable`: hides those series / runs (not while tidying).
+- Tidy (session state, not saved): a run click marks / unmarks (red frame and
+  cross); Mark unusable, Clear marks, Delete marked (asks, with the size).
+  `nsa2_runs.delete_run` removes only folders directly in this structure's
+  history, never the live run; copies shown as one run (same logs, `folders`)
+  go with it. The run in use is never deleted.
 
 ## Pitfalls
 

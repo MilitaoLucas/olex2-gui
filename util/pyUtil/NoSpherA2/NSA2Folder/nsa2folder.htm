@@ -1,11 +1,11 @@
 <!-- #include tool-h3 gui\blocks\tool-h3.htm;image=#image;colspan=1;1; -->
 
 <!-- #include tool-row gui/blocks/tool-row.htm;name=NSA2Folder_1;1; -->
-  <td ALIGN='left' width='50%'>
+  <td ALIGN='left' width='52%'>
   $spy.nsa2folder.summary_html()
   </td>
-  <td ALIGN='right' width='14%'><b>Cols&nbsp;</b></td>
-  <td ALIGN='left' width='12%'>
+  <td ALIGN='right' width='10%'><b>Cols&nbsp;</b></td>
+  <td ALIGN='left' width='10%'>
   $+
   html.Snippet("gui/snippets/input-combo",
   "name=NSA2FOLDER_COLUMNS",
@@ -16,12 +16,48 @@
   )
   $-
   </td>
-  <td ALIGN='right' width='24%'>
-    <a href="spy.nsa2folder.refresh()"><b>Refresh&nbsp;</b></a>
-    &nbsp;
-    <a href="spy.nsa2folder.open_history_folder()"><b>Folder&nbsp;</b></a>
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Refresh",
+  "name=NSA2FOLDER_REFRESH",
+  "onclick=spy.nsa2folder.refresh()",
+  "td1=<td ALIGN='right' width='14%'>"
+  )
+  $-
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Folder",
+  "name=NSA2FOLDER_FOLDER",
+  "onclick=spy.nsa2folder.open_history_folder()",
+  "td1=<td ALIGN='right' width='14%'>"
+  )
+  $-
+<!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->
+
+<!-- #include tool-row gui/blocks/tool-row.htm;name=NSA2Folder_View;1; -->
+  <td ALIGN='left' width='28%'><b>Hide unusable&nbsp;</b></td>
+  <td ALIGN='left' width='22%'>
+  $+
+  html.Snippet("gui/snippets/input-checkbox",
+  "name=NSA2FOLDER_HIDE_UNUSABLE",
+  "checked=spy.GetParam(nsa2folder.hide_unusable)",
+  "onclick=spy.nsa2folder.set_hide_unusable(html.GetState(~name~))",
+  )
+  $-
+  </td>
+  <td ALIGN='right' width='42%'><b>Tidy (mark and delete runs)&nbsp;</b></td>
+  <td ALIGN='left' width='8%'>
+  $+
+  html.Snippet("gui/snippets/input-checkbox",
+  "name=NSA2FOLDER_TIDY",
+  "checked=spy.nsa2folder.is_tidy()",
+  "onclick=spy.nsa2folder.set_tidy(html.GetState(~name~))",
+  )
+  $-
   </td>
 <!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->
+
+<!-- #includeif spy.nsa2folder.is_tidy() nsa2folder-tidy nsa2folder-tidy.htm;1; -->
 
 <!-- #include tool-row gui/blocks/tool-row.htm;name=NSA2Folder_2;1; -->
   <td ALIGN='left' width='100%'>
