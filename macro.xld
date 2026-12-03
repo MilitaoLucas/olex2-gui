@@ -1538,14 +1538,20 @@
   >
 >
 
-<sp help="short show part"
+<sp help="Show PARTs, e.g. sp 0 1 2 3 (up to 8; none = all), with the settings of the 0|n buttons: stays inside a uniq view when Unique is ticked, Col and Sel as ticked"
   <body
     <args
       <arg1 name="p1" def="">
-      <arg1 name="p2" def="">
+      <arg2 name="p2" def="">
+      <arg3 name="p3" def="">
+      <arg4 name="p4" def="">
+      <arg5 name="p5" def="">
+      <arg6 name="p6" def="">
+      <arg7 name="p7" def="">
+      <arg8 name="p8" def="">
     >
     <cmd
-      <cmd1 "showp %1 %2">
+      <cmd1 "spy.sp %1 %2 %3 %4 %5 %6 %7 %8">
     >
   >
 >

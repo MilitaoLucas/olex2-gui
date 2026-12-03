@@ -16,8 +16,9 @@ Public API (registered with Olex2 as spy.gui.disorder.*)
     set_pA_or_pB(part)
     set_mode_fit()
     has_disorder([num_return])
-    show_unique_only()
-    make_unique([add_to])
+    show_parts([parts])
+    sp [parts ...]   (macro: spy.sp 0 1 2 3; 'sp' in macro.xld)
+    show_unique_only(), make_unique()   (back-compat no-ops)
     sel_part(part [,sel_bonds])
     set_part_display(parts, part)
     make_disorder_quicktools([scope, show_options])
@@ -56,7 +57,6 @@ def get_template(name: str) -> str:
 # Module-level state
 # ---------------------------------------------------------------------------
 
-_unique_selection: str = ''            # atoms forming the current 'unique' selection
 _known_materials: dict[str, str] = {}  # cache: material string -> HTML colour
 
 
@@ -179,7 +179,8 @@ def set_part_colour(part=None) -> None:
   try:
     import olex
     if part in (None, ''):
-      olex.m('sp')
+      # no 'sp'/ShowP here: that undid a uniq view.  'sel part' takes the
+      # atoms on screen; hidden PARTs are coloured when their button shows them
       parts = OV.ListParts() or ()
       olex.m('freeze true')
       for p in palette.order(parts):
@@ -294,59 +295,162 @@ def has_disorder(num_return: bool = False):
 
 
 # ===========================================================================
-# Unique selection
+# PART views inside a 'uniq' view
 # ===========================================================================
+# Until 2026-12 this kept its own list of atom labels (_unique_selection),
+# filled from 'sel -a' on every PART click and never cleared: the first click
+# on a full view stored every atom, so every later uniq was undone, and the
+# list leaked into the next structure.  Now the fragment in view is whatever
+# is on screen.  ShowP -v cannot keep it: the core finds fragments through
+# asymmetric-unit connectivity, and in a K/borate polymer such as rdpm362 that
+# joins nearly everything (uniq on C1: 49 atoms; ShowP 0 1 -v: 145).  So the
+# atoms on screen that stay on screen (PART 0, or a PART that is kept) are
+# selected, plain ShowP runs, and uniq on that selection brings back their
+# fragments only -- the right symmetry copies too, since the selection holds
+# the displayed atoms themselves.  Tested live on rdpm362, 2026-12-01.
+# The core gaps are in hugo dev-notes 'ShowP and uniq'.
+
+def _visible_atom_labels() -> list[str]:
+  """Names of the atoms on screen.  Goes through the selection, which is
+  put back afterwards (by name, so symmetry copies of it come along)."""
+  import olex
+  before = olex.f('sel()')
+  olex.m('sel -a')
+  labels = olex.f('sel(a)').split()
+  olex.m('sel -u')
+  if before.strip():
+    olex.m('sel ' + before)
+  return labels
+
+
+def _uniq_in_effect() -> bool:
+  import olexex
+  from ._core import uniq_in_effect
+  atoms = [(a['label'], a.get('part', 0), a.get('type', ''))
+           for a in olexex.OlexRefinementModel(False).atoms()]
+  return uniq_in_effect(_visible_atom_labels(), atoms)
+
+
+def _part_list(parts) -> list[int]:
+  """'0 1', '0,1', b'1', ('0', '2'), 'all' -> PART numbers; [] = all PARTs."""
+  if isinstance(parts, (list, tuple)):
+    items = parts
+  else:
+    items = [parts]
+  out = []
+  for item in items:
+    if isinstance(item, bytes):
+      item = item.decode()
+    for word in str(item).replace(',', ' ').split():
+      if word.lower() in ('all', 'main'):
+        return []
+      try:
+        n = int(word)
+      except ValueError:
+        print(f"[disorder] '{word}' is not a PART number, ignored")
+        continue
+      if n not in out:
+        out.append(n)
+  return out
+
+
+def _show_in_view(parts: list[int]) -> bool:
+  """Switch PARTs inside the fragment(s) on screen.  False if no atom on
+  screen stays on screen, so there is nothing to hold on to."""
+  import olex
+  anchor_parts = sorted(set(parts) | {0}) if parts else []
+  olex.m('sel -u')
+  olex.m('sel part ' + ' '.join(map(str, anchor_parts)) if anchor_parts else 'sel -a')
+  if not olex.f('sel(a)').strip():
+    return False
+  olex.m(('ShowP %s -m' % ' '.join(map(str, anchor_parts))).replace('  ', ' '))
+  olex.m('uniq')                 # the fragments of the selected atoms
+  olex.m('sel -u')
+  if parts and 0 not in parts:   # PART 0 was only the handle
+    olex.m('sel part 0')
+    if olex.f('sel(a)').strip():
+      olex.m('hide -b')
+    olex.m('sel -u')
+  return True
+
+
+def show_parts(parts='') -> None:
+  """
+    spy.gui.disorder.show_parts(0 1): ShowP that stays inside a uniq view.
+
+    parts : PART numbers (space or comma separated); '' or all for all
+
+    With user.parts.keep_unique set and a uniq in effect, only the
+    fragment(s) on screen change PART; otherwise plain ShowP, as typed.
+    """
+  from olexFunctions import OV
+  import olex
+  numbers = _part_list(parts)
+  plain = ('ShowP ' + ' '.join(map(str, numbers))).strip()
+  if not OV.GetParam('user.parts.keep_unique'):
+    olex.m(plain)
+    return
+  try:
+    scoped = _uniq_in_effect()
+  except Exception as e:
+    # without the check, plain ShowP is the safe choice: it hides nothing
+    print(f"[disorder] uniq check failed, showing all fragments: {e}")
+    scoped = False
+  if not scoped:
+    olex.m(plain)
+    return
+  before = olex.f('sel()')
+  if not _show_in_view(numbers):
+    print("[disorder] no atom on screen is in PART 0 or %s: showing all fragments"
+          % ' '.join(map(str, numbers)))
+    olex.m(plain)
+  if before.strip():
+    olex.m('sel ' + before)
+
+
+def _colour_and_select(parts: list[int]) -> None:
+  """What the 0|n buttons do after the switch: colour and select the
+  PARTs, as user.parts.colour / user.parts.select say."""
+  from olexFunctions import OV
+  import olex
+  shown = [p for p in parts if p != 0]
+  if OV.GetParam('user.parts.colour'):
+    if shown:
+      for p in shown:
+        set_part_colour(p)
+    else:
+      set_part_colour()
+  if OV.GetParam('user.parts.select') and shown:
+    olex.m('sel part ' + ' '.join(map(str, shown)))
+    olex.m('sel atom bonds -a')
+
+
+def sp(*parts) -> None:
+  """
+    Macro 'spy.sp 0 1 2 3' (and 'sp ...' from macro.xld): show these
+    PARTs, any number of them, with the same settings as the 0|n buttons
+    (Unique, Col, Sel).  No numbers: all PARTs.
+    """
+  import olex
+  try:
+    numbers = _part_list(parts)
+    olex.m('freeze true')
+    try:
+      show_parts(numbers)
+      _colour_and_select(numbers)
+    finally:
+      olex.m('freeze false')
+  except Exception as e:
+    print(f"[disorder] sp failed: {e}")
+
 
 def show_unique_only() -> None:
-  """
-    If user.parts.keep_unique is set, show only the unique (part 0) atoms
-    using the stored unique selection.
-    """
-  global _unique_selection
-  try:
-    from olexFunctions import OV
-    import olx
-    if OV.GetParam('user.parts.keep_unique') is True:
-      make_unique(add_to=True)
-      if _unique_selection:
-        olx.Sel('-u')
-        olx.Uniq()
-        olx.Sel(_unique_selection)
-        olx.Uniq()
-  except Exception as e:
-    print(f"[disorder] show_unique_only failed: {e}")
+  """Back-compat no-op: show_parts keeps the uniq view now.  Still called
+  from older DrawPlus templates."""
 
 
 def make_unique(add_to: bool = False) -> None:
-  """
-    Build and apply the unique selection from currently selected atoms.
-    If add_to is True, merges with any existing unique selection.
-    """
-  global _unique_selection
-  try:
-    import olx
-    import gui.tools as gt
-
-    if not _unique_selection:
-      add_to = True
-    if add_to:
-      olx.Sel('-a')
-
-    raw = ' '.join(gt.scrub('Sel'))
-    raw = raw.replace('Sel', ' ')
-    while '  ' in raw:
-      raw = raw.replace('  ', ' ').strip()
-
-    atoms = raw.split()
-    if atoms:
-      if add_to and _unique_selection:
-        atoms = list(set(atoms + _unique_selection.split()))
-      _unique_selection = ' '.join(atoms)
-
-    olx.Sel(_unique_selection)
-    olx.Uniq()
-  except Exception as e:
-    print(f"[disorder] make_unique failed: {e}")
+  """Back-compat no-op (see show_unique_only)."""
 
 
 # ===========================================================================
@@ -381,13 +485,11 @@ def set_part_display(parts, part) -> None:
   try:
     from olexFunctions import OV
     import olex
-    show_unique_only()
-
     if parts in ('all', 'main'):
-      olex.m("ShowP -v=spy.GetParam(user.parts.keep_unique)")
+      show_parts()
       part = ''
     else:
-      olex.m(f"ShowP 0 {parts} -v=spy.GetParam(user.parts.keep_unique)")
+      show_parts(f"0 {parts}")
 
     if OV.GetParam('user.parts.colour'):
       set_part_colour(part)
@@ -573,6 +675,8 @@ try:
   OV.registerFunction(set_mode_fit,                     False, 'gui.disorder')
     # Display
   OV.registerFunction(has_disorder,                     False, 'gui.disorder')
+  OV.registerFunction(show_parts,                       False, 'gui.disorder')
+  OV.registerMacro(sp, '')    # 'spy.sp 0 1 2 3'; macro.xld 'sp' calls it
   OV.registerFunction(show_unique_only,                 False, 'gui.disorder')
   OV.registerFunction(make_unique,                      False, 'gui.disorder')
   OV.registerFunction(sel_part,                         False, 'gui.disorder')

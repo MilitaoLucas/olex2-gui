@@ -94,3 +94,51 @@ if __name__ == '__main__':
   print(f"\n{passed} passed, {failed} failed")
   if failed:
     sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# uniq_in_effect / site_label
+# ---------------------------------------------------------------------------
+
+from ._core import uniq_in_effect, site_label
+
+# molecule A: C1 (PART 0), C2 (PART 1), C3 (PART 2), H1; molecule B: N1, N2 (PART 0)
+# solvent S: O9 (PART 2 only), Q peak Q1
+AU = [('C1', 0, 'C'), ('C2', 1, 'C'), ('C3', 2, 'C'), ('H1', 0, 'H'),
+      ('N1', 0, 'N'), ('N2', 0, 'N'), ('O9', 2, 'O'), ('Q1', 0, 'Q')]
+
+
+def test_site_label_drops_symmetry_and_chain():
+  assert site_label('C1_$2') == 'C1'
+  assert site_label('C1_3$2') == 'C1_3'
+  assert site_label('A:C1_3') == 'C1_3'
+  assert site_label(' N1 ') == 'N1'
+
+
+def test_full_view_is_not_uniq():
+  assert not uniq_in_effect(['C1', 'C2', 'C3', 'H1', 'N1', 'N2', 'O9'], AU)
+
+
+def test_full_view_after_showp_0_1_is_not_uniq():
+  # PART 2 atoms (and the all-PART-2 solvent) are hidden by ShowP, not uniq
+  assert not uniq_in_effect(['C1', 'C2', 'N1', 'N2'], AU)
+
+
+def test_hidden_h_and_q_do_not_count():
+  assert not uniq_in_effect(['C1', 'C2', 'C3', 'N1', 'N2', 'O9'], AU)
+
+
+def test_uniq_on_molecule_a():
+  assert uniq_in_effect(['C1', 'C2', 'C3', 'H1'], AU)
+
+
+def test_uniq_on_molecule_a_then_part_1():
+  assert uniq_in_effect(['C1', 'C2'], AU)
+
+
+def test_symmetry_copies_count_as_their_site():
+  assert not uniq_in_effect(['C1', 'C1_$1', 'C2', 'C3', 'N1', 'N2_$3', 'O9'], AU)
+
+
+def test_nothing_visible():
+  assert not uniq_in_effect([], AU)

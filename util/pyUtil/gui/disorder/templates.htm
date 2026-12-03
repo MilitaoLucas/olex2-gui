@@ -37,7 +37,7 @@ sel -u
 }
 
 t:reset_all_parts_cmds{
-sp
+ShowP
 sel part %s
 kill
 sel atoms -u
@@ -96,7 +96,7 @@ t:disorder_quicktool_no_options{
   value="All"
   height="GetVar('HtmlInputHeight')"
   width="100%%"
-  onclick="showP>>focus"
+  onclick="spy.gui.disorder.show_parts()>>focus"
   bgcolor="$GetVar('linkButton.bgcolor')"
   fgcolor="$GetVar('linkButton.fgcolor')"
   custom="#custom"
@@ -177,7 +177,7 @@ t:disorder_quicktool{
       bgcolor="GetVar('HtmlTableBgColour')"
       name='KEEP_UNIQUE@%(scope)s'
       checked="spy.GetParam('user.parts.keep_unique')"
-      oncheck="spy.SetParam('user.parts.keep_unique','true')>>spy.gui.disorder.make_unique()"
+      oncheck="spy.SetParam('user.parts.keep_unique','true')"
       onuncheck="spy.SetParam('user.parts.keep_unique','false')"
       target="Keep showing single fragments when switching the PART view"
       onclick=""
