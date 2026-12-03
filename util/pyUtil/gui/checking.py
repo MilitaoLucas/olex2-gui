@@ -39,6 +39,13 @@ def loaded_cif():
   return None
 
 
+def options():
+  """How the checks write values into their notes, from the Olex2 settings: pass to checks.run(options=...).
+  user.r_factors_in_percent: R1, wR2, R_int as 8.57% (default) or as 0.0857."""
+  v = OV.GetParam('user.r_factors_in_percent', True)
+  return dict(r_percent=v not in (False, "False", "false", 0))
+
+
 def parse_args(args, kwargs):
   """(block, levels, path) from spy's positional pieces, or a message."""
   block, path, levels = "", "", []
@@ -84,7 +91,7 @@ def run_checks(*args, **kwargs):
   try:
     names = [block] if block else checks.blocks(cif)
     print("Checks: %s, %d structure%s ..." % (os.path.basename(cif), len(names), "" if len(names) == 1 else "s"))
-    rep = checks.run(cif, block=block or None)
+    rep = checks.run(cif, block=block or None, options=options())
   except checks.CheckError as err:
     # no CIF, unreadable CIF, no such block: a plain message
     print("Checks: %s" % err)

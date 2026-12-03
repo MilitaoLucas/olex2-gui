@@ -1481,6 +1481,9 @@ user
   file_type_mark = *stripes colour
     .type = choice
     .help = "How the title above the HTML panel shows the type of the loaded file: a striped band under a skin-coloured title, or the whole title in a file-type colour (the original look)."
+  r_factors_in_percent = True
+    .type = bool
+    .help = "R factors (R1, wR2, R_int) written as per cent (8.57%) rather than as fractions (0.0857) in the checks and the tools that use them."
   sample_dir = ""
     .type = str
   customisation_dir = ""
@@ -1669,6 +1672,9 @@ user
   }
 
   refinement{
+    oxl_chirality = False
+      .type = bool
+      .help = "olex2.refine listing (.oxl): add the R/S table by CIP rules (rsa). Off by default, because rsa can take a minute on structures with metal centres."
     default_program = ""
       .type = str
     default_method = ""
@@ -2979,6 +2985,9 @@ user
        trim_reach = 0.5
          .type = float
          .help = "Trim: how far (Angstrom) the drawn atoms reach beyond their centres"
+       trim_map_defines_box = False
+         .type = bool
+         .help = "Trim: a shown electron density map counts for the box; off: the box is the structure and legend only, map parts beyond them are cut off"
      }
     perspective = 0
       .type = float

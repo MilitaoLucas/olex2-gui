@@ -1,6 +1,6 @@
-"""The checks a crystallographic referee makes by hand because checkCIF does not.
+"""Good crystallographic practice that checkCIF does not test: what to look at by hand before publishing.
 
-Taken from what comes up again and again in referee reports on RSC submissions:
+The points that come up again and again when structures are prepared for publication:
 
   mask       a solvent mask (Olex2/smtbx, PLATON SQUEEZE, SHELXL ABIN) whose content is not
              described, or a formula that leaves the masked content out (and with it Mr,
@@ -14,12 +14,13 @@ Taken from what comes up again and again in referee reports on RSC submissions:
              occupancy), freely refined occupancies of single sites
   peaks      the largest residual peaks of the embedded .res and the atoms they sit next to
 
-Ported from the Dashboard extension (dashboard_referee.py), 2026-11-30. Everything comes from the
+Ported from the Dashboard extension (its review rows), 2026-11-30. Everything comes from the
 CIF (and what it embeds); no check guesses when the CIF does not hold what it needs.
 """
 
 import math
 import re
+import shlex
 import statistics
 
 from cctbx import sgtbx
@@ -28,7 +29,7 @@ from cctbx.array_family import flex
 from .core import check, Skip
 from .elements import el as _el, z as _z, weight as _weight, parse_formula, fmt_formula as _fmt_formula,   electrons as _electrons, heaviest_z
 
-SRC = ["referee"]
+SRC = ["practice"]
 
 
 def model_cell_content(cd):
@@ -45,7 +46,7 @@ def model_cell_content(cd):
 PROSE = ("_refine_special_details", "_publ_section_exptl_refinement", "_publ_section_comment",
          "_exptl_special_details", "_publ_section_experimental")
 _MASK_WORDS = re.compile(r"squeeze|solvent mask|masked|masking|mask was|bypass", re.I)
-# what the referee asks for is the number and nature of the masked moieties: a formula or a named solvent / ion
+# what is needed is the number and nature of the masked moieties: a formula or a named solvent / ion
 _NAMES = re.compile(r"\b(?:water|aqua|methanol|ethanol|propanol|isopropanol|acetone|acetonitrile|MeCN|MeOH|EtOH|"
                     r"DMF|DMA|DMSO|THF|dioxane|ether|toluene|benzene|xylene|hexane|pentane|heptane|chloroform|"
                     r"dichloromethane|DCM|pyridine|nitrate|perchlorate|triflate|tetrafluoroborate|hexafluorophosphate|"
@@ -81,18 +82,35 @@ def _mask_prose(cd):
 def _loop_from_text(text, pre):
   """[(nr, electrons, content)], details from a CIF fragment in a text field (the SQUEEZE results that SHELXL's
   .fab carries)."""
-  import iotbx.cif
-  try:
-    m = iotbx.cif.reader(input_string=text, strict=False).model()
-  except Exception as e:  # not readable as CIF: no loop
-    print("checks: could not read the mask results in the .fab text: %s" % e)
+  # Not read as CIF: the .fab holds hkl lines first (no data_ line), and after the loop PLATON's .sqf listing
+  # (TITL, CELL, peaks) follows. Read the void loop's header and rows directly.
+  lines = text.splitlines()
+  start = next((k for k, l in enumerate(lines) if l.strip() == pre + "nr"), None)
+  if start is None:
     return None, None
-  for b in m.values():
-    nr, el = b.get(pre + "nr"), b.get(pre + "count_electrons")
-    if nr is not None and el is not None:
-      ct = b.get(pre + "content")
-      return list(zip(nr, el, ct if ct is not None else ["?"] * len(nr))), b.get("_platon_squeeze_details")
-  return None, None
+  heads, k = [], start
+  while k < len(lines) and lines[k].strip().startswith(pre):
+    heads.append(lines[k].strip())
+    k += 1
+  if pre + "count_electrons" not in heads:
+    return None, None
+  rows = []
+  while k < len(lines):
+    s = lines[k].strip()
+    if not s or s.startswith(("#", "_", "loop_", "data_")):
+      break
+    toks = shlex.split(s, posix=True) if "'" in s or '"' in s else s.split()
+    if len(toks) < len(heads):
+      toks += ["?"] * (len(heads) - len(toks))
+    rows.append(toks)
+    k += 1
+  if not rows:
+    return None, None
+  i_nr, i_el = heads.index(pre + "nr"), heads.index(pre + "count_electrons")
+  i_ct = heads.index(pre + "content") if pre + "content" in heads else None
+  out = [(r[i_nr], r[i_el], r[i_ct] if i_ct is not None else "?") for r in rows]
+  m = re.search(r"^\s*_platon_squeeze_details[ \t]+(\S.*)$", text, re.M)   # one-line details only
+  return out, (m.group(1).strip() if m else None)
 
 
 def _clean(v):
@@ -188,7 +206,7 @@ def check_formula(cd, add, mk):
   if mk and e_mask and e_mask > tol:
     val += ", mask %.0f e" % e_mask
     if diff < 0.5 * e_mask:
-      # left out and not even explained is the standard objection; explained in the text, a referee may accept it
+      # left out and not even explained is the standard objection; explained in the text, it is usually accepted
       st = "warn" if mk.get("prose") else "bad"
       why = "the formula leaves out the masked content: density, Mr, F(000) and μ are then wrong too" + (
         " (the text explains the mask)" if mk.get("prose") else "")
@@ -264,10 +282,10 @@ def check_computing(cd, add):
       if sv and sv != dv:
         issues.append("%s: %s software ('%s') on a %s instrument" % (k[len("_computing_"):].replace("_", " "), sv, t(k), dv))
   if not missing and not issues:
-    add("computing", "Software (_computing_*)", "all named", "every step named and true", "good", SRC + ["IUCr", "RSC"])
+    add("computing", "Software (_computing_*)", "all named", "every step named and true", "good", SRC + ["IUCr", "journals"])
     return
   val = ("missing: " + ", ".join(missing)) if missing else "all named"
-  add("computing", "Software (_computing_*)", val, "every step named and true", "warn", SRC + ["IUCr", "RSC"],
+  add("computing", "Software (_computing_*)", val, "every step named and true", "warn", SRC + ["IUCr", "journals"],
       "; ".join(issues),
       "Name the software of every step (data collection, cell refinement, data reduction, solution, refinement, "
       "graphics, publication material) as it was actually used, with version and reference.")
@@ -407,7 +425,7 @@ def check_resolution(cd, add):
           SRC, cc_txt, values=values)
     return dict(shells=shells, d_real=None, d_cc=d_cc)
   rel = (d_real - d_claim) / d_claim
-  # tuned on the referee reports: the referee objects when the outer shell is noise (<I/sigma> < 1); data cut where
+  # tuned on real structures: an outer shell of noise is a problem (<I/sigma> < 1); data cut where
   # <I/sigma> is 1-2 is common practice and passes
   if rel < 0.03:
     st = "good"
@@ -417,7 +435,7 @@ def check_resolution(cd, add):
     st = "bad" if rel >= 0.15 else "warn"
   # CC1/2 may only soften, and only when a tool asks for it (limit cc_half_soften): significance alone is too
   # lenient -- with ~1500 reflections per shell CC1/2 = 0.1 is already significant, and a shell at <I/sigma> 0.5
-  # can still show CC1/2 0.45 (seen on a referee case the referee rightly called noise)
+  # can still show CC1/2 0.45 (seen on a real structure whose outer shell was noise)
   softened = False
   soft = cd.limits.get("cc_half_soften")
   if soft is not None and st in ("warn", "bad") and d_cc != "n/a" and last["cc_half"] is not None \
@@ -427,7 +445,7 @@ def check_resolution(cd, add):
   todo = ""
   if softened:
     todo = ("<I/σ> is low at the edge, but CC½ shows the weak shells still carry signal: keep the data, and quote "
-            "CC½ by shell if a referee asks about the resolution.")
+            "CC½ by shell to support the resolution.")
   elif st != "good" and lam:
     tt = 2 * math.degrees(math.asin(min(1.0, lam / (2 * d_real))))
     todo = ("There is little diffraction beyond d ≈ %.2f Å (2θ ≈ %.1f° for λ = %.4f Å). Report the resolution actually "

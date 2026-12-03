@@ -1,25 +1,25 @@
 """What journals and checkCIF ask of a crystal structure: each criterion with value, limit and level.
 
 The limits (core.LIMITS) are the commonly applied values: checkCIF alert thresholds, the IUCr notes
-for authors, Spek 2020 Acta Cryst. E76, 1-11, the RSC experimental data guidelines.
+submission guidelines, Spek 2020 Acta Cryst. E76, 1-11, the experimental data guidelines of chemistry journals.
 Ported from the Dashboard extension (dashboard_review.criteria), 2026-11-30.
 """
 
 import math
 import re
 
-from .core import check
+from .core import check, fmt_r, fmt_r_limit
 from .elements import heaviest_z
 from . import stats
 
 SOURCES = {
-  "IUCr": "IUCr notes for authors (Acta Cryst. C/E, IUCrData) and the checkCIF tests behind them",
-  "RSC": "RSC experimental data guidelines (crystal data, CCDC deposition, checkCIF report in the ESI)",
+  "IUCr": "IUCr submission guidelines (Acta Cryst. C/E, IUCrData) and the checkCIF tests behind them",
+  "journals": "experimental data guidelines of chemistry journals (crystal data, CCDC deposition, checkCIF report in the ESI)",
   "checkCIF": "checkCIF / PLATON",
-  "referee": "what crystallographic referees check by hand because checkCIF does not",
+  "practice": "good crystallographic practice that checkCIF does not test",
 }
 
-# the crystal data journals print (RSC and IUCr tables); label, items (any one is enough)
+# the crystal data journals print (journal and IUCr tables); label, items (any one is enough)
 TABLE_ITEMS = [
   ("formula", ("_chemical_formula_sum",)), ("formula weight", ("_chemical_formula_weight",)),
   ("crystal system", ("_space_group_crystal_system", "_symmetry_cell_setting")),
@@ -86,24 +86,25 @@ def criteria(cd, add):
   rint = n("_diffrn_reflns_av_R_equivalents")
   if rint is not None:
     g, o = LIMITS["rint"]
-    add("rint", "R_int", "%.4f" % rint, "≤ %g; above %g checkCIF asks for an explanation" % (g, o),
-        _grade(rint, g, o), ["IUCr", "RSC", "checkCIF"], "",
+    add("rint", "R_int", fmt_r(cd, rint), "≤ %s; above %s checkCIF asks for an explanation" % (
+          fmt_r_limit(cd, g), fmt_r_limit(cd, o)),
+        _grade(rint, g, o), ["IUCr", "journals", "checkCIF"], "",
         "" if rint <= g else "High R_int: check the absorption correction, the Laue class and twinning.")
 
   # -- the model against the data
   r1 = n("_refine_ls_R_factor_gt")
   if r1 is not None:
     g, o = LIMITS["r1_gt"]
-    add("r1", "R1 [I > 2σ(I)]", "%.4f" % r1, "≤ %g; above %g alerted" % (g, o), _grade(r1, g, o), ["IUCr", "RSC", "checkCIF"])
+    add("r1", "R1 [I > 2σ(I)]", fmt_r(cd, r1), "≤ %s; above %s alerted" % (fmt_r_limit(cd, g), fmt_r_limit(cd, o)), _grade(r1, g, o), ["IUCr", "journals", "checkCIF"])
   wr2 = n("_refine_ls_wR_factor_ref")
   if wr2 is not None:
     g, o = LIMITS["wr2"]
-    add("wr2", "wR2 (all data)", "%.4f" % wr2, "≤ %g; above %g alerted" % (g, o), _grade(wr2, g, o), ["IUCr", "RSC", "checkCIF"])
+    add("wr2", "wR2 (all data)", fmt_r(cd, wr2), "≤ %s; above %s alerted" % (fmt_r_limit(cd, g), fmt_r_limit(cd, o)), _grade(wr2, g, o), ["IUCr", "journals", "checkCIF"])
   s = n("_refine_ls_goodness_of_fit_ref")
   if s is not None:
     g, o = LIMITS["goof"]
     add("goof", "Goodness of fit S", "%.3f" % s, "1 ± %g; outside 0.8–2.0 alerted" % g,
-        "good" if abs(s - 1) <= g else ("warn" if 0.8 <= s <= 2.0 else "bad"), ["IUCr", "RSC", "checkCIF"], "",
+        "good" if abs(s - 1) <= g else ("warn" if 0.8 <= s <= 2.0 else "bad"), ["IUCr", "journals", "checkCIF"], "",
         "" if abs(s - 1) <= g else "S far from 1: check the weighting scheme (refine it to convergence) and the model.")
   nr, npar = n("_refine_ls_number_reflns"), n("_refine_ls_number_parameters")
   if nr and npar:
@@ -117,6 +118,10 @@ def criteria(cd, add):
     g, o = LIMITS["shift_su"]
     add("shift", "Max shift / su", "%.4f" % abs(sh), "≤ %g (converged)" % o, _grade(abs(sh), g, o), ["IUCr", "checkCIF"], "",
         "" if abs(sh) <= o else "Not converged: refine more cycles.")
+  shm = n("_refine_ls_shift/su_mean")
+  if shm is not None and abs(shm) > LIMITS["shift_su_mean"]:
+    add("shift_mean", "Mean shift / su", "%.4f" % abs(shm), "<= %g (converged)" % LIMITS["shift_su_mean"], "warn",
+        ["practice"], "", "Not converged: refine more cycles.")
   dmax, dmin = n("_refine_diff_density_max"), n("_refine_diff_density_min")
   if dmax is not None and dmin is not None and cd.probe == "x-ray":
     z = heaviest_z(cd.xs)
@@ -126,10 +131,17 @@ def criteria(cd, add):
       add("density", "Residual density", "+%.2f / %.2f e Å⁻³" % (dmax, dmin), "≤ %g e Å⁻³ (light-atom structure)" % g,
           _grade(big, g, o), ["IUCr", "checkCIF"], "",
           "" if big <= g else "Look at the largest peak and hole: missed atom, disorder, solvent, absorption?")
+    elif z is not None:
+      g, o = LIMITS["density_medium" if z <= 36 else "density_heavy"]
+      st = _grade(big, g, o)
+      add("density", "Residual density", "+%.2f / %.2f e Å⁻³" % (dmax, dmin),
+          "≤ %g e Å⁻³ (heaviest element Z = %d)" % (g, z), "info" if st == "good" else st, ["IUCr", "checkCIF"],
+          "near heavy atoms larger peaks are normal" if st == "good" else "large even for Z = %d" % z,
+          "Say where the largest peak and hole are (_refine_special_details).")
     else:
       add("density", "Residual density", "+%.2f / %.2f e Å⁻³" % (dmax, dmin),
-          "scales with the heaviest element (Z = %s)" % (z or "?"), "info", ["IUCr", "checkCIF"],
-          "near heavy atoms larger peaks are normal", "Say where the largest peak and hole are (_refine_special_details).")
+          "scales with the heaviest element (Z = ?)", "info", ["IUCr", "checkCIF"],
+          "heaviest element unknown", "Say where the largest peak and hole are (_refine_special_details).")
 
   # -- absolute structure
   if not centric:
@@ -137,7 +149,7 @@ def criteria(cd, add):
     fl, su = _val_su(t("_refine_ls_abs_structure_Flack"))
     if fl is None:
       add("flack", "Absolute structure", "no Flack parameter", "Flack x with su for a non-centrosymmetric structure",
-          "warn" if cd.probe == "x-ray" else "info", ["IUCr", "RSC", "checkCIF"], "",
+          "warn" if cd.probe == "x-ray" else "info", ["IUCr", "journals", "checkCIF"], "",
           "Report the Flack (or Hooft / Parsons) parameter, or say why it is meaningless.")
     else:
       g, o = LIMITS["flack_su"]
@@ -148,7 +160,7 @@ def criteria(cd, add):
       else:
         why = "" if su is None else ("x within 3 su of 0" if abs(fl) <= 3 * su else "x not within 3 su of 0: racemic twin?")
       add("flack", "Absolute structure", t("_refine_ls_abs_structure_Flack"),
-          "su ≤ %g, or ≤ %g when the compound is known to be enantiopure" % (g, o), st, ["IUCr", "RSC", "checkCIF"], why,
+          "su ≤ %g, or ≤ %g when the compound is known to be enantiopure" % (g, o), st, ["IUCr", "journals", "checkCIF"], why,
           "" if st == "good" else "With weak anomalous scattering: Cu radiation, or state that the configuration rests on the known synthesis.")
     if chiral:
       ac = t("_chemical_absolute_configuration")
@@ -163,7 +175,7 @@ def criteria(cd, add):
   ab = t("_exptl_absorpt_correction_type")
   tmin, tmax = n("_exptl_absorpt_correction_T_min"), n("_exptl_absorpt_correction_T_max")
   add("absorption", "Absorption correction", (ab or "not stated") + (", T %.3f–%.3f" % (tmin, tmax) if tmin and tmax else ""),
-      "type, T min / T max", "good" if ab and ab.lower() != "none" else ("info" if ab else "warn"), ["IUCr", "RSC", "checkCIF"], "",
+      "type, T min / T max", "good" if ab and ab.lower() != "none" else ("info" if ab else "warn"), ["IUCr", "journals", "checkCIF"], "",
       "" if ab else "Set _exptl_absorpt_correction_type and the transmission range.")
   cell_su = [k for k in ("a", "b", "c") if "(" not in (t("_cell_length_" + k) or "(")]
   add("cell_su", "Standard uncertainties on the cell", "missing on " + ", ".join(cell_su) if cell_su else "present",
@@ -172,7 +184,7 @@ def criteria(cd, add):
   add("fcf", "Structure factors archived", "Fo/Fc list embedded" if fcf_in else
       ("only .res + .hkl (checkCIF recomputes Fc)" if cd.instructions and cd.raw is not None else "no"),
       "Fo/Fc (.fcf) with the CIF; needed for checkCIF and CCDC deposition", "good" if fcf_in else
-      ("info" if cd.instructions and cd.raw is not None else "bad"), ["IUCr", "RSC", "checkCIF"], "",
+      ("info" if cd.instructions and cd.raw is not None else "bad"), ["IUCr", "journals", "checkCIF"], "",
       "" if fcf_in else "Write the CIF with the Fo/Fc list embedded (or deposit the .fcf).")
   add("res_hkl", "Instructions and unmerged reflections embedded",
       ", ".join(w for w, h in (("instructions", cd.instructions), ("reflections", cd.raw is not None)) if h) or "neither",
@@ -182,15 +194,15 @@ def criteria(cd, add):
   missing = [lab for lab, keys in TABLE_ITEMS if not any(t(k) for k in keys)
              and not (lab == "R_int" and cd.raw is None and t("_diffrn_reflns_number") is None)]
   add("table", "Crystal data table", "complete" if not missing else "missing: " + ", ".join(missing),
-      "%d items the journals print" % len(TABLE_ITEMS), "good" if not missing else "warn", ["RSC", "IUCr"])
+      "%d items the journals print" % len(TABLE_ITEMS), "good" if not missing else "warn", ["journals", "IUCr"])
   dep = t("_database_code_depnum_ccdc_archive")
   add("ccdc", "CCDC deposition number", dep or "not yet", "deposited before submission; number quoted in the paper",
-      "good" if dep else "info", ["RSC"], "", "" if dep else "Deposit at the CCDC and add _database_code_depnum_ccdc_archive.")
+      "good" if dep else "info", ["journals"], "", "" if dep else "Deposit at the CCDC and add _database_code_depnum_ccdc_archive.")
 
 
 # the group of each criterion's finding
 GROUPS = dict(resolution="data", completeness="data", rint="data", r1="refinement", wr2="refinement",
-              goof="refinement", data_param="refinement", shift="refinement", density="model", flack="model",
+              goof="refinement", data_param="refinement", shift="refinement", shift_mean="refinement", density="model", flack="model",
               abs_config="cif", hydrogens="cif", absorption="cif", cell_su="cif", fcf="cif", res_hkl="cif",
               table="cif", ccdc="cif")
 

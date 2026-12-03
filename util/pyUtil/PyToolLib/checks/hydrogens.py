@@ -12,7 +12,7 @@ from .core import check, Skip
 from . import connectivity as conn
 from . import elements
 
-SRC = ["referee"]
+SRC = ["practice"]
 
 # X-O single bond to an OH group at least this long (X = neighbour element); shorter: X=O / X-O(-).
 # Only C and N: long S-O and P-O bonds are far more often poorly modelled (disordered) sulfonates,
@@ -126,7 +126,7 @@ def _analyse(cd):
       continue
     if a.symdis or any(n.atom.symdis for n in a.nb):
       continue   # occupancies and symmetry copies make the count unreliable here
-    # H atoms: all that can coexist with a, whatever disorder group they were put in (authors often put the H
+    # H atoms: all that can coexist with a, whatever disorder group they were put in (the H are often put
     # atoms of a disordered region into other groups than the heavy atoms), weighted by occupancy
     hs = [n for n in a.nb if n.atom.el == "H"]
     n_h = _h_count(a, hs)

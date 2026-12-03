@@ -192,8 +192,16 @@ class CifData(object):
                         flex.double(I), flex.double(s)).set_observation_type_xray_intensity()
 
   def twinned(self):
-    """True when the embedded instructions hold a TWIN instruction."""
-    return bool(re.search(r"^\s*TWIN\b", self.instructions or "", re.M | re.I))
+    """True for a twin refinement: TWIN or HKLF 5 in the embedded instructions, or refined twin fractions in the
+    CIF (programs other than SHELXL)."""
+    ins = self.instructions or ""
+    return bool(re.search(r"^\s*TWIN\b", ins, re.M | re.I) or re.search(r"^\s*HKLF\s+5\b", ins, re.M | re.I)
+                or self.text("_twin_individual_mass_fraction_refined"))
+
+  def hklf5(self):
+    """True for HKLF 5 data (a non-merohedral twin): merged equivalents, and with them R_int, are often not
+    available. An inversion or merohedral twin (TWIN with HKLF 4) has an R_int like any structure."""
+    return bool(re.search(r"^\s*HKLF\s+5\b", self.instructions or "", re.M | re.I))
 
   def instruction_structure(self):
     """The model in the embedded instructions, or None."""

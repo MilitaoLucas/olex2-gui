@@ -14,7 +14,7 @@ LEVELS = ("good", "info", "warn", "bad")
 # limits={...} to run(); later these will come from one core phil scope.
 # (good up to, acceptable up to) pairs: beyond the second value the finding is 'bad'.
 LIMITS = dict(
-  # publication criteria (checkCIF alert thresholds, IUCr notes for authors, Spek 2020 Acta Cryst. E76, 1-11)
+  # publication criteria (checkCIF alert thresholds, IUCr submission guidelines, Spek 2020 Acta Cryst. E76, 1-11)
   stl_min=(0.60, 0.55),          # sin(theta)/lambda max, A^-1
   completeness=(0.98, 0.95),     # to theta_full
   rint=(0.08, 0.15),
@@ -25,8 +25,11 @@ LIMITS = dict(
   data_param_acentric=(8.0, 6.0),
   shift_su=(0.01, 0.05),
   density_light=(0.5, 1.0),      # e/A^3, heaviest element Z <= 18
+  density_medium=(2.0, 4.0),     # e/A^3, heaviest element Z 19-36 (CifPlus' tiers, 2026-11-30)
+  density_heavy=(4.0, 6.0),      # e/A^3, heaviest element Z > 36
+  shift_su_mean=0.02,            # mean shift / su above this: not converged
   flack_su=(0.04, 0.10),
-  # referee checks
+  # good practice checks (practice.py)
   i_sig_real=2.0,                # the resolution the data support: where <I/sigma> by shell drops below this
   cc_half_soften=None,           # outer-shell CC1/2 at or above this (and significant to the edge) softens a
                                  # warn/bad resolution finding to info; None = CC1/2 is reported only
@@ -44,7 +47,37 @@ LIMITS = dict(
   bond_tolerance=0.45,           # A added to the sum of covalent radii for a bond
   planar_sum=350.0,              # degrees: sum of the three angles at a 3-connected atom above this = planar
   sp3_angle=115.0,               # degrees: X-C-Y below this with long bonds = tetrahedral CH2
+  # CIF items (cifitems.py; moved from CifPlus 2026-11-30)
+  crystal_size=(0.03, 0.5),      # mm: smallest dimension below / largest above
+  mu_mid_correct=0.3,            # mu (mm-1) x mid crystal size (mm) above this: absorption correction needed
+  mu_details=1.0,                # mu above this: say how absorption was corrected
+  mu_high=5.0,                   # mu above this: look for absorption problems, give numbers
+  ueq_min=0.01,                  # A^2: Ueq below this, near non-positive definite (all atoms)
+  ueq_max=0.15,                  # A^2: Ueq above this (non-H)
+  restraints_explain=2,          # more restraints than this should be described in _refine_special_details
+  weight_b_max=30.0,             # weighting scheme b above this
+  bond_precision=(0.005, 0.01),  # A: PLATON's C-C bond precision, good below / warn below / bad above
 )
+
+# How values are written into the notes; the values themselves (values=, limits) stay fractions. Overridable
+# per call (run(options={...})); Olex2 passes its setting user.r_factors_in_percent.
+OPTIONS = dict(
+  r_percent=True,                # R factors (R1, wR2, R_int ...) as 8.57% rather than 0.0857
+)
+
+
+def r_percent(cd):
+  return bool((getattr(cd, "options", None) or OPTIONS).get("r_percent"))
+
+
+def fmt_r(cd, v):
+  """An R factor for a note: '8.57%' or '0.0857', as the r_percent option says."""
+  return "%.2f%%" % (100 * v) if r_percent(cd) else "%.4f" % v
+
+
+def fmt_r_limit(cd, v):
+  """An R-factor limit for a note: '5%' or '0.05'."""
+  return "%g%%" % round(100 * v, 4) if r_percent(cd) else "%g" % v
 
 
 class CheckError(Exception):
@@ -63,13 +96,13 @@ class Finding(dict):
   id        what was checked ('missing_h', 'twin_centric' ...)
   group     data, model, refinement, hydrogens, cif, software, checkcif
   level     good, info, warn, bad
-  note      one line of plain text with the numbers: what a referee writes into the margin
+  note      one line of plain text with the numbers: what a careful reader writes into the margin
   label     short name of the criterion        (the Dashboard's table columns:)
   value     what the CIF has                   label | value | limit | status
   limit     what is expected
   detail    more about the value
   todo      what to do about it
-  sources   who asks for this (IUCr, RSC, checkCIF, referee)
+  sources   who asks for this (IUCr, journals, checkCIF, practice)
   values    the numbers behind the note, for tools that write their own text
   anchors   dict(atoms=[labels], groups=[[labels] per item of the note], items=[CIF items], hkl=[(h, k, l)])
   block     the CIF data block
@@ -131,11 +164,12 @@ def registry():
   return list(_REGISTRY)
 
 
-def run_checks(cd, limits=None, only=None, skip=None):
+def run_checks(cd, limits=None, only=None, skip=None, options=None):
   """All registered checks on one data block: (findings, skipped {name: why}, failed {name: error})."""
   lim = dict(LIMITS)
   lim.update(limits or {})
   cd.limits = lim
+  cd.options = dict(OPTIONS, **(options or {}))
   found, skipped, failed = [], {}, {}
   for r in _REGISTRY:
     if only and r["name"] not in only:

@@ -1,4 +1,4 @@
-"""The refinement as the embedded instructions record it: against the CIF, and what a referee asks about.
+"""The refinement as the embedded instructions record it: against the CIF, and what needs explaining.
 
   res_vs_cif     UNIT against the formula; OMITs, resolution cut, EADP, restraints noted
   twin_centric   an inversion twin (TWIN without a matrix) in a centrosymmetric space group
@@ -14,7 +14,7 @@ from .core import check, Skip
 from .elements import el, parse_formula, fmt_formula
 from . import instructions
 
-SRC = ["referee"]
+SRC = ["practice"]
 
 
 def _need_ins(cd):

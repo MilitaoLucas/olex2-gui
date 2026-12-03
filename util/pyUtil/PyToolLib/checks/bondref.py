@@ -446,7 +446,7 @@ def _register():
                                                  b["cls"], b["ref"], b["z"]) for b in flagged]
     out.add("bond_lengths", "Unusual bonds", "%d of %d" % (len(flagged), r["n"]),
             "within %gσ of typical values (Allen et al. 1987; Allen & Bruno 2010; Cordero et al. 2008)" % r["limit"],
-            "warn" if flagged else "good", ["referee"], "; ".join(txt[:6]) + (" ..." if len(txt) > 6 else ""),
+            "warn" if flagged else "good", ["practice"], "; ".join(txt[:6]) + (" ..." if len(txt) > 6 else ""),
             "Look at these bonds: wrong element, disorder, or a real feature worth a sentence in the paper."
             if flagged else "",
             note=("unusual bonds: " + "; ".join(txt[:6]) + (" ..." if len(txt) > 6 else "")) if flagged else

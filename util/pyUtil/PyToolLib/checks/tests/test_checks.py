@@ -4,7 +4,7 @@
 
 Test CIFs: data/sucrose.cif (P2_1, Fo/Fc + instructions embedded), data/malbac.cif (P-1). Each test
 changes a copy of one in a temporary folder. The benchmark test at the end runs only where the
-referee case it uses exists (it is confidential and not part of the repository).
+test case it uses exists (it is confidential and not part of the repository).
 """
 
 import os
@@ -187,7 +187,7 @@ class TestPieces(unittest.TestCase):
     self.assertEqual(instructions.parse("SFAC C H BA SI CL")["sfac"], ["C", "H", "Ba", "Si", "Cl"])
 
   def test_real_resolution(self):
-    from checks.referee import real_resolution
+    from checks.practice import real_resolution
     sh = [dict(d_lo=d + 0.1, d_hi=d, i_sig=v) for d, v in ((1.2, 20), (1.0, 8), (0.9, 3), (0.8, 1), (0.7, 0.4))]
     d = real_resolution(sh)
     self.assertTrue(0.8 < d < 0.95, d)
@@ -195,17 +195,33 @@ class TestPieces(unittest.TestCase):
     self.assertIsNone(real_resolution(sh))
 
   def test_mask_words_are_no_description(self):
-    from checks.referee import _names_content
+    from checks.practice import _names_content
     self.assertFalse(_names_content("removed by SQUEEZE (Sluis and Spek, 1990) in PLATON98 (Spek, 1998)"))
     self.assertFalse(_names_content("TITL x.res\n# Solvent Accessible Volume = 2689"))  # PLATON's .sqf header
     self.assertTrue(_names_content("consistent with 0.8[C4H8O] per formula unit"))
     self.assertTrue(_names_content("two water molecules per void"))
 
+  def test_squeeze_loop_in_fab(self):
+    """SHELXL's .fab in _shelx_fab_file: hkl lines, then the void loop, then PLATON's .sqf listing (2026-12-02:
+    the CIF reader stopped at the hkl lines, so a described mask looked like 'unlocated H atoms or a mask?')."""
+    from checks.practice import _loop_from_text
+    fab = ("\n   1   0   0   0.87   0.00\n  -1   5  42  -3.67   0.00\n# SQUEEZE RESULTS (Version =  60124)\n"
+           "loop_\n  _platon_squeeze_void_nr\n  _platon_squeeze_void_average_x\n"
+           "  _platon_squeeze_void_volume\n  _platon_squeeze_void_count_electrons\n  _platon_squeeze_void_content\n"
+           "   1  0.028     34265      7601 ' '\n   2  0.110        10         0 ' '\n"
+           "# Missing Reflections Below sin(th)/lambda = 0.25\nloop_\n  _platon_missing_refln_index_h\n    2\n"
+           "_platon_squeeze_void_probe_radius                  1.20\n_platon_squeeze_details\n)\n"
+           "TITL exp_8761         I 1 2/a 1    R = 0.15\nC101 0.501 0.298 0.243 !       2.05 eA-3\n")
+    rows, details = _loop_from_text(fab, "_platon_squeeze_void_")
+    self.assertEqual([(r[0], r[1]) for r in rows], [("1", "7601"), ("2", "0")])
+    self.assertEqual(rows[0][2], " ")
+    self.assertIsNone(details)
+
 
 class TestResolution(unittest.TestCase):
 
   def test_cc_significance(self):
-    from checks.referee import cc_significant
+    from checks.practice import cc_significant
     self.assertIsNone(cc_significant(0.9, 20))        # too few reflections to tell
     self.assertFalse(cc_significant(-0.1, 1000))
     self.assertFalse(cc_significant(0.05, 1000))
@@ -225,6 +241,41 @@ class TestResolution(unittest.TestCase):
     f = by_id(rep)[0]["resolution_real"]
     self.assertFalse(f["values"]["cc_half_available"])
     self.assertIn("CC½ not available", f["detail"])
+
+
+class TestDataQuality(unittest.TestCase):
+  """stats.data_quality: R_meas, R_pim, CC1/2, CC*, CC_work and Bijvoet differences from the unmerged data."""
+
+  def test_sucrose(self):
+    from checks.cifdata import CifData
+    from checks import stats
+    q = stats.data_quality(CifData(SUCROSE))
+    o = q["overall"]
+    self.assertFalse(q["merged_input"])
+    self.assertGreater(o["mult"], 2)
+    self.assertTrue(o["rpim"] < o["rint"] < o["rmeas"])        # the order multiplicity > 1 forces
+    self.assertTrue(o["cc_sig"] and 0.99 < o["cc_half"] < o["cc_star"] <= 1)
+    self.assertGreater(o["cc_work"], 0.99)
+    self.assertEqual(len(q["shells"]), 10)
+    self.assertGreater(q["shells"][0]["i_sig"], q["shells"][-1]["i_sig"])
+    self.assertAlmostEqual(q["reported"]["rint"], 0.0339, places=4)
+    a = q["anomalous"]                                         # P2_1, light atoms: pairs measured, no signal
+    self.assertGreater(a["n_pairs"], 1000)
+    self.assertLess(a["ratio_calc"], 0.005)
+    self.assertEqual(a["cc_sign"], 0)
+
+  def test_merged_data(self):
+    from checks.cifdata import CifData
+    from checks import stats
+    q = stats.data_quality(CifData(MALBAC))
+    self.assertTrue(q["merged_input"])
+    self.assertEqual(q["shells"], [])
+
+  def test_cc_star(self):
+    from checks.stats import cc_star
+    self.assertIsNone(cc_star(0))
+    self.assertAlmostEqual(cc_star(1.0), 1.0)
+    self.assertAlmostEqual(cc_star(0.143), 0.5, places=2)     # the usual 'CC1/2 = 0.143' cut-off: CC* = 0.5
 
 
 class TestInstructionsMatch(unittest.TestCase):
@@ -261,11 +312,11 @@ class TestInstructionsMatch(unittest.TestCase):
 
 
 class TestBenchmark(unittest.TestCase):
-  """The referee case the engine was first checked against (2026-11-30): a CIF with four structures (A-D).
+  """The test case the engine was first checked against (2026-11-30): a CIF with four structures (A-D).
   Confidential, so not in the repository: set CHECKS_BENCHMARK_CIF to its path to run this test."""
   CIF = os.environ.get("CHECKS_BENCHMARK_CIF", "")
 
-  @unittest.skipUnless(CIF and os.path.isfile(CIF), "CHECKS_BENCHMARK_CIF not set (confidential referee case)")
+  @unittest.skipUnless(CIF and os.path.isfile(CIF), "CHECKS_BENCHMARK_CIF not set (confidential test case)")
   def test_case(self):
     rep = checks.run(self.CIF)
     names = [b.name for b in rep.blocks]
@@ -301,3 +352,151 @@ class TestBenchmark(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestCifItems(unittest.TestCase):
+  """cifitems.py and the additions moved from CifPlus (2026-11-30)."""
+
+  def test_sucrose_clean(self):
+    f, b = by_id(checks.run(SUCROSE))
+    self.assertEqual(b.failed, {})
+    for k in ("items_data", "items_refinement", "items_absorption", "items_cell", "items_crystal",
+              "items_instrument", "absorption_needed", "ueq_range", "restraints", "weighting", "crystal_size"):
+      self.assertIn(k, f)
+      self.assertEqual(f[k]["level"], "good", (k, f[k]["note"]))
+    self.assertEqual(f["weighting"]["values"], dict(a=0.0271, b=0.1519))
+    self.assertNotIn("temperature", f)
+    self.assertNotIn("shift_mean", f)
+
+  def test_missing_and_superseded_items(self):
+    with Changed(SUCROSE, replace=[("_diffrn_reflns_av_unetI/netI ", "_diffrn_reflns_av_sigmaI/netI ")],
+                 drop_labels=["_cell_measurement_reflns_used", "_exptl_crystal_colour"]) as p:
+      f, _ = by_id(checks.run(p, only=["items"]))
+    self.assertEqual(f["items_data"]["level"], "good")        # the old item still counts
+    self.assertEqual(f["items_superseded"]["level"], "info")
+    self.assertEqual(f["items_cell"]["anchors"]["items"], ["_cell_measurement_reflns_used"])
+    self.assertEqual(f["items_crystal"]["values"]["missing"], ["_exptl_crystal_colour"])
+
+  def test_default_temperature_and_size(self):
+    with Changed(SUCROSE, replace=[("_diffrn_ambient_temperature        120(2)", "_diffrn_ambient_temperature        293(2)"),
+                                   ("_exptl_crystal_size_min            0.1", "_exptl_crystal_size_min            0.02")]) as p:
+      f, _ = by_id(checks.run(p, only=["conditions"]))
+    self.assertEqual(f["temperature"]["level"], "info")
+    self.assertEqual(f["crystal_size"]["level"], "warn")
+    self.assertIn("very small", f["crystal_size"]["note"])
+
+  def test_absorption_needed(self):
+    with Changed(SUCROSE, replace=[("_exptl_absorpt_coefficient_mu      0.142", "_exptl_absorpt_coefficient_mu      6.5")],
+                 drop_labels=["_exptl_absorpt_correction_type"]) as p:
+      f, _ = by_id(checks.run(p, only=["absorption_needed"]))
+    self.assertEqual(f["absorption_needed"]["level"], "warn")
+    self.assertIn("no absorption correction", f["absorption_needed"]["note"])
+
+  def test_ueq_range_and_restraints(self):
+    with Changed(SUCROSE, replace=[(" C13 C 0.5644(2) 0.3022(2) 0.28542(15) 0.0247(4)", " C13 C 0.5644(2) 0.3022(2) 0.28542(15) 0.0047(4)"),
+                                   ("_refine_ls_number_restraints       1", "_refine_ls_number_restraints       12")]) as p:
+      f, _ = by_id(checks.run(p, only=["ueq_range", "restraints"]))
+    self.assertEqual(f["ueq_range"]["level"], "warn")
+    self.assertEqual(f["ueq_range"]["values"]["small"], ["C13"])
+    self.assertEqual(f["ueq_range"]["anchors"]["groups"], [["C13"]])
+    self.assertEqual(f["restraints"]["level"], "warn")
+
+  def test_weighting_forms(self):
+    from checks.cifitems import weighting_ab, stripped_special_details
+    self.assertEqual(weighting_ab("w=1/[\s^2^(Fo^2^)+(0.0393P)^2^+0.2715P] where P=(Fo^2^+2Fc^2^)/3"), (0.0393, 0.2715))
+    self.assertEqual(weighting_ab("w=1/[\s^2^(Fo^2^)+3.5P] where P=(Fo^2^+2Fc^2^)/3"), (0.0, 3.5))
+    self.assertEqual(weighting_ab("w=1/[\s^2^(Fo^2^)+(0.1P)^2^] where P=(Fo^2^+2Fc^2^)/3"), (0.1, 0.0))
+    self.assertIsNone(weighting_ab("calc"))
+    t = ("Refinement of F^2^ against ALL reflections.  The weighted R-factor wR and goodness of fit S are based on F^2^, "
+         "and R-factors based on ALL data will be even larger.")
+    self.assertEqual(stripped_special_details(t), "[SHELXL]")
+
+  def test_mean_shift(self):
+    with Changed(SUCROSE, replace=[("_refine_ls_shift/su_mean           0.0000", "_refine_ls_shift/su_mean           0.0300")]) as p:
+      f, _ = by_id(checks.run(p, only=["publication"]))
+    self.assertEqual(f["shift_mean"]["level"], "warn")
+
+  def test_chk_precision_and_formula(self):
+    from checks.platon import parse_chk
+    text = ("# Data: x.cif - Type: CIF          Bond Precision  O- C = 0.0137 A\n"
+            "#    SumFormula C6 H12 O6 [+ solvent]\n#      Reported C6 H12 O6\n"
+            "#                 Reported P -1               -P 1                     triclinic\n")
+    _, info = parse_chk(text)
+    self.assertEqual(info["bond_precision"], dict(bond="O-C", value=0.0137))
+    self.assertEqual(info["formula"], dict(calc="C6 H12 O6 [+ solvent]", reported="C6 H12 O6"))
+
+  def test_twin_without_rint(self):
+    """HKLF 5 data without R_int: not a missing item, an info note to say why."""
+    with Changed(SUCROSE, replace=[("HKLF 4", "HKLF 5")], drop_labels=["_diffrn_reflns_av_R_equivalents"]) as p:
+      f, _ = by_id(checks.run(p, only=["items"]))
+    self.assertEqual(f["items_data"]["level"], "good", f["items_data"].get("note"))
+    self.assertEqual(f["rint_twin"]["level"], "info")
+    with Changed(SUCROSE, drop_labels=["_diffrn_reflns_av_R_equivalents"]) as p:   # not twinned: missing
+      f, _ = by_id(checks.run(p, only=["items"]))
+    self.assertEqual(f["items_data"]["values"]["missing"], ["_diffrn_reflns_av_R_equivalents"])
+    self.assertNotIn("rint_twin", f)
+
+  def test_platon_alert_codes_in_notes(self):
+    """Findings taken from PLATON name the alert behind them."""
+    from checks import platon
+    fake = dict(alerts=[dict(code="PLAT340", type="3", level="B", text="Low Bond Precision on  C-C Bonds",
+                             needs_reply=False, reply="x"),
+                        dict(code="PLAT041", type="1", level="C", text="Calc. and Reported SumFormula  Strings Differ",
+                             needs_reply=False, reply=None)],
+                counts=dict(A=0, B=1, C=1, G=0), file="sucrose.chk", stale=False,
+                bond_precision=dict(bond="C-C", value=0.0213), formula=dict(calc="C6 H12 O6", reported="C6 H10 O6"))
+    real = platon.checkcif
+    platon.checkcif = lambda cd, settings=None: fake
+    try:
+      f, _ = by_id(checks.run(SUCROSE, only=["checkcif"]))
+    finally:
+      platon.checkcif = real
+    self.assertIn("PLATON PLAT340, B alert, answered", f["bond_precision"]["note"])
+    self.assertIn("PLATON PLAT041, C alert", f["chk_formula"]["note"])
+    note = f["checkcif"]["note"]   # each A/B alert named, with its reply or that it has none
+    self.assertIn('PLAT340 (B) Low Bond Precision on C-C Bonds: reply "x"', note)
+    self.assertEqual([a["code"] for a in f["checkcif"]["values"]["ab"]], ["PLAT340"])
+
+  def test_entry_names_cut_by_platon(self):
+    from checks.platon import entry_for
+    entries = {"rdpm362": "A", "m_sc_y_bn_c2_col": "B", "cdpm80": "C"}
+    self.assertEqual(entry_for(entries, "rdpm362"), "A")
+    self.assertEqual(entry_for(entries, "m_sc_y_bn_c2_col1__twin1_hklf4"), "B")
+    self.assertIsNone(entry_for(entries, "rdpm3"))                     # a shorter name never matches a longer entry
+    self.assertIsNone(entry_for({"m_sc_y_bn_c2_col": "B", "M_SC_Y_BN_C2_COL": "D"}, "m_sc_y_bn_c2_col1_x"))  # ambiguous
+
+  def test_r_percent_option(self):
+    f, _ = by_id(checks.run(SUCROSE, only=["publication"]))
+    self.assertTrue(f["r1"]["value"].endswith("%"), f["r1"]["value"])
+    self.assertIn("5%", f["r1"]["limit"])
+    f, _ = by_id(checks.run(SUCROSE, only=["publication"], options=dict(r_percent=False)))
+    self.assertTrue(f["r1"]["value"].startswith("0."), f["r1"]["value"])
+    self.assertIn("0.05", f["r1"]["limit"])
+
+  def test_open_alerts_counted(self):
+    from checks import platon
+    fake = dict(alerts=[dict(code="PLAT340", level="B", text="Low Bond Precision on  C-C Bonds ......", reply="Noise.",
+                             needs_reply=False),
+                        dict(code="PLAT995", level="B", text="Can not Recreate .fcf from Embedded  .res & .hkl",
+                             reply=None, needs_reply=True)],
+                counts=dict(A=0, B=2, C=0, G=0), file="x.chk", stale=False)
+    real = platon.checkcif
+    platon.checkcif = lambda cd, settings=None: fake
+    try:
+      f, _ = by_id(checks.run(SUCROSE, only=["checkcif"]))
+    finally:
+      platon.checkcif = real
+    note = f["checkcif"]["note"]
+    self.assertIn("1 of 2 A/B alerts without a reply in the CIF: PLAT995", note)
+    self.assertIn('PLAT340 (B) Low Bond Precision on C-C Bonds: reply "Noise."', note)
+    self.assertIn("PLAT995 (B) Can not Recreate .fcf from Embedded .res & .hkl: no reply", note)
+
+
+class TestPlatonFormula(unittest.TestCase):
+
+  def test_multiples_and_solvent(self):
+    from checks.platon import same_formula
+    self.assertTrue(same_formula("C213 H312 Cl4 Ga4 N16 O4 Si4", "C53.25 H78 Cl Ga N4 O Si"))
+    self.assertTrue(same_formula("C58 H67 Al2 B4 F56 N4 O6 Y [+ solvent]", "C58 H67 Al2 B4 F56 N4 O6 Y"))
+    self.assertFalse(same_formula("C6 H12 O6", "C6 H10 O6"))
+    self.assertFalse(same_formula("C6 H12 O6", "C6 H12 O6 N"))

@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 from .core import check, Skip
 
@@ -56,6 +57,22 @@ def chk_entries(text):
   return out
 
 
+PLATON_NAME_LENGTH = 16   # PLATON cuts entry names: data_m_sc_y_bn_c2_col1__twin1_hklf4 -> 'Entry: m_sc_y_bn_c2_col'
+
+
+def entry_for(entries, block):
+  """This data block's part of the report: the entry of the same name, else the entry whose name is PLATON's
+  cut of the block name (exactly PLATON_NAME_LENGTH long and the start of the block name; only when one entry
+  fits); None."""
+  b = block.lower()
+  same = [v for k, v in entries.items() if k and k.lower() == b]
+  if same:
+    return same[0]
+  cut = [v for k, v in entries.items()
+         if k and len(k) == PLATON_NAME_LENGTH and len(b) > PLATON_NAME_LENGTH and b.startswith(k.lower())]
+  return cut[0] if len(cut) == 1 else None
+
+
 def parse_chk(text):
   """Alerts from (one entry of) a PLATON .chk report: [dict(code, type, level, text, more)], header info."""
   alerts, seen, last = [], set(), None
@@ -92,6 +109,13 @@ def parse_chk(text):
   if m:
     info["fit"] = dict(r1=float(m.group(1)), n_gt=int(m.group(2)), wr2=float(m.group(3)), n=int(m.group(4)),
                        s=float(m.group(5)))
+  m = re.search(r"Bond Precision\s+([A-Za-z]+-\s*[A-Za-z]+)\s*=\s*([\d.]+)\s*A", text)
+  if m:
+    info["bond_precision"] = dict(bond=m.group(1).replace(" ", ""), value=float(m.group(2)))
+  m = re.search(r"^#\s*SumFormula\s+(.+?)\s*$", text, re.M)
+  m2 = re.search(r"^#\s*SumFormula\s+.+\r?\n#\s*Reported\s+(.+?)\s*$", text, re.M)  # the line right after
+  if m and m2:
+    info["formula"] = dict(calc=m.group(1), reported=m2.group(1))
   m = re.search(r"^#\s*Calculated Rho\(min\)\s*=\s*(-?[\d.]+),\s*Rho\(max\)\s*=\s*(-?[\d.]+)", text, re.M)
   if m:
     info["rho"] = [float(m.group(1)), float(m.group(2))]
@@ -142,20 +166,75 @@ def find_platon(exe=None):
   return shutil.which("platon") or shutil.which("platon.exe")
 
 
+def same_formula(a, b, tol=0.01):
+  """Two sum formulae with the same elements in the same proportions (PLATON's can be a multiple of the
+  reported one, e.g. per cell or for Z' > 1); PLATON's '[+ solvent]' for a masked structure is ignored.
+  Unreadable formulae are compared as text."""
+  from .elements import parse_formula
+  clean = lambda x: re.sub(r"\[\+\s*solvent\]", "", x or "", flags=re.I).strip()
+  fa, fb = parse_formula(clean(a)), parse_formula(clean(b))
+  if not fa or not fb:
+    return re.sub(r"\s+", "", clean(a)).lower() == re.sub(r"\s+", "", clean(b)).lower()
+  if set(fa) != set(fb):
+    return False
+  k = fa["C"] / fb["C"] if fa.get("C") and fb.get("C") else next(fa[e] / fb[e] for e in fa if fb[e])
+  return all(abs(fa[e] - k * fb[e]) <= tol * max(fa[e], 1) for e in fa)
+
+
+def _platon_until_chk(exe, cif_name, cwd, timeout):
+  """Run 'platon -U <cif>' in cwd and wait for its .chk, not for PLATON: PLATON never quits by itself (it stays
+  in its dialog window, also without a console). When the .chk exists and has stopped growing, PLATON is
+  ended. Returns (exit code or None, the last lines PLATON printed)."""
+  base = os.path.splitext(cif_name)[0]
+  chk = os.path.join(cwd, base + ".chk")
+  log = os.path.join(cwd, "olex2_platon.log")
+  with open(log, "wb") as out:
+    p = subprocess.Popen([exe, "-U", cif_name], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                         stderr=subprocess.STDOUT)
+    t0, last, steady = time.time(), None, 0
+    try:
+      while time.time() - t0 < timeout:
+        if p.poll() is not None:   # quit by itself after all
+          break
+        if os.path.isfile(chk):
+          size = os.path.getsize(chk)
+          steady = steady + 1 if size and size == last else 0
+          last = size
+          if steady >= 3:          # 1.5 s unchanged: the report is complete
+            break
+        time.sleep(0.5)
+      else:
+        raise RuntimeError("PLATON gave no complete %s.chk within %d s" % (base, timeout))
+    finally:
+      if p.poll() is None:
+        p.kill()
+        p.wait(10)
+  try:
+    with open(log, encoding="latin-1") as f:
+      tail = f.read().strip().splitlines()[-3:]
+  except OSError:
+    tail = []
+  return p.returncode, tail
+
+
 def run_platon(cd, exe, timeout=300):
-  """Outside Olex2 (CLI): 'platon -U' (validation without the documentation) on a copy of the CIF in a
-  temporary folder; the .chk is copied next to the CIF, where PLATON leaves it when run there. Inside Olex2 the
-  glue has PLATON run the Olex2 way (OlexPlaton 'U') before the page is made."""
+  """'platon -U' (validation without the documentation) on a copy of the CIF in a temporary folder; the .chk
+  (and .vrf, .ckf) are copied next to the CIF, where PLATON leaves them when run there. PLATON is ended once
+  its .chk is complete (_platon_until_chk)."""
   base = os.path.splitext(os.path.basename(cd.path))[0]
   tmp = tempfile.mkdtemp(prefix="olex2_platon_")
   try:
     shutil.copy(cd.path, os.path.join(tmp, base + ".cif"))
-    p = subprocess.run([exe, "-U", base + ".cif"], cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, timeout=timeout)
+    code, tail = _platon_until_chk(exe, base + ".cif", tmp, timeout)
     chk = os.path.join(tmp, base + ".chk")
     if not os.path.isfile(chk):
-      tail = p.stdout.decode("latin-1", "replace").strip().splitlines()[-3:]
-      raise RuntimeError("PLATON wrote no %s.chk (exit %s)%s" % (base, p.returncode, ": " + " | ".join(tail) if tail else ""))
+      raise RuntimeError("PLATON wrote no %s.chk (exit %s)%s" % (base, code, ": " + " | ".join(tail) if tail else ""))
+    for ext in (".vrf", ".ckf"):
+      if os.path.isfile(os.path.join(tmp, base + ext)):
+        try:
+          shutil.copy(os.path.join(tmp, base + ext), os.path.join(cd.folder, base + ext))
+        except OSError as e:  # read-only folder: the .chk is what matters
+          print("checks.platon: could not keep %s%s next to the CIF: %s" % (base, ext, e))
     with open(chk, encoding="latin-1") as f:
       text = f.read()
     dest = os.path.join(cd.folder, base + ".chk")
@@ -170,10 +249,11 @@ def run_platon(cd, exe, timeout=300):
 
 
 def chk_path(cd):
-  """<cif name>.chk, else <data block>.chk, next to the CIF; None."""
-  base = os.path.splitext(os.path.basename(cd.path))[0]
-  return next((p for p in (os.path.join(cd.folder, b + ".chk") for b in dict.fromkeys((base, cd.name)))
-               if os.path.isfile(p)), None)
+  """<cif name>.chk next to the CIF (PLATON names its report after the CIF it checked); None. Never a report
+  named after the data block: in a folder with a multi-structure CIF, <block>.chk belongs to another CIF (one
+  structure refined again and checked on its own) and must not stand in for the CIF's own report."""
+  p = os.path.join(cd.folder, os.path.splitext(os.path.basename(cd.path))[0] + ".chk")
+  return p if os.path.isfile(p) else None
 
 
 def checkcif(cd, settings):
@@ -207,7 +287,7 @@ def checkcif(cd, settings):
                      "no %s.chk next to the CIF and PLATON is not installed (or not asked to run it)" % base)
     return out
   entries = chk_entries(text)
-  part = entries.get(None) or next((v for k, v in entries.items() if k and k.lower() == cd.name.lower()), None)
+  part = entries.get(None) or entry_for(entries, cd.name)
   if part is None:  # a report for another structure
     out["reason"] = "%s has no entry for data_%s (it has %s)" % (out["file"], cd.name, ", ".join(sorted(map(str, entries))))
     return out
@@ -224,6 +304,15 @@ def checkcif(cd, settings):
 
 
 
+def alert_text(t):
+  """An alert's text for a sentence: PLATON's dot leaders become ' = ', its trailing '! Check' / 'Report' /
+  'Note' go: 'Low Bond Precision on  C-C Bonds ......  0.01367 Ang.' -> 'Low Bond Precision on C-C Bonds = 0.01367 Ang.'"""
+  t = re.sub(r"\s+", " ", t or "").strip()
+  t = re.sub(r"\s*(?:!\s*)?\b(?:Check|Report|Note|Info|Do !|Please Do !)\s*$", "", t).strip()
+  t = re.sub(r"\s*\.{2,}\s*$", "", t)
+  return re.sub(r"\s*\.{2,}\s+", " = ", t).strip()
+
+
 @check("checkcif", "checkcif", order=60)
 def check_checkcif(cd, out):
   """Reads the report next to the CIF; never runs PLATON (a tool does that and passes the result)."""
@@ -233,16 +322,52 @@ def check_checkcif(cd, out):
   n = r["counts"]
   open_ab = [a for a in r["alerts"] if a["needs_reply"]]
   txt = "%d A, %d B, %d C, %d G alerts" % (n["A"], n["B"], n["C"], n["G"])
+  # every A and B alert by name, each with the reply the CIF gives to it (or that it has none)
+  ab = [dict(code=a["code"], level=a["level"], text=alert_text(a["text"]), reply=a["reply"])
+        for a in r["alerts"] if a["level"] in "AB"]
+  listed = "; ".join("%s (%s) %s: %s" % (a["code"], a["level"], a["text"],
+                                          'reply "%s"' % a["reply"] if a["reply"] else "no reply") for a in ab)
   if r.get("stale"):
     level, why = "warn", "the report is older than the CIF: run checkCIF again"
   elif open_ab:
     level = "bad" if any(a["level"] == "A" for a in open_ab) else "warn"
-    why = "A/B alerts without a reply in the CIF: " + ", ".join(a["code"] for a in open_ab[:8])
+    why = "%d of %d A/B alerts without a reply in the CIF: %s" % (len(open_ab), len(ab),
+                                                                  ", ".join(a["code"] for a in open_ab[:8]))
   else:
     level, why = ("good" if not (n["A"] or n["B"]) else "info"), "every A/B alert has a reply"
   out.add("checkcif", "checkCIF alerts", txt, "every A and B alert resolved or answered (_vrf_)", level,
-          ["checkCIF", "IUCr", "RSC"], why,
+          ["checkCIF", "IUCr", "journals"], why,
           "Answer the A and B alerts in the validation reply form, or fix their cause." if open_ab else "",
-          note="checkCIF (%s): %s; %s" % (r["file"], txt, why),
-          values=dict(counts=n, open=[a["code"] for a in open_ab], file=r["file"], stale=r.get("stale")),
+          note="checkCIF for %s (its entry in %s): %s; %s%s" % (cd.name, r["file"], txt, why,
+                                                                  (". " + listed) if listed else ""),
+          values=dict(counts=n, open=[a["code"] for a in open_ab], ab=ab, file=r["file"], stale=r.get("stale")),
           anchors=dict(items=["_vrf_%s_%s" % (a["code"], cd.name) for a in open_ab]))
+  def alerts_naming(*words):
+    """The alerts whose text holds all these words (lower case): the alert behind a finding, e.g. PLAT340."""
+    return [a for a in r["alerts"] if all(w in a["text"].lower() for w in words)]
+
+  def by_platon(alerts):
+    """'PLATON PLAT340, B alert, answered' -- the alert, its grade and whether the CIF replies to it."""
+    if not alerts:
+      return "PLATON"
+    return "PLATON " + "; ".join("%s, %s alert%s" % (a["code"], a["level"], (", answered" if a["reply"] else ", no reply")
+                                                     if a["level"] in "AB" else "") for a in alerts)
+
+  bp = r.get("bond_precision")
+  if bp:
+    g, o = cd.limits["bond_precision"]
+    v = bp["value"]
+    found = alerts_naming("bond precision")
+    out.add("bond_precision", "Bond precision (PLATON)", "%s %.4f Å" % (bp["bond"], v), "≤ %g Å" % g,
+            "good" if v <= g else ("warn" if v <= o else "bad"), ["checkCIF"], "",
+            note="Bond precision %s = %.4f Å (%s)" % (bp["bond"], v, by_platon(found)),
+            values=dict(bp, alerts=[a["code"] for a in found]))
+  fo = r.get("formula")
+  if fo:
+    same = same_formula(fo["calc"], fo["reported"])
+    found = alerts_naming("sumformula")
+    out.add("chk_formula", "Formula (PLATON)", "reported %s, calculated %s" % (fo["reported"], fo["calc"]),
+            "the same", "good" if same else "warn", ["checkCIF"], "",
+            note="Formula: reported %s, PLATON calculates %s%s" % (
+              fo["reported"], fo["calc"], "" if same else " (%s)" % by_platon(found)),
+            values=dict(fo, alerts=[a["code"] for a in found]), anchors=dict(items=["_chemical_formula_sum"]))

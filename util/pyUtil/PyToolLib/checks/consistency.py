@@ -14,7 +14,7 @@ the Dashboard's, so its page reads as before.
 import hashlib
 import os
 
-from .core import check, Skip
+from .core import check, Skip, fmt_r
 from . import stats
 
 SRC = ["consistency"]
@@ -27,11 +27,13 @@ def _add(out, id, label, ok, detail, status=None, **kw):
 
 
 def _cmp(out, id, name, mine, theirs, tol, fmt="%.4f", status=None):
+  """fmt: a %-format, or a function value -> text (R factors: lambda v: fmt_r(cd, v))."""
+  f = fmt if callable(fmt) else (lambda v: fmt % v)
   if theirs is None:
-    return _add(out, id, name, False, ("recomputed " + fmt + ", the CIF reports nothing") % mine, "info",
+    return _add(out, id, name, False, "recomputed %s, the CIF reports nothing" % f(mine), "info",
                 values=dict(recomputed=mine, reported=None))
   ok = abs(mine - theirs) <= tol
-  return _add(out, id, name, ok, ("recomputed " + fmt + ", CIF reports " + fmt) % (mine, theirs), status,
+  return _add(out, id, name, ok, "recomputed %s, CIF reports %s" % (f(mine), f(theirs)), status,
               values=dict(recomputed=mine, reported=theirs, tolerance=tol))
 
 
@@ -59,7 +61,7 @@ def agreement_factors(cd, out):
     if mine is None:
       continue
     theirs = cd.num(key)
-    r = _cmp(out, id, name, mine, theirs, tol(theirs, t), "%.3f" if name == "GooF" else "%.4f")
+    r = _cmp(out, id, name, mine, theirs, tol(theirs, t), "%.3f" if name == "GooF" else (lambda v: fmt_r(cd, v)))
     if name == "GooF" and f["w_source"] != "formula":
       r["detail"] += " (weights from the %s; no weighting formula in the CIF)" % f["w_source"]
     if model:
@@ -193,10 +195,11 @@ def merging(cd, out):
          values=dict(n_raw=m["n_raw"], n_reported=m["n_reported"]))
   rep = cd.num("_diffrn_reflns_av_R_equivalents")
   if rep is None:
-    _add(out, "rint_recomputed", "Rint", True, "recomputed %.4f; the CIF reports none" % m["rint"], "info")
+    _add(out, "rint_recomputed", "Rint", True, "recomputed %s; the CIF reports none" % fmt_r(cd, m["rint"]), "info")
     return
   # data reduction programs merge differently; a loose tolerance catches only real mismatches
-  _cmp(out, "rint_recomputed", "Rint from the embedded raw reflections", m["rint"], rep, 0.005)
+  _cmp(out, "rint_recomputed", "Rint from the embedded raw reflections", m["rint"], rep, 0.005,
+       lambda v: fmt_r(cd, v))
 
 
 @check("residual_density", "consistency", order=53)

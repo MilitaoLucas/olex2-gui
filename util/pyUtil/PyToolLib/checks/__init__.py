@@ -14,17 +14,18 @@ Rules (see the plan in the developer notes, 'One checking engine for Olex2'):
 
 import os
 
-from .core import LIMITS, LEVELS, Finding, CheckError, Skip, check, registry, run_checks
+from .core import LIMITS, OPTIONS, LEVELS, Finding, CheckError, Skip, check, registry, run_checks
 from .cifdata import CifFile, CifData
 
 # the checks register themselves on import
 from . import hydrogens  # noqa: F401
 from . import refinement  # noqa: F401
 from . import publication  # noqa: F401
-from . import referee  # noqa: F401
+from . import practice  # noqa: F401
 from . import bondref  # noqa: F401
 from . import consistency  # noqa: F401
 from . import platon  # noqa: F401
+from . import cifitems  # noqa: F401
 
 VERSION = 1
 
@@ -57,8 +58,9 @@ def blocks(path):
   return CifFile(path).structure_blocks
 
 
-def run(path, block=None, limits=None, only=None, skip=None):
-  """Check one structure (block) or every structure of a CIF. Returns a Report."""
+def run(path, block=None, limits=None, only=None, skip=None, options=None):
+  """Check one structure (block) or every structure of a CIF. Returns a Report.
+  options: how notes write values (core.OPTIONS), e.g. dict(r_percent=False) for R factors as fractions."""
   cf = CifFile(path)
   names = [block] if block else cf.structure_blocks
   rep = Report(os.path.abspath(path))
@@ -70,7 +72,7 @@ def run(path, block=None, limits=None, only=None, skip=None):
     except Exception as e:  # cctbx could not build this structure: the other blocks are still checked
       rep.blocks.append(BlockReport(name, [], {}, {"read": "%s: %s" % (type(e).__name__, e)}))
       continue
-    found, skipped, failed = run_checks(cd, limits=limits, only=only, skip=skip)
+    found, skipped, failed = run_checks(cd, limits=limits, only=only, skip=skip, options=options)
     rep.blocks.append(BlockReport(cd.name, found, skipped, failed))
   return rep
 

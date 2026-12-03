@@ -230,3 +230,145 @@ def spherical_fc(cd):
   gt = cd.fcf["fo2"] > 2 * cd.fcf["sig"]
   return dict(r_vs_fcf=flex.sum(flex.abs(fc_iam - f["_fc"])) / flex.sum(f["_fc"]),
               r1_with_iam=flex.sum(flex.abs(f["_fo"] - fc_iam).select(gt)) / flex.sum(f["_fo"].select(gt)))
+
+
+def _pearson(x, y):
+  """Pearson correlation of two flex.double, or None for fewer than 3 points or no spread."""
+  n = x.size()
+  if n < 3:
+    return None
+  mx, my = flex.mean(x), flex.mean(y)
+  dx, dy = x - mx, y - my
+  sxx, syy = flex.sum(dx * dx), flex.sum(dy * dy)
+  if sxx <= 0 or syy <= 0:
+    return None
+  return flex.sum(dx * dy) / math.sqrt(sxx * syy)
+
+
+def cc_star(cc):
+  """CC* = sqrt(2 CC1/2 / (1 + CC1/2)): the correlation of the merged data with the true signal it estimates
+  (Karplus & Diederichs 2012). None for CC1/2 <= 0."""
+  if cc is None or cc <= 0:
+    return None
+  return math.sqrt(2 * cc / (1 + cc))
+
+
+def _merging_block(r):
+  """Merging numbers of an unmerged, non-anomalous array r (already in the asymmetric unit)."""
+  from checks.practice import cc_significant
+  m = r.merge_equivalents()
+  a = m.array()
+  # rsigma: merged sigma = the larger of the sigmas' and the scatter's (as SHELXL, so it compares with
+  # _diffrn_reflns_av_unetI/netI); rsigma_ext: from the sigmas alone, what the data reduction claims.
+  # With sigmas that match the scatter of equivalents, R_pim ~ sqrt(2/pi) rsigma_ext ~ 0.8 rsigma_ext.
+  out = dict(n_obs=r.size(), n_unique=a.size(), mult=r.size() / float(max(1, a.size())),
+             rint=m.r_int(), rmeas=m.r_meas(), rpim=m.r_pim(), rsigma=m.r_sigma(),
+             rsigma_ext=r.merge_equivalents(use_internal_variance=False).r_sigma(),
+             i_sig=flex.mean(a.data() / a.sigmas()) if a.size() else None,
+             cc_half=None, cc_n=0, cc_sig=None, cc_star=None)
+  if r.size() > a.size():
+    cc, n = r.cc_one_half_sigma_tau(return_n_refl=True)
+    out.update(cc_half=cc, cc_n=n, cc_sig=cc_significant(cc, n), cc_star=cc_star(cc))
+  return out
+
+
+@_cached
+def data_quality(cd, n_bins=10):
+  """The figures of merit that describe the measured data, overall and by resolution shell, from the embedded
+  unmerged reflections: R_int (= R_merge), R_meas (Diederichs & Karplus 1997), R_p.i.m. (Weiss 2001), R_sigma,
+  CC1/2 (sigma-tau, Assmann et al. 2016) and CC* (Karplus & Diederichs 2012), <I/sigma>, multiplicity.
+
+  With an Fo/Fc list: CC_work (Fo^2 against Fc^2) in the same shells, the counterpart of CC*. For a
+  non-centrosymmetric structure whose raw data keep Friedel mates apart: the measured and the expected
+  (model, f'' from the CIF) Bijvoet differences, and how well they agree. None without raw reflections."""
+  if cd.raw is None:
+    return None
+  raw = cd.raw.select(cd.raw.sigmas() > 0)
+  raw = raw.customized_copy(anomalous_flag=False).map_to_asu()
+  if raw.size() < 50:
+    return None
+  overall = _merging_block(raw)
+  if overall["mult"] < 1.05:  # the 'raw' list is merged already: nothing to compare equivalents with
+    return dict(source=cd.raw_source, merged_input=True, overall=overall, shells=[], anomalous=None,
+                reported=_reported(cd))
+  obs = raw.merge_equivalents().array()
+  obs.setup_binner(n_bins=min(n_bins, max(3, obs.size() // 100)))
+  raw.use_binning(obs.binner())
+  # Fo^2 / Fc^2 of the refinement, for CC_work in the same shells
+  f = cd.model_fcf() if hasattr(cd, "model_fcf") else cd.fcf
+  work = None
+  if f is not None:
+    work = miller.array(f["set"].customized_copy(anomalous_flag=False), f["fo2"]).customized_copy(sigmas=f["fc2"])
+    work = work.map_to_asu()
+    overall["cc_work"] = _pearson(work.data(), work.sigmas())
+  shells = []
+  for ib in obs.binner().range_used():
+    dlo, dhi = obs.binner().bin_d_range(ib)
+    r = raw.select(raw.binner().selection(ib))
+    if r.size() == 0:
+      continue
+    row = _merging_block(r)
+    row.update(d_lo=dlo, d_hi=dhi)
+    if work is not None:
+      d = work.d_spacings().data()
+      sel = (d <= dlo) & (d > dhi) if dlo > 0 else d > dhi
+      row["cc_work"] = _pearson(work.data().select(sel), work.sigmas().select(sel))
+      row["n_work"] = sel.count(True)
+    shells.append(row)
+  return dict(source=cd.raw_source, merged_input=False, overall=overall, shells=shells,
+              reported=_reported(cd), anomalous=_bijvoet(cd))
+
+
+def _reported(cd):
+  return dict(rint=cd.num("_diffrn_reflns_av_R_equivalents"), rsigma=cd.num("_diffrn_reflns_av_unetI/netI"),
+              friedel_coverage=cd.num("_reflns_Friedel_coverage"),
+              friedel_fraction_full=cd.num("_reflns_Friedel_fraction_full"),
+              r_free=cd.num("_refine_ls_R_factor_free"), wr_free=cd.num("_refine_ls_wR_factor_free"))
+
+
+def _bijvoet(cd):
+  """Measured against expected Bijvoet (Friedel) differences, or None (centrosymmetric, no pairs, no model)."""
+  if cd.xs.space_group().is_centric():
+    return None
+  ra = cd.raw.select(cd.raw.sigmas() > 0).customized_copy(anomalous_flag=True).map_to_asu()
+  ma = ra.merge_equivalents().array().remove_systematic_absences()
+  if ma.select_acentric().size() == 0:
+    return None
+  d_obs = ma.anomalous_differences()
+  n_pairs = d_obs.size()
+  n_acentric = ma.customized_copy(anomalous_flag=False).merge_equivalents().array().select_acentric().size()
+  out = dict(n_pairs=n_pairs, n_acentric=n_acentric, coverage=n_pairs / float(max(1, n_acentric)))
+  if n_pairs < 50:
+    return out
+  mean_i = ma.average_bijvoet_mates().common_set(d_obs)
+  d_obs = d_obs.common_set(mean_i)
+  out["ratio_obs"] = flex.mean(flex.abs(d_obs.data())) / flex.mean(flex.abs(mean_i.data()))
+  out["dano_sig"] = flex.mean(flex.abs(d_obs.data() / d_obs.sigmas()))  # observed <|dI|/sigma(dI)>
+  if cd.probe != "x-ray":
+    return out
+  from checks.fcalc import _dispersion
+  disp = _dispersion(cd)
+  if not disp or not any(v[1] for v in disp.values()):
+    out["no_model"] = "the CIF gives no f'' (_atom_type_scat_dispersion_imag)"
+    return out
+  xs = cd.xs.deep_copy_scatterers()
+  xs.scattering_type_registry(table="it1992")
+  for sc in xs.scatterers():
+    fp_fdp = disp.get(sc.scattering_type.upper())
+    if fp_fdp:
+      sc.fp, sc.fdp = fp_fdp
+  fc =ma.structure_factors_from_scatterers(xs, algorithm="direct").f_calc().as_intensity_array()
+  d_calc = fc.anomalous_differences().common_set(d_obs)
+  mean_c = fc.average_bijvoet_mates().common_set(d_calc)
+  d_o = d_obs.common_set(d_calc)
+  k = flex.sum(mean_i.common_set(d_calc).data()) / flex.sum(mean_c.data())  # Fc^2 on the Fo^2 scale
+  out["ratio_calc"] = flex.mean(flex.abs(d_calc.data())) / flex.mean(flex.abs(mean_c.data()))
+  out["dano_sig_calc"] = flex.mean(flex.abs(k * d_calc.data()) / d_o.sigmas())  # expected signal / noise
+  out["cc_obs_calc"] = _pearson(d_o.data(), d_calc.data())
+  out["n_cc"] = d_o.size()
+  # one-sided Fisher z at p = 0.001 both ways: +1 measured differences follow the model's hand,
+  # -1 they run against it, 0 not distinguishable from noise
+  cc = out["cc_obs_calc"]
+  z = math.atanh(max(-0.999999, min(cc, 0.999999))) * math.sqrt(d_o.size() - 3) if cc is not None else 0
+  out["cc_sign"] = 1 if z > 3.09 else -1 if z < -3.09 else 0
+  return out
