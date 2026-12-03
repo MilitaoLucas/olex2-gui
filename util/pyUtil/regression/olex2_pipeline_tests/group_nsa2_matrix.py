@@ -34,8 +34,8 @@ the GUI start-up that copies sample_data into the user's samples folder, so a
 fresh run directory has only sample_data.
 
 Backends that are behind a switch in the GUI are switched on here for the run:
-SALTED needs olex2.debug, OCC needs user.NoSpherA2.show_OCC *at start-up*
-(setup_occ_executables is what adds it to the list, so it is called again).
+SALTED needs olex2.debug. OCC is always offered; setup_occ_executables is
+called again in case the start-up thread has not added it yet.
 The switches are session-only settings, nothing is written to the user's phil.
 """
 from __future__ import absolute_import, division, print_function
@@ -175,10 +175,6 @@ def t_enable():
   if not OV.IsDebugging():
     OV.SetParam('olex2.debug', True)
     done.append("olex2.debug")
-  # OCC is added to the source list at start-up, from the user flag
-  if OV.GetParam('user.NoSpherA2.show_OCC') != True:
-    OV.SetParam('user.NoSpherA2.show_OCC', True)
-    done.append("user.NoSpherA2.show_OCC")
   try:
     from NoSpherA2.NoSpherA2 import NoSpherA2_instance as nsp2
     nsp2.setup_occ_executables()
@@ -352,7 +348,8 @@ def _available(backend):
   if backend == "SALTED":
     base._select_salted_model()
   elif backend == "OCC":
-    share = os.path.join(OV.BaseDir(), "occ", "share", "basis")
+    from utilities import occ_data_path
+    share = os.path.join(occ_data_path(os.path.join(OV.BaseDir(), "NoSpherA2.exe")), "basis")
     if not os.path.isdir(share):
       raise SkipTest("OCC data is not installed (%s)" % share)
   return source

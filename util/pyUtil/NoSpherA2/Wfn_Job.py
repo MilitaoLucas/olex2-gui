@@ -535,11 +535,11 @@ class wfn_Job(object):
     # a disordered structure gets the switch turned off so the header and CIF do not claim an embedding
     if OV.ListParts() and nsa2_get_param('ORCA_USE_CRYSTAL_QMMM'):
       nsa2_set_param('ORCA_USE_CRYSTAL_QMMM', False)
-    embedding = embed and self.software in ("ORCA 5.0", "ORCA 6.0", "ORCA 6.1") \
+    embedding = embed and is_orca_new(self.software) \
                 and nsa2_get_param('ORCA_USE_CRYSTAL_QMMM')
     if self.software == "ORCA":
       self.write_orca_input(xyz, basis, method, relativistic, charge, mult, strategy, conv, part)
-    elif self.software == "ORCA 5.0" or self.software == "ORCA 6.0" or self.software == "ORCA 6.1":
+    elif is_orca_new(self.software):
       if embedding:
         try:
           self.write_orca_crystal_input(xyz)
@@ -906,7 +906,7 @@ class wfn_Job(object):
         else:
           control += method + ' '
       soft = software()
-      if soft == "ORCA 5.0" or soft == "ORCA 6.0" or soft == "ORCA 6.1":
+      if is_orca_new(soft):
         grids = self.write_grids_5(method, grid)
       else:
         print("MOL-CRYSTAL-QMMM only works from ORCA 5.0 upwards")
@@ -1849,7 +1849,7 @@ ener = cf.kernel()"""
         args.append(self.parent.orca_exe)
         input_fn = self.name + ".inp"
         args.append(input_fn)
-      if softw == "ORCA 5.0" or softw == "fragHAR" or softw == "ORCA 6.0" or softw == "ORCA 6.1":
+      if softw == "fragHAR" or is_orca_new(softw):
         args.append(self.parent.orca_exe)
         input_fn = self.name + ".inp"
         args.append(input_fn)
@@ -2131,7 +2131,7 @@ ener = cf.kernel()"""
       copy = False
 
     log_text = open(wfnlog).read() if os.path.isfile(wfnlog) else ""
-    if softw == "ORCA 6.0" or softw == "ORCA 5.0" or softw == "fragHAR" or softw == "ORCA 6.1":
+    if softw == "fragHAR" or is_orca_new(softw):
       if '****ORCA TERMINATED NORMALLY****' in log_text:
         pass
       else:

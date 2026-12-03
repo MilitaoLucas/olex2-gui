@@ -114,7 +114,8 @@ class _Runner(threading.Thread):
     olex_core.IncRunningThreadsCount()
     try:
       self.env = dict(os.environ)
-      self.env["OCC_DATA_PATH"] = os.path.join(os.path.dirname(_exe()), "occ", "share")
+      from utilities import occ_data_path
+      self.env["OCC_DATA_PATH"] = occ_data_path(_exe())
       self.startinfo = None
       self.flags = 0
       if sys.platform[:3] == "win":
@@ -163,6 +164,8 @@ def ba_run():
   wfn = _wfn(folder, copy=True)
   toml = None
   if wfn is None:
+    from NoSpherA2.NoSpherA2 import set_unset_multiplicity
+    set_unset_multiplicity()
     job.write_occ_input(True)  # xyz and toml from the panel's method, basis, charge, multiplicity
     toml = job.input_fn
     wfn = "<wfn>"

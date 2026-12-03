@@ -328,7 +328,10 @@ snum{
       .type = str
     CE_pair = all
       .type = str
-    source = "'Please Select'"
+    CE_lattice = 0.0
+      .type = float
+      .help = "Radius in A of the molecule-centred lattice energy sum, 0 for the contact pairs only"
+    source = "  OCC"
       .type = str
     temperature = 100
       .type = int
@@ -422,6 +425,9 @@ snum{
       weighted = False
         .type = bool
         .help = "Use the sigma-weighted chi-square (settings keyword weighted)"
+      weight = *sigma shelx shelx_opt unit stl chebyshev_opt robust refinement
+        .type = choice
+        .help = "Crystallographic weight in the fit and R values: 1/sigma^2, Olex2's WGHT a b fixed (shelx) or re-optimised after each lambda step (shelx_opt), unit, (sin theta/lambda)^a with a = WGHT a (stl), a 3-term Chebyshev series refit after each step (chebyshev_opt), Tukey's biweight on 1/sigma^2 (robust), or Olex2's own refinement weighting scheme (refinement)"
       reference = *rhf uhf
         .type = choice
       start = 0.0

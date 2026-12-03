@@ -232,7 +232,8 @@ def c_iam_thakkar(suite):
 
 def c_occ(suite, method, basis):
   source = matrix._available("OCC")
-  methods = os.path.join(OV.BaseDir(), "occ", "share", "methods", "dft_methods.json")
+  from utilities import occ_data_path
+  methods = os.path.join(occ_data_path(os.path.join(OV.BaseDir(), "NoSpherA2.exe")), "methods", "dft_methods.json")
   if os.path.isfile(methods) and method.lower() not in open(methods).read().lower():
     raise SkipTest("occ does not know the method %s (%s)" % (method, methods))
 
@@ -579,9 +580,10 @@ def c_twin_hklf4(suite):
 
 def c_orca_qmmm(suite):
   """ORCA inside the crystal field (MOL-CRYSTAL-QMMM), the embedded route."""
+  from utilities import is_orca_new
   source = _source_name("ORCA")
-  if source not in ("ORCA 5.0", "ORCA 6.0", "ORCA 6.1"):
-    raise SkipTest("embedded ORCA needs the ORCA 5.0/6.0/6.1 label, this one is %r" % source)
+  if not is_orca_new(source):
+    raise SkipTest("embedded ORCA needs ORCA 5 or newer, this one is %r" % source)
   with _params(ORCA_USE_CRYSTAL_QMMM=True, ORCA_CRYSTAL_QMMM_TYPE="Mol",
                ORCA_CRYSTAL_QMMM_RADIUS="6.0"):
     folder, facts = _har1(suite, "epoxide", "ORCA", source)

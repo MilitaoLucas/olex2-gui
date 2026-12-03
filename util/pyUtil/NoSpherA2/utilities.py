@@ -745,7 +745,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
 
   env = dict(os.environ)
   if soft == "OCC":
-    env["OCC_DATA_PATH"] = os.path.join(os.path.dirname(NoSpherA2), "occ", "share")
+    env["OCC_DATA_PATH"] = occ_data_path(NoSpherA2)
   print("NoSpherA2 command line: " + " ".join(args))
 
   out_fn = "NoSpherA2.log"
@@ -2263,12 +2263,16 @@ def cov_mat():
 OV.registerFunction(cov_mat, False, "NoSpherA2")
 
 def is_orca_new(given_software = None):
-  """Check if the current wavefunction software is ORCA."""
-  if given_software is None:
-    return software() in ["ORCA 5.0", "ORCA 6.0", "ORCA 6.1"]
-  else:
-    return given_software in ["ORCA 5.0", "ORCA 6.0", "ORCA 6.1"]
+  """ORCA 5 or newer; the offered name carries the version ("ORCA 6.1"), bare "ORCA" is ORCA 4"""
+  s = software() if given_software is None else str(given_software).strip()
+  m = re.match(r'ORCA (\d+)', s)
+  return m is not None and int(m.group(1)) >= 5
 OV.registerFunction(is_orca_new, False, "NoSpherA2")
+
+def occ_data_path(exe):
+  """OCC data next to NoSpherA2: occ/share in a dev tree and current zips, occ itself in older installs"""
+  d = os.path.join(os.path.dirname(exe), "occ").replace("\\", "/")
+  return d + "/share" if os.path.isdir(d + "/share/basis") else d
 
 def bartusel_helper(hkl):
     from cctbx_olex_adapter import OlexCctbxAdapter

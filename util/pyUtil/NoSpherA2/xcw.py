@@ -333,7 +333,8 @@ class _Runner(threading.Thread):
     olex_core.IncRunningThreadsCount()
     try:
       env = dict(os.environ)
-      env["OCC_DATA_PATH"] = os.path.join(os.path.dirname(OV.GetVar("NoSpherA2")), "occ", "share")
+      from utilities import occ_data_path
+      env["OCC_DATA_PATH"] = occ_data_path(OV.GetVar("NoSpherA2"))
       startinfo = None
       flags = 0
       if sys.platform[:3] == "win":

@@ -17,7 +17,7 @@ from variableFunctions import nsa2_get_param, nsa2_set_param
 from PluginTools import PluginTools as PT
 
 # Local imports for NoSpherA2 functions
-from utilities import calculate_number_of_electrons, deal_with_parts, is_disordered, cuqct_tsc, combine_tscs, is_orca_new, source_is_tsc, software, reset_unused_generator_flags, nsa2_refresh_file_hash, ELEMENTS, ELEMENTS_BY_SYMBOL, consume_interrupt_request
+from utilities import calculate_number_of_electrons, deal_with_parts, is_disordered, cuqct_tsc, combine_tscs, is_orca_new, occ_data_path, source_is_tsc, software, reset_unused_generator_flags, nsa2_refresh_file_hash, ELEMENTS, ELEMENTS_BY_SYMBOL, consume_interrupt_request
 from utilities import open  # code page independent, see utilities.open
 from utilities import dev_features
 from decors import run_with_bitmap
@@ -146,9 +146,10 @@ class NoSpherA2(PT):
     olx.stopwatch.start("basis sets")
     if os.path.exists(self.NoSpherA2):
       self.basis_dir = os.path.join(os.path.split(self.NoSpherA2)[0], "basis_sets").replace("\\", "/")
-      self.occ_basis_dir = os.path.join(os.path.split(self.NoSpherA2)[0], "occ", "share", "basis").replace("\\", "/")
+      occ_data = occ_data_path(self.NoSpherA2)
+      self.occ_basis_dir = occ_data + "/basis"
       if os.path.exists(self.occ_basis_dir):
-        os.environ["OCC_DATA_PATH"] = os.path.join(os.path.split(self.NoSpherA2)[0], "occ", "share").replace("\\", "/")
+        os.environ["OCC_DATA_PATH"] = occ_data
       if os.path.exists(self.basis_dir):
         basis_list = os.listdir(self.basis_dir)
         basis_list.sort()
@@ -327,17 +328,7 @@ export PREFIX_LOCATION="${HOME}/.micromamba" &&"""
             if self.wfn_code == "Tonto":
               if "restricted" not in f:
                 shutil.move(f_work, f_dest)
-            elif self.wfn_code == "ORCA":
-              if ".gbw" not in f:
-                shutil.move(f_work, f_dest)
-              else:
-                shutil.move(os.path.join(wfn_job_dir, f), os.path.join(wfn_job_dir, self.name + "2.gbw"))
-            elif self.wfn_code == "ORCA 5.0":
-              if ".gbw" not in f:
-                shutil.move(f_work, f_dest)
-              else:
-                shutil.move(os.path.join(wfn_job_dir, f), os.path.join(wfn_job_dir, self.name + "2.gbw"))
-            elif self.wfn_code == "ORCA 6.0" or self.wfn_code == "ORCA 6.1":
+            elif self.wfn_code == "ORCA" or is_orca_new(self.wfn_code):
               if ".gbw" not in f:
                 shutil.move(f_work, f_dest)
               else:
@@ -732,6 +723,9 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     if self.NoSpherA2 == "":
       olx.Echo("Could not locate usable NoSpherA2 executable", m="error")
       return False
+    # the default source was never picked in the combo, so change_tsc_generator did not set this
+    if wfn_code != OV.GetParam('user.NoSpherA2.discamb_exe') and wfn_code != "Thakkar IAM":
+      set_unset_multiplicity()
 
     # This checks ne multiplicity and Number of electrons
     if (wfn_code != OV.GetParam('user.NoSpherA2.discamb_exe')) \
@@ -1344,9 +1338,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     self.xtb_exe = self.setup_software("xTB", "xtb", True)
 
   def setup_occ_executables(self):
-    # OCC is compiled into NoSpherA2; listed and preselected unless user.NoSpherA2.show_OCC is switched off
-    if OV.GetParam('user.NoSpherA2.show_OCC') != True:
-      return
+    # OCC is compiled into NoSpherA2 and is the default source
     if "OCC" in [x.strip() for x in self.softwares.split(";")]:   # called again from the GUI, keep one entry
       return
     self.softwares = f"{self.softwares};  OCC" if self.softwares else "  OCC"
@@ -1401,7 +1393,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
         final_string += basis + ";"
       elif self.check_for_atom_in_basis_set(basis, model._atoms):
         final_string += basis + ";"
-    if source == "ORCA" or source == "ORCA 5.0" or source == "fragHAR" or source == "Hybrid" or source == "ORCA 6.0" or source == "ORCA 6.1":
+    if source in ("ORCA", "fragHAR", "Hybrid") or is_orca_new(source):
       if max_Z <= 86 and max_Z > 36:
         return final_string + ";ECP-def2-SVP;ECP-def2-TZVP;ECP-def2-TZVPP;ECP-def2-QZVP;ECP-def2-QZVPP"
     return final_string
@@ -1839,7 +1831,7 @@ def get_functional_list(wfn_code=None):
     list = "HF;PBE;B3LYP;BLYP;M062X;R2SCAN;PBE0"
   elif wfn_code == "ORCA 5.0" or wfn_code == "fragHAR":
     list = "HF;BP;BP86;PWLDA;r2SCAN;B3PW91;TPSS;PBE;PBE0;M062X;B3LYP;BLYP;wB97;wB97X;wB97X-V;DSD-BLYP"
-  elif wfn_code == "ORCA 6.0" or wfn_code == "ORCA 6.1":
+  elif is_orca_new(wfn_code):
     list = "HF;BP;BP86;PWLDA;r2SCAN;B3PW91;PBE;PBE0;M062X;B3LYP;BLYP;wr2SCAN;wB97X-V;DSD-BLYP;TPSSh;r2SCAN0"
   elif wfn_code == "xTB":
     list = "GFN1;GFN2"
@@ -1986,14 +1978,16 @@ For example using 'wsl --install' in a PowerShell prompt.""", "O", False)
     OV.SetItemState("h3-NoSpherA2-extras 2")
     OV.SetItemState("h3-NoSpherA2-extras 1")
     if _input != nsa2_get_param('user.NoSpherA2.discamb_exe') and _input != "Thakkar IAM":
-      ne, model = calculate_number_of_electrons()
-      mult = int(nsa2_get_param('multiplicity'))
-      if mult == 0:
-        if (ne % 2 == 0):
-          nsa2_set_param('multiplicity',1)
-        elif (ne % 2 != 0):
-          nsa2_set_param('multiplicity',2)
+      set_unset_multiplicity()
 OV.registerFunction(change_tsc_generator,False,'NoSpherA2')
+
+def set_unset_multiplicity():
+  """multiplicity 0 (or an empty box) is unset: 1 for an even electron count, 2 for odd"""
+  if str(nsa2_get_param('multiplicity') or '0').strip() in ('0', '', 'None'):
+    ne, model = calculate_number_of_electrons()
+    # the asymmetric unit count says nothing about a grown or disordered fragment; _check_fragment checks the real one
+    odd = ne % 2 == 1 and olx.xf.latt.IsGrown() != 'true' and not is_disordered()
+    nsa2_set_param('multiplicity', 2 if odd else 1)
 
 def set_default_cpu_and_mem():
   import math
@@ -2127,9 +2121,9 @@ def make_NSA2_GUI(method):
   if method == "Hybrid":
     from aaff import _hybrid_ptb_parts
     return make_hybrid_GUI(NoSpherA2_instance.getwfn_softwares(), ptb=ptb and bool(_hybrid_ptb_parts()))
-  if method == "ORCA 5.0" or method == "ORCA 6.0" or method == "ORCA 6.1" or method == "ORCA":
+  if method == "ORCA" or is_orca_new(method):
     return make_ORCA_GUI(is_orca_new(), ptb=ptb)
-  elif method == "OCC" and OV.GetParam('user.NoSpherA2.show_OCC') == True:
+  elif method == "OCC":
     return make_OCC_GUI(ptb=ptb)
   elif method == "pySCF":
     return make_pySCF_GUI(ptb=ptb)
@@ -2274,7 +2268,6 @@ def get_NoSpherA2_instance():
 GURU_SWITCHES = ('user.NoSpherA2.guru_mode',        # SALTED, fragHAR, Hybrid sources; Bond Atlas without debug mode
                  'user.NoSpherA2.show_partitioning',
                  'user.NoSpherA2.show_broken_sym',
-                 'user.NoSpherA2.show_OCC',
                  'user.NoSpherA2.show_CE',           # interaction energies and energy frameworks
                  'user.NoSpherA2.show_XCW',
                  'user.NoSpherA2.show_BondAtlas',
@@ -2289,8 +2282,6 @@ def set_guru_mode(on=True):
     OV.SetParam(p, on)
   from variableFunctions import SaveUserParams
   SaveUserParams()
-  if on:
-    NoSpherA2_instance.setup_occ_executables()
   print("Guru mode %s: %s" % ("on" if on else "off", ", ".join(p.split('.')[-1] for p in GURU_SWITCHES)))
   print("DispRadial and FLINT load at start-up: restart Olex2 for those.")
   olx.html.Update()
