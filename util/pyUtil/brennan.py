@@ -136,6 +136,9 @@ def aknint(log_energy, n, log_nrg, log_xsect):
     return t[2]
 
 
+_at_angstrom_cache = {}  # (wavelength, element) -> (f', f'')
+
+
 class brennan:
     def __init__(self):
         pass
@@ -144,6 +147,16 @@ class brennan:
         return brenan_element_table(self, element)
 
     def at_angstrom(self, wavelength, element):
+        """f' and f'' for an element at a wavelength (Angstrom), calculated once
+        per (wavelength, element) in a session: callers ask once per atom, and
+        each calculation is a pure-Python integration."""
+        key = (float(wavelength), element)
+        r = _at_angstrom_cache.get(key)
+        if r is None:
+            r = _at_angstrom_cache[key] = tuple(self._at_angstrom(wavelength, element))
+        return list(r)
+
+    def _at_angstrom(self, wavelength, element):
         """Generates the dispersion correction coefficients f' and f'' at a given wavelength for a given elemnt symbol
 
         Args:
