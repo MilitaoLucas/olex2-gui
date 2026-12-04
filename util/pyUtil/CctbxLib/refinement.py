@@ -2789,12 +2789,16 @@ class FullMatrixRefine(OlexCctbxAdapter):
       #merge the dynamic intensities and match to f_obs
       dyn_I = self.normal_eqns.fc_sq.merge_equivalents(algorithm="shelx")\
         .array().map_to_asu().common_set(f_obs)
+      # weak reflections can come out of the dynamical calculation with a
+      # slightly negative Fc^2 (69 of 2471 merged on exp_34490_mP, down to
+      # -5e-6 against a median of 3e-5): no ratio to take, keep Fo unscaled
+      # as for Fc^2 = 0
       for i in range(f_obs.size()):
-        mfc = math.sqrt(dyn_I.data()[i])
-        if mfc == 0:
+        dyn_fc_sq = dyn_I.data()[i]
+        if dyn_fc_sq <= 0:
           s = 1
         else:
-          s = abs(f_calc.data()[i])/mfc
+          s = abs(f_calc.data()[i])/math.sqrt(dyn_fc_sq)
         fo = f_obs.data()[i] * s
         new_data.append(fo)
       f_obs = f_obs.customized_copy(data=flex.double(new_data))
@@ -3215,7 +3219,8 @@ class FullMatrixRefine(OlexCctbxAdapter):
       out = ["Fo^2 on the scale of Fc^2. GooF of a group is the overall GooF "
              "times sqrt(mean w*D^2 of the group / mean w*D^2), "
              "K = mean(Fo^2)/mean(Fc^2)"]
-      for title, key in (("Fc/Fc(max)", numpy.sqrt(fc2/fc2.max())),
+      # ED: dynamical Fc^2 of weak reflections can be slightly negative
+      for title, key in (("Fc/Fc(max)", fc/fc.max()),
           ("Resolution (A)", ne.observations.fo_sq.d_spacings().data().as_numpy_array())):
         out.append("\n%-16s %6s %8s %8s %8s" % (title, "N", "GooF", "K", "R1"))
         for g in numpy.array_split(numpy.argsort(key), n_bins):
