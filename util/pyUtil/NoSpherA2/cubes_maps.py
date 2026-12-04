@@ -1394,29 +1394,24 @@ def f_calc_no_dispersion(cctbx_adapter, miller_set, table_name=None):
     fc = fc.apply_shelxl_extinction_correction(cctbx_adapter.exti_x(fc), cctbx_adapter.wavelength)
   return fc
 
-def without_dispersion(cctbx_adapter, f_sq_obs, f_calc, f_mask=None, table_name=None):
-  """ Fo^2 and Fc with the anomalous dispersion taken out, for Fourier maps.
+def without_dispersion(cctbx_adapter, f_obs, f_calc, f_mask=None, table_name=None):
+  """ Phased Fo and Fc with the anomalous dispersion taken out, for obs/2Fo-Fc maps.
 
-  f_calc is the refinement's Fc (with dispersion, and with f_mask if given).
-  Fc is recomputed without f'/f''; Fo^2 has no such switch and is rescaled by
-  |Fc_nd/Fc|^2, sigmas alike (the XD convention). Bijvoet mates then agree up
-  to noise; the real part of the FFT averages them, so they are not merged.
+  f_obs is |Fo| on the absolute scale, f_calc the refinement's Fc (with
+  f'/f'', and with f_mask if given). Dispersion adds to F, so it is removed by
+  subtracting the complex vector D = Fc - Fc_nd, extinction included:
+  Fo_nd = |Fo| exp(i phi_c) - D. Fo_nd - Fc_nd is the ordinary Fo - Fc, which
+  is why residual and difference maps need no correction at all.
+  The former |Fc_nd/Fc|^2 rescaling of Fo^2 (r7786) multiplied the misfit by
+  |Fc_nd/Fc| and blew weak reflections of heavy-atom structures up by 100x.
   """
+  f_obs = f_obs.phase_transfer(f_calc)
   fc = f_calc_no_dispersion(cctbx_adapter, f_calc, table_name)
   if fc is None:
-    return f_sq_obs, f_calc
+    return f_obs, f_calc
   if f_mask:
     fc = fc.array(data=fc.data() + f_mask.data())
-  old = flex.norm(f_calc.data())
-  new = flex.norm(fc.data())
-  zero = old == 0
-  old.set_selected(zero, 1)
-  new.set_selected(zero, 1)
-  r = new / old
-  sigmas = f_sq_obs.sigmas()
-  f_sq_obs = f_sq_obs.customized_copy(data=f_sq_obs.data() * r,
-                                      sigmas=None if sigmas is None else sigmas * r)
-  return f_sq_obs, fc
+  return f_obs.array(data=f_obs.data() - (f_calc.data() - fc.data())), fc
 
 def residual_map(resolution=0.1,return_map=False,print_peaks=False,binary=False):
   cctbx_adapter = OlexCctbxAdapter()
@@ -1474,7 +1469,7 @@ def residual_map(resolution=0.1,return_map=False,print_peaks=False,binary=False)
           f_mask = f_mask.generate_bijvoet_mates()
         f_mask = f_mask.common_set(f_sq_obs)
         f_calc = f_calc.array(data=(f_calc.data() + f_mask.data()))
-    f_sq_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs, f_calc, f_mask, table_name)
+    # no without_dispersion: Fo - Fc is the same with or without f'/f''
     f_obs = f_sq_obs.f_sq_as_f()
     if hklf_code == 2:
       fc2_data = flex.norm(f_calc.data())
@@ -2160,7 +2155,7 @@ def diff_sig_map(resolution=0.1,return_map=False,print_peaks=False):
           f_mask = f_mask.generate_bijvoet_mates()
         f_mask = f_mask.common_set(f_sq_obs)
         f_calc = f_calc.array(data=(f_calc.data() + f_mask.data()))
-    f_sq_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs, f_calc, f_mask, table_name)
+    # no without_dispersion: Fo - Fc is the same with or without f'/f''
     f_obs = f_sq_obs.f_sq_as_f()
     k = OV.GetOSF()
     if k is None:
@@ -2808,10 +2803,10 @@ def tomc_map(resolution=0.1, return_map=False, use_f000=False):
         f_mask = f_mask.generate_bijvoet_mates()
       f_mask = f_mask.common_set(f_sq_obs)
       f_calc = f_calc.array(data=(f_calc.data() + f_mask.data()))
-  f_sq_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs, f_calc, f_mask, table_name)
-  f_obs = f_sq_obs.f_sq_as_f()
   k = math.sqrt(OV.GetOSF())
-  f_diff = f_obs.f_obs_minus_f_calc(2.0/k, f_calc)
+  f_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs.f_sq_as_f().apply_scaling(factor=1./k),
+                                     f_calc, f_mask, table_name)
+  f_diff = f_obs.array(data=2 * f_obs.data() - f_calc.data())
 
   f_diff = f_diff.expand_to_p1()
   if OV.IsEDData():
@@ -2914,11 +2909,10 @@ def obs_map(resolution=0.1, return_map=False, use_f000=False):
   else:
     print("Non NoSpherA2 map...")
     f_sq_obs, f_calc = cctbx_adapter.get_fo_sq_fc()
-  f_sq_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs, f_calc, table_name=table_name)
-  f_obs = f_sq_obs.f_sq_as_f()
   k = math.sqrt(OV.GetOSF())
-  f_obs = f_obs.apply_scaling(factor=1./k)  # on the F(000) scale, which is absolute
-  f_obs = f_obs.phase_transfer(f_calc)
+  # on the F(000) scale, which is absolute
+  f_obs, f_calc = without_dispersion(cctbx_adapter, f_sq_obs.f_sq_as_f().apply_scaling(factor=1./k),
+                                     f_calc, table_name=table_name)
   if OV.IsEDData():
     f_obs = f_obs.apply_scaling(factor=3.324943664)  # scales from A-2 to eA-1
   if use_f000 == True or use_f000 == "True":
