@@ -379,7 +379,7 @@ snum{
       .type = bool
     NoSpherA2_ECP = 1
       .type = int
-    NoSpherA2_Partition = '*Hirshfeld' 'RI-Fit' 'TFVC' 'Becke' 'MBIS' 'EMBIS'
+    NoSpherA2_Partition = 'Hirshfeld' 'RI-Fit' 'TFVC' 'Becke' 'MBIS' '*EMBIS'
       .type = choice
     RI_restraint = '*Off' 'Hirshfeld' 'TFVC' 'MBIS' 'EMBIS' 'Nuclear' 'Mulliken' 'Sanderson'
       .type = choice
