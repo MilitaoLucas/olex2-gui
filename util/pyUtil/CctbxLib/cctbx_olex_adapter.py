@@ -4007,10 +4007,15 @@ class OlexCctbxMasks(OlexCctbxAdapter):
           continue
         electrons = flex.sum(masked_diff_map.select(void_isel[j])) * mask.fft_scale
         if electrons < 0:
-          masked_diff_map.set_selected(selection, 0)
-          mask.exclude_void_flags[j] = True
-          f_000_s -= electrons
-          electrons = 0
+          # clamp this cycle only, never drop for good: on the solvent-free
+          # phases of the first cycles a void of ordered solvent can integrate
+          # negative, and a dropped void keeps f_mask empty for good
+          vals = masked_diff_map.select(void_isel[j])
+          vals.set_selected(vals < 0, 0.)
+          masked_diff_map.as_1d().set_selected(void_isel[j], vals)
+          clamped = flex.sum(vals) * mask.fft_scale
+          f_000_s += clamped - electrons
+          electrons = clamped
         if OV.IsEDData():
           electrons *= 3.324943664
         mask._electron_counts_per_void[j] = electrons
