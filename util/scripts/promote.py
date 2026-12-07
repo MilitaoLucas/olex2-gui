@@ -10,6 +10,15 @@ plugin_update.py built for the dev is copied as it is.
 plugin_update.py only ever builds the dev; everything reaches alpha and release
 through this script.
 
+Side channels (SIDE_TAGS: the AutoChem line, 1.5-ac7) are separate products:
+they take a module only from the dev, and only if the ONLY_ON file names that
+channel for it (see plugin_update.read_only_on).  A module named in ONLY_ON
+goes nowhere else -- e.g. 'RODFolder = ac7' keeps RODFolder off alpha, beta
+and release, and off the dev's available.xml (its entry is in restricted.xml).
+
+  python3 promote.py RODFolder ac7
+  python3 promote.py RODFolder --targets      # where may it go? (one line)
+
 Compatibility guard (optional, per module): if the module entry in the
 source available.xml has <min_revision>N</min_revision>, the target
 channel's core revision (from CHANNELS, see below) must be >= N.  Without
@@ -25,6 +34,9 @@ The core revision each channel runs is read from the distro on disk
 www2.olex2.org/olex2-distro/<tag>/update/version.txt (written by
 unleash_olex2.py).  An optional CHANNELS file in --plugins-path
 (lines like 'alpha=7902') overrides it, e.g. for testing.
+
+A side channel has no distro on this server: its API list is read from
+<plugins path>/api/<tag>.txt (olex2_api.py make <an install of it>).
 """
 import os
 import sys
@@ -32,7 +44,7 @@ import shutil
 import xml.dom.minidom
 from optparse import OptionParser
 
-from plugin_update import query_yes_no, get_current_timestamp
+from plugin_update import query_yes_no, get_current_timestamp, read_only_on, RESTRICTED_XML
 
 # channel name -> olex2 tag (folder name under --plugins-path)
 CHANNEL_TAGS = {
@@ -42,6 +54,12 @@ CHANNEL_TAGS = {
   'release': '1.5',
 }
 ORDER = ['dev', 'alpha', 'beta', 'release']
+# separate product lines: reached from the dev only, and only by modules
+# that name them in ONLY_ON
+SIDE_TAGS = {
+  'ac7': '1.5-ac7',
+}
+CHANNEL_TAGS.update(SIDE_TAGS)
 MODULE_TAGS = ['module', 'internal_module']
 
 
@@ -125,6 +143,28 @@ def find_module(dom, name):
   return None
 
 
+def source_entry(src_root, m_name, restricted):
+  """(entry, xml path) of a module in a source channel folder: from
+  available.xml, or for a module restricted by ONLY_ON from restricted.xml.
+  (None, path) if listed in neither."""
+  files = ['available.xml'] + ([RESTRICTED_XML] if restricted else [])
+  for fn in files:
+    fp = os.path.join(src_root, fn)
+    if os.path.exists(fp):
+      m = find_module(xml.dom.minidom.parse(fp), m_name)
+      if m is not None:
+        return m, fp
+  return None, os.path.join(src_root, files[-1])
+
+
+def allowed_targets(plugins_path, m_name):
+  """The channels a module may be promoted to."""
+  only = read_only_on(plugins_path).get(m_name)
+  if only:
+    return [c for c in only if c in CHANNEL_TAGS and c != 'dev']
+  return ORDER[1:]
+
+
 def child_text(el, tag):
   c = el.getElementsByTagName(tag)
   if c and c[0].firstChild:
@@ -145,7 +185,7 @@ def set_child_text(dom, el, tag, text):
     el.appendChild(n)
 
 
-def promote_one(plugins_path, src_tag, dst_tag, module, m_name, dry):
+def promote_one(plugins_path, src_tag, dst_tag, module, m_name, dry, restricted=False):
   src_root = os.path.join(plugins_path, src_tag)
   dst_root = os.path.join(plugins_path, dst_tag)
   src_dir = os.path.join(src_root, module)
@@ -159,11 +199,9 @@ def promote_one(plugins_path, src_tag, dst_tag, module, m_name, dry):
           % dst_root)
     return True
 
-  src_xml_p = os.path.join(src_root, 'available.xml')
   dst_xml_p = os.path.join(dst_root, 'available.xml')
-  src_dom = xml.dom.minidom.parse(src_xml_p)
   dst_dom = xml.dom.minidom.parse(dst_xml_p)
-  src_m = find_module(src_dom, m_name)
+  src_m, src_xml_p = source_entry(src_root, m_name, restricted)
   if src_m is None:
     print("  %s is not listed in %s" % (m_name, src_xml_p))
     return False
@@ -248,7 +286,11 @@ def api_check(plugins_path, module, src, dst):
       break
   if src_dir is None:
     return None
-  url = distro_file(dst, 'api.txt') or API_URL % CHANNEL_TAGS[dst]
+  url = distro_file(dst, 'api.txt')
+  if not url:
+    # a side channel has no distro here: its list is kept with the plugins
+    fp = os.path.join(plugins_path, 'api', CHANNEL_TAGS[dst] + '.txt')
+    url = fp if os.path.exists(fp) else API_URL % CHANNEL_TAGS[dst]
   try:
     olex2_api.load_api(url)
   except Exception as e:
@@ -266,15 +308,27 @@ def promote(plugins_path, module, src, dst, yes=False, dry=False,
     module = 'plugin-' + module
   for c in (src, dst):
     if c not in CHANNEL_TAGS:
-      print("Unknown channel '%s' (use %s)" % (c, ', '.join(ORDER)))
+      print("Unknown channel '%s' (use %s)" % (c, ', '.join(ORDER + sorted(SIDE_TAGS))))
       return False
-  if ORDER.index(dst) <= ORDER.index(src):
+  allowed = allowed_targets(plugins_path, m_name)
+  restricted = m_name in read_only_on(plugins_path)
+  if dst not in allowed:
+    if dst in SIDE_TAGS:
+      print("REFUSED: %s takes only modules that name it in ONLY_ON." % dst)
+    else:
+      print("REFUSED: %s may go only to %s (ONLY_ON)." % (m_name, ", ".join(allowed) or "nowhere"))
+    return False
+  if dst in SIDE_TAGS or src in SIDE_TAGS:
+    if src != 'dev':
+      print("A side channel takes modules from the dev only: %s -> %s" % (src, dst))
+      return False
+  elif ORDER.index(dst) <= ORDER.index(src):
     print("Can only promote upwards: %s -> %s" % (src, dst))
     return False
 
   # compatibility guard
-  src_xml_p = os.path.join(plugins_path, CHANNEL_TAGS[src], 'available.xml')
-  src_m = find_module(xml.dom.minidom.parse(src_xml_p), m_name)
+  src_m, src_xml_p = source_entry(os.path.join(plugins_path, CHANNEL_TAGS[src]),
+                                  m_name, restricted)
   if src_m is None:
     print("%s is not released on %s" % (m_name, src))
     return False
@@ -308,7 +362,7 @@ def promote(plugins_path, module, src, dst, yes=False, dry=False,
   ok = True
   for sfx in py_variants(plugins_path, CHANNEL_TAGS[src]):
     ok = promote_one(plugins_path, CHANNEL_TAGS[src] + sfx,
-                     CHANNEL_TAGS[dst] + sfx, module, m_name, dry) and ok
+                     CHANNEL_TAGS[dst] + sfx, module, m_name, dry, restricted) and ok
   if ok and not dry:
     print("To undo (in each channel folder): move plugin-%s.before-promote back"
           " to plugin-%s and available.xml.before-promote back to"
@@ -317,7 +371,8 @@ def promote(plugins_path, module, src, dst, yes=False, dry=False,
 
 
 if __name__ == '__main__':
-  parser = OptionParser(usage='promote.py module alpha|release [--from dev|alpha]')
+  parser = OptionParser(usage='promote.py module alpha|beta|release|ac7 [--from dev|alpha]\n'
+                               '       promote.py module --targets')
   parser.add_option('--plugins-path', dest='plugins_path',
                     default="/var/www/plugins",
                     help='the directory that contains the channel folders')
@@ -331,7 +386,14 @@ if __name__ == '__main__':
                     default=False,
                     help='promote even if the target core lacks names the '
                          'plugin uses (only for guarded uses)')
+  parser.add_option('--targets', dest='targets', action='store_true',
+                    default=False,
+                    help='print the channels this module may go to (one line) and stop')
   options, args = parser.parse_args()
+  if options.targets and len(args) == 1:
+    name = args[0][7:] if args[0].startswith('plugin-') else args[0]
+    print(' '.join(allowed_targets(options.plugins_path, name)))
+    exit(0)
   if len(args) != 2:
     parser.print_usage()
     exit(1)

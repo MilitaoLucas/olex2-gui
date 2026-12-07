@@ -17,7 +17,9 @@ It runs, in order, what the dev-notes page "Extension releases" describes:
    the server's clone has commits the remote does not, it stops: that needs
    a person (merge or reset).
 4. How far up: promote.py <Name> <channel> -n for alpha, beta and release,
-   i.e. the core-API check against each channel's core.
+   i.e. the core-API check against each channel's core.  A module named in
+   the server's ONLY_ON file goes only where that says (promote.py --targets),
+   e.g. RODFolder only to ac7, the AutoChem line.
 5. Promote: up to the channel chosen (asked; default alpha, never release),
    each compatible channel in turn, always from the dev build.
 
@@ -33,7 +35,7 @@ import sys
 HOST = 'distro@www.olex2.org'
 PLUGINS_PATH = '/var/www/plugins'
 CHAIN = ['alpha', 'beta', 'release']   # promote targets, lowest first
-CHANNEL_TAGS = {'alpha': '1.5-alpha', 'beta': '1.5-beta', 'release': '1.5'}
+CHANNEL_TAGS = {'alpha': '1.5-alpha', 'beta': '1.5-beta', 'release': '1.5', 'ac7': '1.5-ac7'}
 WINDOWS_SSH = r'C:\Windows\System32\OpenSSH\ssh.exe'
 # fallback: PuTTY's plink with the key held by Pageant (as git uses on the desktop)
 PLINK = r'C:\Program Files\PuTTY\plink.exe'
@@ -105,6 +107,17 @@ def find_repo(name, repo=None):
 def check_local(repo, dry, assume_yes):
   heading("Local repository: %s" % repo)
   changed = git(repo, 'status', '--porcelain', '--untracked-files=no')
+  # a file that differs from HEAD only in its line endings (saved with CRLF on a
+  # Windows machine; the repositories are shared via Dropbox) is not a change
+  real, eol_only = [], []
+  for line in changed.splitlines():
+    path = line[2:].lstrip().split(' -> ')[-1].strip('"')
+    same = subprocess.run(['git', '-C', repo, 'diff', '--quiet', '--ignore-cr-at-eol',
+                           'HEAD', '--', path]).returncode == 0
+    (eol_only if same else real).append(line)
+  if eol_only:
+    print("Only line endings differ (ignored): %s" % ", ".join(l[2:].lstrip() for l in eol_only))
+  changed = "\n".join(real)
   if changed:
     raise Stop("tracked files have changes that are not committed:\n%s\n"
                "Commit them (or put them aside) first: the server builds only what is pushed."
@@ -269,16 +282,30 @@ def check_channel(ssh, name, channel):
     return 'error', "\n".join(lines[-5:]) or "exit code %d" % code
   if 'no API list' in out:
     return 'unchecked', ("no API list for %s: run publish_plugin_api.py %s on the server"
-                         % (channel, CHANNEL_TAGS[channel]))
+                         % (channel, CHANNEL_TAGS.get(channel, channel)))
   ok = [l for l in lines if l.startswith('OK:')]
   warnings = [l for l in lines if l.startswith('WARNING') and 'min_revision' not in l]
   return 'ok', "; ".join(ok + warnings) or "no API list to check against"
 
 
-def check_chain(ssh, name):
+def targets(ssh, name):
+  """The channels this module may go to, lowest first: promote.py --targets
+  on the server (ONLY_ON there restricts some modules, e.g. RODFolder to
+  ac7); the normal chain if the server's promote.py is older."""
+  code, out = remote(ssh, 'cd %s && python3 promote.py %s --targets </dev/null' % (PLUGINS_PATH, name),
+                     show=False, timeout=60)
+  words = out.split()
+  if code != 0 or not words or not all(re.fullmatch(r'[a-z0-9]+', w) for w in words):
+    return list(CHAIN)
+  if words != CHAIN:
+    print("%s may go only to: %s (ONLY_ON on the server)" % (name, ", ".join(words)))
+  return words
+
+
+def check_chain(ssh, name, chain_list):
   heading("How far up: promote.py %s <channel> -n" % name)
   result = {}
-  for ch in CHAIN:
+  for ch in chain_list:
     state, detail = check_channel(ssh, name, ch)
     result[ch] = (state, detail)
     label = {'ok': 'can go', 'unchecked': 'UNCHECKED', 'there': 'already there',
@@ -291,7 +318,7 @@ def check_chain(ssh, name):
 
 def promote(ssh, name, chain, to, dry, assume_yes):
   todo, unchecked = [], []
-  for ch in CHAIN:
+  for ch in chain:
     state, _ = chain[ch]
     if state == 'refused' or state == 'error':
       raise Stop("%s is not possible (see the table); nothing promoted" % ch)
@@ -332,8 +359,9 @@ def promote(ssh, name, chain, to, dry, assume_yes):
 def main(argv=None):
   p = argparse.ArgumentParser(description="Release an Olex2 plugin: dev build, API check, promote.")
   p.add_argument('plugin', help="StructureChecking or plugin-StructureChecking")
-  p.add_argument('--to', choices=['none'] + CHAIN,
-                 help="promote up to this channel without asking which (still asks before changing anything unless -y)")
+  p.add_argument('--to', metavar='CHANNEL',
+                 help="promote up to this channel without asking which: none, alpha, beta, release, "
+                      "or a side channel like ac7 (still asks before changing anything unless -y)")
   p.add_argument('-n', '--dry-run', action='store_true', help="only look, change nothing")
   p.add_argument('-y', '--yes', action='store_true', help="do not ask before building and promoting (pushing is always asked)")
   p.add_argument('--no-build', action='store_true', help="skip the dev build, only check and promote the current dev")
@@ -354,14 +382,17 @@ def main(argv=None):
     print("Dev release of %s: %s" % (name, rel))
     if a.dry_run and not a.no_build:
       print("(the checks below are for the dev as it is now, before any build)")
-    chain = check_chain(ssh, name)
+    chain_list = targets(ssh, name)
+    if a.to and a.to != 'none' and a.to not in chain_list:
+      raise Stop("%s cannot go to %s; it may go to: %s" % (name, a.to, ", ".join(chain_list)))
+    chain = check_chain(ssh, name, chain_list)
     if a.to:
       to = a.to
     else:
       # how far the unbroken run of checked, possible channels goes;
       # an unchecked channel (no API list) stops it
       reach = 'none'
-      for ch in CHAIN:
+      for ch in chain_list:
         if chain[ch][0] not in ('ok', 'there'):
           break
         reach = ch
@@ -369,7 +400,7 @@ def main(argv=None):
       if reach == 'none' or a.dry_run:
         to = 'none'
       else:
-        options = ['none'] + CHAIN[:CHAIN.index(reach) + 1]
+        options = ['none'] + chain_list[:chain_list.index(reach) + 1]
         to = choose("Promote up to", options, 'alpha' if 'alpha' in options else 'none')
     done = [] if to == 'none' else promote(ssh, name, chain, to, a.dry_run, a.yes)
     heading("Done")

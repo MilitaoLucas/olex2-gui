@@ -4,6 +4,11 @@ Run on the server:  python3 plugin_update.py <module> [-n]
 
 Builds the DEV only (1.5-dev and its -pyNN twins).  Alpha, beta and
 release get a plugin only through promote.py, which copies the dev build.
+
+A module named in the ONLY_ON file (see read_only_on) is built on the dev
+too, but not offered there: its entry lives in restricted.xml in the dev
+folders instead of available.xml, and promote.py takes it only to the
+channels ONLY_ON names (e.g. RODFolder = ac7).
 -n: dry run -- shows the git state and what would happen, changes nothing.
 
 For each Python flavour (py38, py313) the module's git clone is
@@ -134,6 +139,47 @@ def do_update_instructions():
           print("deleting %s" %item)
           shutil.rmtree(os.path.join(a_dir, item))  # works on Windows too
 
+ONLY_ON = "ONLY_ON"            # in the plugins path
+RESTRICTED_XML = "restricted.xml"  # in the dev folders, available.xml format
+
+def read_only_on(plugins_path):
+  """{module name: [channels]} from the ONLY_ON file in plugins_path.
+
+  One line per module, '#' starts a comment:
+    RODFolder = ac7          # an AutoChem-only extension
+  A module listed there is built on the dev but not offered to dev users
+  (its entry is kept in restricted.xml, not available.xml), and promote.py
+  takes it only to the channels named.  No file: no restrictions."""
+  d = {}
+  fp = os.path.join(plugins_path, ONLY_ON)
+  if not os.path.exists(fp):
+    return d
+  with open(fp) as f:
+    for line in f:
+      line = line.split('#')[0].strip()
+      if not line:
+        continue
+      if '=' not in line:
+        print("%s: ignoring bad line '%s'" % (ONLY_ON, line))
+        continue
+      k, v = [x.strip() for x in line.split('=', 1)]
+      if k.startswith('plugin-'):
+        k = k[7:]
+      d[k] = v.replace(',', ' ').split()
+  return d
+
+def remove_entry(s, m):
+  """available.xml text s without the entry of module m."""
+  import xml.dom.minidom
+  import io
+  dom = xml.dom.minidom.parse(io.StringIO(s))
+  for bit in ('module', 'internal_module'):
+    for module in dom.getElementsByTagName(bit):
+      name = module.getElementsByTagName("name")[0]
+      if name.childNodes and name.childNodes[0].wholeText.strip() == m:
+        module.parentNode.removeChild(module)
+  return dom.toxml()
+
 def get_current_timestamp():
   import datetime
   return datetime.datetime.now().strftime("%Y%m%d%H%M")
@@ -221,6 +267,7 @@ def replace_time_stamp(s, m, t):
 
   dom = xml.dom.minidom.parse(io.StringIO(s))
   l = ['module', 'internal_module']
+  found = False
   for bit in l:
     for module in dom.getElementsByTagName(bit):
       name = module.getElementsByTagName("name")[0]
@@ -230,7 +277,10 @@ def replace_time_stamp(s, m, t):
       # this is the <release> ... </release> and ... is a child text node
       # of that object
       release.childNodes[0].replaceWholeText(t)
+      found = True
       print("XML date updated")
+  if not found:
+    print("WARNING: %s has no entry here; its release stamp is not listed" % m)
   return dom.toxml()
 
 def dry_run(dp):
@@ -254,7 +304,8 @@ def dry_run(dp):
   if ahead:
     print("Only here (a real run would ask: merge / reset / stop):")
     git("log", "--oneline", "@{u}..HEAD")
-  print("Then: compile, update instructions, new release stamp in available.xml.")
+  print("Then: compile, update instructions, new release stamp in available.xml"
+        " (restricted.xml for a module named in %s)." % ONLY_ON)
 
 def update(base_dir, pythons_exe, modules_path, olex2_tag, module, dry=False):
   print("Updating: " + module + (" (DRY RUN, nothing is changed)" if dry else ""))
@@ -301,9 +352,24 @@ def update(base_dir, pythons_exe, modules_path, olex2_tag, module, dry=False):
         wFile.write(t_str)
       os.chdir("..")
       m_name = os.path.split(module)[1][7:]
-      t = open('available.xml', 'r').read()
+      only_on = read_only_on(modules_path).get(m_name)
+      if only_on:
+        # built here, but not offered to dev users: see ONLY_ON
+        print("%s goes only to %s (%s): its entry is kept in %s"
+              % (m_name, ", ".join(only_on), ONLY_ON, RESTRICTED_XML))
+        t = open('available.xml', 'r').read()
+        if ">%s<" % m_name in t:
+          print("Removing %s from available.xml" % m_name)
+          with open('available.xml', 'w') as f:
+            f.write(remove_entry(t, m_name))
+        xml_file = RESTRICTED_XML
+      else:
+        xml_file = 'available.xml'
+      if not os.path.exists(xml_file):
+        raise RuntimeError("%s is missing in %s" % (xml_file, os.getcwd()))
+      t = open(xml_file, 'r').read()
       xml = replace_time_stamp(t, m_name, t_str)
-      with open('available.xml', 'w') as f:
+      with open(xml_file, 'w') as f:
         f.write(xml)
     except Exception as e:
       print("UPDATE FAILED!: %s" %e)
@@ -332,7 +398,7 @@ if __name__ == '__main__':
   if len(args) > 1 and args[1] != olex2_version:
     print("plugin_update.py builds the dev only. To bring %s to %s:"
           % (module, args[1]))
-    print("  python3 promote.py %s <alpha|beta|release>" % module)
+    print("  python3 promote.py %s <alpha|beta|release|ac7>" % module)
     exit(1)
   print("Olex2 tag: " + olex2_version)
   if "plugin-" not in module:
