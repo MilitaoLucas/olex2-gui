@@ -517,7 +517,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
     mode = nsa2_get_param('NoSpherA2_ECP')
     args.append(str(mode))
   if nsa2_get_param('NoSpherA2_Partition') == "RI-Fit":
-    if is_orca_new() or soft == "OCC":
+    if is_orca_new() or soft == "OCC" or ".gbw" in soft:
       args += ri_fit_args()
       mem = float(nsa2_get_param('mem')) * 1000 #Mem in MB
       args.append("-mem")
@@ -525,7 +525,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
       if tshb:
         args.append("-tshb")
     else:
-      olx.Echo("RI-FIT currently only works with OCC or ORCA 5.0 and newer! Please change the wavefunction source!", m="warning")
+      olx.Echo("RI-FIT currently only works with OCC, ORCA 5.0 and newer or a .gbw file! Please change the wavefunction source!", m="warning")
       print("Performing refinement without RI fit!")
   elif nsa2_get_param('NoSpherA2_Partition') == "TFVC":
     args.append("-TFVC")
@@ -2074,7 +2074,7 @@ def calc_polarizabilities(efield = 0.005, resolution = 0.1, radius = 2.5):
     except:
       pass
   OV.SetVar("Run_number", 0)
-  wfn_job = Wfn_Job.wfn_Job(nsp2, olx.FileName(), dir="olex2\\Polarizability")
+  wfn_job = Wfn_Job.wfn_Job(nsp2, olx.FileName(), _dir="olex2\\Polarizability")
   wfn_job.write_orca_input(True, efield="00")
   wfn_job.run(copy=False)
   gbw_name = os.path.join(pol_fol, olx.FileName() + ".gbw")
