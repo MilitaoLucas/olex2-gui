@@ -517,7 +517,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
     mode = nsa2_get_param('NoSpherA2_ECP')
     args.append(str(mode))
   if nsa2_get_param('NoSpherA2_Partition') == "RI-Fit":
-    if is_orca_new():
+    if is_orca_new() or soft == "OCC":
       args += ri_fit_args()
       mem = float(nsa2_get_param('mem')) * 1000 #Mem in MB
       args.append("-mem")
@@ -525,7 +525,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
       if tshb:
         args.append("-tshb")
     else:
-      olx.Echo("RI-FIT currently only works with ORCA newer than Version 5.0! Please update your ORCA version!", m="warning")
+      olx.Echo("RI-FIT currently only works with OCC or ORCA 5.0 and newer! Please change the wavefunction source!", m="warning")
       print("Performing refinement without RI fit!")
   elif nsa2_get_param('NoSpherA2_Partition') == "TFVC":
     args.append("-TFVC")

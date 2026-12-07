@@ -194,6 +194,20 @@ class NoSpherA2GridTestCase(unittest.TestCase):
       self.assertIn("Hirshfeld;EMBIS;MBIS;RI-Fit;Becke", items)
       self.assertEqual("TFVC" in items, tfvc, (guru, part))
 
+  def test_ri_restraint_hides_tfvc_and_charges_outside_guru_mode(self):
+    for guru, restraint in ((False, "Off"), (True, "Off"), (False, "Mulliken"), (False, "TFVC")):
+      self.params = {"user.NoSpherA2.show_partitioning": guru, "NoSpherA2_Partition": "RI-Fit", "RI_restraint": restraint}
+      items = _Inputs(self.render("partitioning_scheme_line")).inputs["NoSpherA2_RI_restraint@refine"]["items"]
+      self.assertIn("MBIS;EMBIS", items)
+      self.assertEqual("Sanderson" in items, guru or restraint == "Mulliken", (guru, restraint))
+      self.assertEqual("TFVC" in items, guru or restraint == "TFVC", (guru, restraint))
+
+  def test_ri_fit_offers_tshb(self):
+    for part, restraint, shown in (("RI-Fit", "Off", True), ("RI-Fit", "EMBIS", True), ("EMBIS", "Off", False)):
+      self.params = {"NoSpherA2_Partition": part, "RI_restraint": restraint}
+      inputs = _Inputs(self.render("partitioning_scheme_line")).inputs
+      self.assertEqual("NoSpherA2_use_tshb@refine" in inputs, shown, (part, restraint))
+
   def test_orca_embedding_without_guru_mode(self):
     # Embed for every user on an ordered structure, Mol/Ion once it is ticked, nothing with disorder
     for embed, disordered, shown in ((False, False, ("NoSpherA2_ORCA_embedding@refine",)),
