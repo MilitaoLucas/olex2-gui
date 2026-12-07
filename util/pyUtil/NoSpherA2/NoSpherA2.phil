@@ -383,8 +383,9 @@ snum{
       .type = choice
     RI_restraint = '*Off' 'Hirshfeld' 'TFVC' 'MBIS' 'EMBIS' 'Nuclear' 'Mulliken' 'Sanderson'
       .type = choice
-    RI_restraint_lmax = 0
+    RI_restraint_lmax = 2
       .type = int
+      .help = "Highest multipole order of the atomic densities held to the RI-Fit restraint partitioning"
     use_tshb = True
       .type = bool
       .help = "With RI-Fit or SALTED, hand olex2.refine the fitted densities (.tshb) instead of a table of form factors"
