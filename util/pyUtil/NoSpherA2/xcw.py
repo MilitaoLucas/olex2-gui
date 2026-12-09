@@ -303,7 +303,7 @@ def _args(folder, name, settings):
     args.append("-no_xcw_extrapolate")
   if _param("use_gpu") != True:
     args.append("-no_gpu")
-  from utilities import ri_fit_args, tshb_supported, twin_law_args
+  from utilities import ri_fit_args, twin_law_args
   # the twin mates only widen the written table; the fit stays on the measured reflections and ignores BASF
   twin = twin_law_args()
   if twin:
@@ -313,7 +313,7 @@ def _args(folder, name, settings):
   partition = str(_param("partition", "hirshfeld"))
   if partition in ("becke", "tfvc", "mbis", "embis"):
     args.append("-" + partition)
-  tshb = _param("tshb") == True and tshb_supported()
+  tshb = _param("tshb") == True
   if partition == "ri" or tshb:
     args += ri_fit_args()
   if partition == "ri":
