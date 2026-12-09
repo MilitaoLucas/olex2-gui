@@ -14,6 +14,11 @@ Auth: export a GitHub token with `repo` (or `actions:read`) scope:
 Usage:
     python download_gh_artifacts.py -r owner/repo -o ./artifacts [options]
 
+Defaults fetch the latest green c-cpp_all.yml run on master of
+AK-Kleemiss/NoSpherA2, and ptb from the latest AK-Kleemiss/ptb release into
+hart-win64/ptb.exe, hart-lin64/ptb and hart-mac64/ptb beside --out-dir:
+    python get-github-artifact-claude.py
+
 Examples:
     python download_gh_artifacts.py -r acme/widgets -R 123456789
     python download_gh_artifacts.py -r acme/widgets -w ci.yml -b main
@@ -22,6 +27,7 @@ Examples:
 
 import argparse
 import fnmatch
+import hashlib
 import os
 import sys
 import tarfile
@@ -186,18 +192,63 @@ def download_artifacts(
     print(f"Done. Artifacts saved under: {out_dir}")
 
 
+# release asset -> (extras dir, file name) as nsf-distr.py and Olex2 expect them
+PTB_ASSETS = {
+    "ptb.exe": ("hart-win64", "ptb.exe"),
+    "ptb_linux_static": ("hart-lin64", "ptb"),
+    "ptb_macos": ("hart-mac64", "ptb"),
+}
+
+
+def fetch_ptb(session: requests.Session, repo: str, extras_dir: str):
+    resp = session.get(f"{API}/repos/{repo}/releases/latest")
+    resp.raise_for_status()
+    rel = resp.json()
+    print(f"pTB release '{rel['tag_name']}' from {repo}")
+    assets = {a["name"]: a for a in rel["assets"]}
+    sums = {}
+    if "SHA256SUMS" in assets:
+        txt = session.get(assets["SHA256SUMS"]["url"], headers={"Accept": "application/octet-stream"})
+        txt.raise_for_status()
+        for line in txt.text.splitlines():
+            parts = line.split()
+            if len(parts) == 2:
+                sums[parts[1].lstrip("*")] = parts[0]
+    for name, (sub, fname) in PTB_ASSETS.items():
+        if name not in assets:
+            print(f"Error: release has no asset '{name}'", file=sys.stderr)
+            sys.exit(1)
+        dl = session.get(assets[name]["url"], headers={"Accept": "application/octet-stream"})
+        dl.raise_for_status()
+        if name in sums and hashlib.sha256(dl.content).hexdigest() != sums[name]:
+            print(f"Error: SHA256 mismatch for '{name}'", file=sys.stderr)
+            sys.exit(1)
+        dest = os.path.join(extras_dir, sub)
+        os.makedirs(dest, exist_ok=True)
+        path = os.path.join(dest, fname)
+        with open(path, "wb") as f:
+            f.write(dl.content)
+        os.chmod(path, 0o755)
+        print(f"  {name} -> {path}" + (" (sha256 ok)" if name in sums else ""))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Download GitHub Actions artifacts")
-    parser.add_argument("-r", "--repo", required=True, help="owner/repo")
+    parser.add_argument("-r", "--repo", default="AK-Kleemiss/NoSpherA2", help="owner/repo")
     parser.add_argument("-o", "--out-dir", default="./artifacts", help="output directory")
     parser.add_argument("-R", "--run-id", type=int, help="specific workflow run ID")
     parser.add_argument(
-        "-w", "--workflow",
-        help="workflow file or ID, e.g. ci.yml (optional - if omitted, uses the "
+        "-w", "--workflow", default="c-cpp_all.yml",
+        help="workflow file or ID (default c-cpp_all.yml; pass -w '' for the "
              "most recent successful run across ALL workflows in the repo)",
     )
-    parser.add_argument("-b", "--branch", help="filter latest run by branch")
+    parser.add_argument("-b", "--branch", default="master", help="filter latest run by branch")
     parser.add_argument("-n", "--name-filter", help="glob filter for artifact names, e.g. 'build-*'")
+    parser.add_argument("--ptb-repo", default="AK-Kleemiss/ptb",
+                        help="repo whose latest release supplies ptb (pass '' to skip)")
+    parser.add_argument("--extras-dir", default=None,
+                        help="where hart-win64/lin64/mac64 live (default: parent of --out-dir, "
+                             "as in nsf-distr.py)")
     args = parser.parse_args()
 
     token = os.environ.get("GITHUB_TOKEN")
@@ -215,6 +266,10 @@ def main():
             run_id = resolve_latest_run_repo_wide(session, args.repo, args.branch)
 
     download_artifacts(session, args.repo, run_id, args.out_dir, args.name_filter)
+
+    if args.ptb_repo:
+        extras = args.extras_dir or os.path.dirname(os.path.abspath(args.out_dir))
+        fetch_ptb(session, args.ptb_repo, extras)
 
 
 if __name__ == "__main__":
