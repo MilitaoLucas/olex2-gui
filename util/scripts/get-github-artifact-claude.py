@@ -16,7 +16,8 @@ Usage:
 
 Defaults fetch the latest green c-cpp_all.yml run on master of
 AK-Kleemiss/NoSpherA2, and ptb from the latest AK-Kleemiss/ptb release into
-hart-win64/ptb.exe, hart-lin64/ptb and hart-mac64/ptb beside --out-dir:
+hart-win64/ptb.exe, hart-lin64/ptb and hart-mac64/ptb beside --out-dir, and
+occ's share/ data (pinned by the run's occ submodule) into hart-*/occ/share:
     python get-github-artifact-claude.py
 
 Examples:
@@ -29,6 +30,7 @@ import argparse
 import fnmatch
 import hashlib
 import os
+import shutil
 import sys
 import tarfile
 import zipfile
@@ -232,6 +234,36 @@ def fetch_ptb(session: requests.Session, repo: str, extras_dir: str):
         print(f"  {name} -> {path}" + (" (sha256 ok)" if name in sums else ""))
 
 
+def fetch_occ_share(session: requests.Session, repo: str, run_id: int, extras_dir: str):
+    """occ data (basis sets incl. ECPs, methods, dftd3/4, solvent, xtb) from the occ
+    submodule commit of the run, into hart-*/occ/share where NoSpherA2 and Olex2 look"""
+    resp = session.get(f"{API}/repos/{repo}/actions/runs/{run_id}")
+    resp.raise_for_status()
+    head = resp.json()["head_sha"]
+    resp = session.get(f"{API}/repos/{repo}/contents/occ", params={"ref": head})
+    resp.raise_for_status()
+    sub = resp.json()
+    occ_repo = sub["submodule_git_url"].split("github.com/")[1].removesuffix(".git")
+    print(f"occ data from {occ_repo}@{sub['sha'][:9]} (submodule of {repo}@{head[:9]})")
+    tb = session.get(f"{API}/repos/{occ_repo}/tarball/{sub['sha']}")
+    tb.raise_for_status()
+    with tarfile.open(fileobj=BytesIO(tb.content), mode="r:gz") as tf:
+        members = [(m, m.name.split("/", 2)) for m in tf.getmembers() if m.isfile()]
+        files = {p[2]: tf.extractfile(m).read() for m, p in members if len(p) == 3 and p[1] == "share"}
+    if not any(f.startswith("basis/") for f in files) or not any(f.startswith("methods/") for f in files):
+        print("Error: occ share/ lacks basis/ or methods/", file=sys.stderr)
+        sys.exit(1)
+    for sub_dir in sorted({d for d, _ in PTB_ASSETS.values()}):
+        dest = os.path.join(extras_dir, sub_dir, "occ", "share")
+        shutil.rmtree(dest, ignore_errors=True)
+        for rel, data in files.items():
+            path = os.path.join(dest, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        print(f"  {len(files)} files -> {dest}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Download GitHub Actions artifacts")
     parser.add_argument("-r", "--repo", default="AK-Kleemiss/NoSpherA2", help="owner/repo")
@@ -249,6 +281,8 @@ def main():
     parser.add_argument("--extras-dir", default=None,
                         help="where hart-win64/lin64/mac64 live (default: parent of --out-dir, "
                              "as in nsf-distr.py)")
+    parser.add_argument("--no-occ", action="store_true",
+                        help="skip copying occ's share/ data into hart-*/occ/share")
     args = parser.parse_args()
 
     token = os.environ.get("GITHUB_TOKEN")
@@ -267,8 +301,10 @@ def main():
 
     download_artifacts(session, args.repo, run_id, args.out_dir, args.name_filter)
 
+    extras = args.extras_dir or os.path.dirname(os.path.abspath(args.out_dir))
+    if not args.no_occ:
+        fetch_occ_share(session, args.repo, run_id, extras)
     if args.ptb_repo:
-        extras = args.extras_dir or os.path.dirname(os.path.abspath(args.out_dir))
         fetch_ptb(session, args.ptb_repo, extras)
 
 
