@@ -63,6 +63,8 @@ def _nsa2_get_type(snum_key):
     _NSA2_PHIL_TYPE_MAP = _build_nsa2_phil_type_map()
   return _NSA2_PHIL_TYPE_MAP.get(snum_key, 'str')
 
+_NSA2_PER_STRUCTURE = ('snum.NoSpherA2.PTB_PREREFINE', 'snum.NoSpherA2.PTB_PREREFINE_DONE')
+
 def _nsa2_cast_value(snum_key, value):
   """Cast *value* to the Python type declared in the phil definition for *snum_key*."""
   if value is None or not isinstance(value, str):
@@ -208,6 +210,9 @@ def nsa2_get_param(key, default=None):
     # Treat empty header strings as missing so we can still resolve live params.
     if v not in (None, ''):
       return _nsa2_cast_value(key, v)
+    if key in _NSA2_PER_STRUCTURE:
+      # the live phil still holds the previously opened structure's pTB state
+      return False if _nsa2_get_type(key) == 'bool' else ''
     v = OV.GetParam(key, default)
     # Persist any actually used NoSpherA2 value into Header for this structure,
     # including defaults that were consumed through this accessor.

@@ -769,7 +769,9 @@ Please select one of the generators from the drop-down menu.""", "O", False)
           OV.SetVar('NoSpherA2-Error', "Heavy Atom but no heavy atom basis set!")
           return False
       if heavy and ("x2c" not in basis) and ("jorge" not in basis) and ("ecp" not in basis) \
-        and ("sto" not in basis) and ("3-21" not in basis):
+        and ("sto" not in basis) and ("3-21" not in basis) \
+        and not (wfn_code == "OCC" and basis.startswith("def2") and "mtzvpp" not in basis):
+        # occ's def2 json files carry the def2 ECPs; NoSpherA2 reads the core counts from the wavefunction
         print("Atoms with Z > 36 require jorge, ECP or x2c basis sets!")
         OV.SetVar('NoSpherA2-Error', "Heavy Atom but no heavy atom basis set!")
         return False
