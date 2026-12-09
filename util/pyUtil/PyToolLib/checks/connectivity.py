@@ -46,10 +46,32 @@ class Atom(object):
 
 
 class Neighbour(object):
-  __slots__ = ("atom", "d", "vec", "sym")
+  """A bonded atom: its image (sym, as x,y,z) and the bond vector (vec, Cartesian) from the atom. rot: the
+  image's rotation in Cartesian space, which turns the image's own bond vectors into this frame (onward())."""
+  __slots__ = ("atom", "d", "vec", "sym", "rot")
 
-  def __init__(self, atom, d, vec, sym):
-    self.atom, self.d, self.vec, self.sym = atom, d, vec, sym
+  def __init__(self, atom, d, vec, sym, rot=None):
+    self.atom, self.d, self.vec, self.sym, self.rot = atom, d, vec, sym, rot
+
+
+def onward(n1, n2):
+  """The vector from an atom a to n2, a neighbour of a's neighbour n1 (n2 in n1.atom.nb): n2's bond vector is
+  given for n1.atom's own position and must be turned by n1's symmetry image first (9 December 2026: O1...O2
+  'both on Te1' 1.83 A, really 2.87 A, from adding an unturned vector of a Te1 on a threefold axis)."""
+  v = n2.vec
+  if n1.rot is not None:
+    r = n1.rot
+    v = [r[3 * k] * v[0] + r[3 * k + 1] * v[1] + r[3 * k + 2] * v[2] for k in range(3)]
+  return [x + y for x, y in zip(n1.vec, v)]
+
+
+def _cart_rot(uc, r):
+  """O * R * O^-1 (row-major 9-tuples) for a fractional rotation R; None for the identity."""
+  if tuple(r) == (1, 0, 0, 0, 1, 0, 0, 0, 1):
+    return None
+  o, f = uc.orthogonalization_matrix(), uc.fractionalization_matrix()
+  mul = lambda a, b: [sum(a[3 * i + k] * b[3 * k + j] for k in range(3)) for i in range(3) for j in range(3)]
+  return mul(mul(o, [float(x) for x in r]), f)
 
 
 def _compatible(a, b):
@@ -123,7 +145,8 @@ def _bond(uc, site_sym, a, b, op, d):
     if not identity and a.occ < 0.95 and b.occ < 0.95 and a.part == b.part:
       a.symdis = b.symdis = True
     sj = o * b.site
-    _add(a, Neighbour(b, d, uc.orthogonalize([sj[k] - a.site[k] for k in range(3)]), o.as_xyz()))
+    _add(a, Neighbour(b, d, uc.orthogonalize([sj[k] - a.site[k] for k in range(3)]), o.as_xyz(),
+                      _cart_rot(uc, o.r().as_double())))
 
 
 def _add(a, n):

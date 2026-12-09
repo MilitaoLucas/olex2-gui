@@ -130,6 +130,49 @@ class TestHydrogens(unittest.TestCase):
       self.assertIn("O23", water)
 
 
+AXIS_CIF = """data_axis
+_cell_length_a 6
+_cell_length_b 6
+_cell_length_c 5
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 120
+_space_group_name_H-M_alt 'P 3'
+loop_
+_space_group_symop_operation_xyz
+'x, y, z'
+'-y, x-y, z'
+'-x+y, -x, z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_U_iso_or_equiv
+_atom_site_occupancy
+O1 O 0 0 0 0.02 1
+S1 S 0.27 0 0 0.02 1
+O2 O 0.395 0.25 0 0.02 1
+"""
+
+
+class TestGeometry(unittest.TestCase):
+
+  def test_threefold_axis(self):
+    # 9 Dec 2026: O1 on a threefold axis, S1 around it; O1...O2 through a turned image of S1 came out 0.8 A
+    # (the image's bond vector to O2 was added unturned). Really O1-S1-O2 is 90 deg, O1...O2 2.08 A.
+    d = tempfile.mkdtemp(prefix="checks_test_")
+    try:
+      p = os.path.join(d, "axis.cif")
+      with open(p, "w") as f:
+        f.write(AXIS_CIF)
+      f, _ = by_id(checks.run(p, only=["geometry"]))
+      self.assertEqual(f["geometry"]["level"], "good", f["geometry"].get("note"))
+    finally:
+      shutil.rmtree(d, ignore_errors=True)
+
+
 class TestRefinement(unittest.TestCase):
 
   def test_twin_in_centric(self):

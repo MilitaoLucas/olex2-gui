@@ -248,9 +248,9 @@ def check_geometry(cd, out):
         key = tuple(sorted((a.label, b.label)))
         if key in seen:
           continue
-        v = [x + y for x, y in zip(n1.vec, n2.vec)]
+        v = conn.onward(n1, n2)
         d = math.sqrt(sum(x * x for x in v))
-        ang = conn.angle(n1.vec, [-x for x in n2.vec])
+        ang = conn.angle(n1.vec, [x - y for x, y in zip(n1.vec, v)])   # at n1: towards a and towards b
         in_small_ring = bool({m.atom.i for m in b.nb} & bonded - {n1.atom.i})
         if d < CLOSE or (ang < SHARP and not in_small_ring):
           seen.add(key)
