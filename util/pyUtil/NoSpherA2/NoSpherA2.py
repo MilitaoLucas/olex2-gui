@@ -1833,6 +1833,8 @@ def get_functional_list(wfn_code=None):
     list = "HF;BP;BP86;PWLDA;r2SCAN;B3PW91;TPSS;PBE;PBE0;M062X;B3LYP;BLYP;wB97;wB97X;wB97X-V;DSD-BLYP"
   elif is_orca_new(wfn_code):
     list = "HF;BP;BP86;PWLDA;r2SCAN;B3PW91;PBE;PBE0;M062X;B3LYP;BLYP;wr2SCAN;wB97X-V;DSD-BLYP;TPSSh;r2SCAN0"
+    from utilities import orca_major, ORCA_LIBXC_FUNCTIONALS
+    list += "".join(";" + f for f, first in ORCA_LIBXC_FUNCTIONALS.items() if orca_major(wfn_code) >= first)
   elif wfn_code == "xTB":
     list = "GFN1;GFN2"
   elif wfn_code == "OCC":

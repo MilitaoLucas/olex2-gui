@@ -14,6 +14,7 @@ import subprocess
 
 from olexFunctions import OV
 from variableFunctions import nsa2_get_param, nsa2_set_param
+from utilities import orca_functional_keyword, ORCA_PURE_FUNCTIONALS
 from utilities import run_with_bitmap, software, is_orca_new, is_pause_break_pressed, terminate_process_tree, consume_interrupt_request, ELEMENTS, ELEMENTS_BY_SYMBOL
 from utilities import open  # code page independent, see utilities.open
 
@@ -789,7 +790,7 @@ class wfn_Job(object):
         res += "Grid4 "
       elif grid == "Max":
         res += "Grid7 "
-    if method == "BP86" or method == "PBE" or method == "PWLDA":
+    if method in ORCA_PURE_FUNCTIONALS:
       return res
     else:
       if grid == "Normal":
@@ -820,7 +821,7 @@ class wfn_Job(object):
         res += "DefGrid2 "
       elif grid == "Max":
         res += "DefGrid3 "
-    if method == "BP86" or method == "PBE" or method == "PWLDA":
+    if method in ORCA_PURE_FUNCTIONALS:
       return res
     else:
       res += " NoFinalGridX "
@@ -904,7 +905,7 @@ class wfn_Job(object):
           control += method + ' D3BJ def2-TZVPP/C '
           mp2_block += "%mp2 Density relaxed RI true end"
         else:
-          control += method + ' '
+          control += orca_functional_keyword(method) + ' '
       soft = software()
       if is_orca_new(soft):
         grids = self.write_grids_5(method, grid)
@@ -1065,7 +1066,7 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
             control += method + ' D3BJ def2-TZVPP/C '
             mp2_block += "%mp2 Density relaxed RI true end"
           else:
-            control += method + ' '
+            control += orca_functional_keyword(method) + ' '
         grids = self.write_grids_5(method, grid)
       else:
         control += method + ' '
@@ -1081,7 +1082,7 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
     control += grids + conv + ' ' + strategy
     if relativistic is None:
       relativistic = nsa2_get_param('Relativistic')
-    if method == "BP86" or method == "PBE" or method == "PWLDA":
+    if method in ORCA_PURE_FUNCTIONALS:
       if relativistic:
         t = nsa2_get_param('ORCA_Relativistic')
         if t == "DKH2":

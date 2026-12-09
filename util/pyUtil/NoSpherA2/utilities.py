@@ -2269,6 +2269,24 @@ def is_orca_new(given_software = None):
   return m is not None and int(m.group(1)) >= 5
 OV.registerFunction(is_orca_new, False, "NoSpherA2")
 
+def orca_major(given_software = None):
+  """Major ORCA version from the offered name ("ORCA 7.0" -> 7); bare "ORCA" is ORCA 4, anything else 0"""
+  s = software() if given_software is None else str(given_software).strip()
+  if s == "ORCA":
+    return 4
+  m = re.match(r'ORCA (\d+)', s)
+  return int(m.group(1)) if m else 0
+
+# pure (no HF exchange) functionals: RI-J instead of RIJCOSX and no final grid
+ORCA_PURE_FUNCTIONALS = ("BP86", "PBE", "PWLDA", "THFC", "THFCO")
+# functionals ORCA knows only through LibXC, "! LibXC(<name>)", with the first ORCA major version that has them
+# (THFC/THFCO: Tozer-Handy FC/FCO, LibXC 197/199; ORCA 6.1 does not recognise them)
+ORCA_LIBXC_FUNCTIONALS = {"THFC": 7, "THFCO": 7}
+
+def orca_functional_keyword(method):
+  """The simple-input keyword for a functional of the method list"""
+  return "LibXC(%s)" % method if method in ORCA_LIBXC_FUNCTIONALS else method
+
 def occ_data_path(exe):
   """OCC data next to NoSpherA2: occ/share in a dev tree and current zips, occ itself in older installs"""
   d = os.path.join(os.path.dirname(exe), "occ").replace("\\", "/")
