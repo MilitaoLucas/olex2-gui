@@ -38,8 +38,7 @@ def get_basis_overrides_json(specification, present_elements):
     for z, basis in overrides.items():
         if z not in present_elements:
             raise ValueError("Basis override element %s is not in the XCW model" % ELEMENTS[z])
-        url = "%s/api/basis/%s/format/json/?version=0&elements=%d" % (
-            base_url, quote(basis, safe=""), z)
+        url = "%s/api/basis/%s/format/json/?elements=%d" % (base_url, quote(basis, safe=""), z)
         with HttpTools.make_url_call(url, http_timeout=30) as response:
             data = json.loads(response.read().decode("utf-8"))
         element = data.get("elements", {}).get(str(z))
@@ -98,7 +97,7 @@ class GetBSEThread(ThreadEx):
 
         ELEMENTS_BY_SYMBOL = {symbol: z for z, symbol in ELEMENTS.items()} #neat GPT trick to inverse the key and value in ELEMENTS
 
-        url = f"{base_url}/api/basis/{basis_name}/format/{source}/?version=0&elements={Z}"
+        url = f"{base_url}/api/basis/{basis_name}/format/{source}/?elements={Z}"
         #req = urllib.request.Request(url, headers=headers)
         
         newgto_line_orca = f"newgto {ELEMENTS[Z]}\n"
@@ -125,4 +124,4 @@ class GetBSEThread(ThreadEx):
                 if switch:
                     newgto_line_orca += line
         return newgto_line_orca 
-
+    
