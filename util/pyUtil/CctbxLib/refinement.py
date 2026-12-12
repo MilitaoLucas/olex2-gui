@@ -842,6 +842,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
         inc_hkl = acta and "NOHKL" != acta.split()[-1].upper()
         if not OV.GetParam('snum.refinement.cifmerge_after_refinement', False):
           olx.CifMerge(f=inc_hkl, u=True)
+          OV.cif_loops_after_merge()
       stopwatch.start("FCF")
       self.output_fcf(cif[block_name].get('_iucr_refine_fcf_details', None))
       if self.on_completion:

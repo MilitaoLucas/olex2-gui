@@ -5024,9 +5024,13 @@ class HealthOfStructure():
         if z_known:
           _ = OV.GetHeaderParam('ED.z.deltaR1', '')
           if _:
-            _ = _.replace("-", "")
-            value_display_extra = f"DeltaR={float(_):.2f}%"
-            value_display_extra = IT.get_unicode_characters(value_display_extra)
+            # abs(), not stripping "-": a tiny value is stored as e.g. 5.06e-13,
+            # and removing its exponent sign turned it into 5.06e13.
+            try:
+              value_display_extra = f"DeltaR={abs(float(_)):.2f}%"
+              value_display_extra = IT.get_unicode_characters(value_display_extra)
+            except (TypeError, ValueError):
+              print("Unreadable ED.z.deltaR1 value: %r" % _)
 
     if item == "MinD":
       value_display_extra = "2Theta=%.1f%s" %(self.theta_max*2,self.deg)

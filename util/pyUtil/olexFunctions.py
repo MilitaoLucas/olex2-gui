@@ -548,12 +548,32 @@ class OlexFunctions(guiFunctions.GuiFunctions):
         olx.CifMerge(*filepath, **opts)
       else:
         olx.CifMerge(filepath, **opts)
+      self.cif_loops_after_merge()
       if report:
         pass
         #print "Refinement CIF file has been merged with the meta-data cif file"
     except Exception as ex:
       print("An error occurred whilst trying to find merge cif files", file=sys.stderr)
       sys.stderr.formatExceptionInfo()
+
+  def cif_loops_after_merge(self, cif_path=None):
+    """After CifMerge: reflection data that belongs in a loop moves there (user.cif.hklf5_as_loop: HKLF 5 as
+    the _twin_refln loop). The merged CIF is changed in place, and only when the loop reads back to the
+    very same reflections; otherwise it is left as it is."""
+    if not self.GetParam('user.cif.hklf5_as_loop', False):
+      return
+    cif_path = cif_path or os.path.join(self.FilePath(), self.FileName()) + ".cif"
+    if not os.path.isfile(cif_path):
+      return
+    try:
+      import twin_refln
+      done = twin_refln.convert_cif_file(cif_path)
+      if done:
+        print("CIF: HKLF 5 reflections also written as the _twin_refln loop (%s)" % "; ".join(done))
+    except Exception as e:
+      print("CIF: HKLF 5 reflections kept as text, the _twin_refln loop failed: %s" % e)
+      if hasattr(sys, '_wing_debugger'):
+        raise
 
   def reset_file_in_OFS(self,fileName,txt=" ",copyToDisk = False):
     try:

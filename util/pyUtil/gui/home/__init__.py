@@ -38,12 +38,13 @@ class MultipleDataset:
     for i in range(0, cnt):
       name = olx.xf.DataName(i)
       if name == "global" or not name:
-        rv.append((i, name, "", "", False))
+        rv.append((i, name, "", (2, ""), False))
         continue
       display = ""
+      # by the sort item (CCDC number); blocks without it after those, in file order (a combined CIF keeps the
+      # order of its files, which usually follows the paper's numbering; block names often do not)
       sort = olx.Cif('%s#%i' % (sort_key, i))
-      if sort == "n/a":
-        sort = name
+      sort = (1, "%06d" % i) if sort in ("n/a", "", "?", ".") else (0, sort)
       if len(name) > 15:
         display = "%s..%s" % (name[:6], name[-6:])
       else:

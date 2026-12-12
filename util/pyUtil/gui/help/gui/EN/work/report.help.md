@@ -182,6 +182,9 @@ This features allows information from an external CIF file to be added to the CI
 # CIF Part 4
 Tick this box to force information from **metacif** to be merged into the final CIF for the structure. Normally, items such as refinement details (and other items listed in the "skip_merge" section of the Olex2 system file *customisation.xlt*) are obtained from the refinement program, not from **metacif**, so this box is usually left unticked.
 
+## HKLF 5 also as _twin_refln loop
+For twinned data refined against an HKLF 5 file, Olex2 writes the reflections into the CIF as a *_diffrn_refln* loop, with the SHELX batch number in *_diffrn_refln_scale_group_code*. Tick this box to also write them as the *_twin_refln* loop of the IUCr twinning dictionary (URL[https://github.com/COMCIFS/cif_twin,cif_twin]), which is the standard way of recording reflections from more than one twin individual. Both loops are kept, because hardly any program reads *_twin_refln* yet. When an .hkl is extracted from a CIF that has only the *_twin_refln* loop, Olex2 writes the HKLF 5 file from it. This option is experimental and off by default.
+
 
 # ABS STR
 The value of the Flack parameter *x* and Hooft parameter *y* are given here for chiral structures. For a correctly determined absolute structure, both are close to 0. If they are close to 1, it may be necessary to invert the structure with '<c>inv -f</c>'. Select from the drop-down menu the method used to determine the absolute structure (most commonly **Anomalous dispersion**).

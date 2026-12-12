@@ -2906,6 +2906,9 @@ user
       .type = bool
     finalise = *Ignore Include Exclude
       .type = choice
+    hklf5_as_loop = False
+      .type = bool
+      .help = "Write HKLF 5 reflections into the CIF as the _twin_refln loop of the IUCr twinning dictionary, not as _shelx_hkl_file text (experimental)"
     checkcif{
       url = https://checkcif.iucr.org/cgi-bin/checkcif_hkl.pl
         .type = str

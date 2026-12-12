@@ -1,6 +1,7 @@
 import os
-import string
-import glob
+import sys
+import time
+import traceback
 from io import StringIO
 import datetime
 import math
@@ -15,7 +16,7 @@ from ArgumentParser import ArgumentParser
 import userDictionaries
 import variableFunctions
 from olexFunctions import OV
-imer = debug = OV.IsDebugging()
+debug = OV.IsDebugging()
 
 import ExternalPrgParameters
 import References
@@ -34,13 +35,29 @@ def is_ed_nbeam_reference(ref):
   """ any form of it: in press, with page numbers, accented or not """
   return 'nbeam' in References.identify(ref)
 
-import time
-global now
-now = time.time()
-start = now
-timings = []
-global sum_totals
-sum_totals = 0
+
+def _report(what, error=None):
+  """Unexpected trouble while gathering metadata: say what failed (the merge goes on without that piece);
+  with debugging on the traceback too, and under the Wing debugger it is raised so it is seen."""
+  print("%s%s" % (what, ": %s" % error if error is not None else ""))
+  if debug:
+    traceback.print_exc()
+  if hasattr(sys, '_wing_debugger'):
+    raise
+
+
+def read_definition_cif(path):
+  """A diffractometer definition file (CIF items without a data_ line) as a CIF block. UTF-8 or a Windows
+  code page; curly quotes from a word processor become plain ones (the CIF parser chokes on them)."""
+  with open(path, 'rb') as f:
+    raw = f.read()
+  try:
+    content = raw.decode('utf-8')
+  except UnicodeDecodeError:  # written by a Windows editor
+    content = raw.decode('cp1252', errors='replace')
+  content = content.replace('\u2018', "'").replace('\u2019', "'").replace('\u201c', '"').replace('\u201d', '"')
+  return list(iotbx.cif.reader(input_string="data_diffractometer_def\n" + content).model().values())[0]
+
 
 class MetacifFiles:
   def __init__(self):
@@ -85,7 +102,9 @@ class CifTools(ArgumentParser):
     'snum.report.date_completed': '_olex2_date_sample_completion',
   }
 
-  def __init__(self):
+  def __init__(self, refresh=True):
+    """refresh=False: only load the metacif model (an ExtractCifInfo made inside MergeCif, whose own
+    CifTools part has just refreshed the same model)."""
     super(CifTools, self).__init__()
     model_src = OV.ModelSrc(force_cif_data=True)
     self.metacif_path = os.path.join(OV.StrDir(), model_src + ".metacif")
@@ -112,6 +131,8 @@ class CifTools(ArgumentParser):
     self.cif_block = olx.cif_model[self.data_name]
     if just_loaded:
       self.update_specials()
+    if not refresh:
+      return
     #since reference formatting got changed - clearing the section to avoid
     #accumulation
     date = self.cif_block.get('_audit_creation_date', '')
@@ -119,7 +140,7 @@ class CifTools(ArgumentParser):
       try:
         if int(date.replace('-', '')) < 20140319:
           self.update_cif_block({'_publ_section_references' : ''}, force=True)
-      except:
+      except ValueError:  # not a yyyy-mm-dd date
         self.update_cif_block({'_publ_section_references' : ''}, force=True)
     version = OV.GetProgramVersionByName('Olex2')
     self.olex2_reference_brief = "Olex2 %s (%s)" %(version, References.brief('olex2'))
@@ -165,13 +186,20 @@ class CifTools(ArgumentParser):
     self.sort_diffractometer()
 
   def read_metacif_file(self):
+    """The metacif model, or None. An unreadable metacif is kept aside as <name>.metacif.unreadable (it was
+    overwritten before, losing what was typed in) and Olex2 starts afresh."""
     if os.path.isfile(self.metacif_path):
       try:
         with open(self.metacif_path, 'r') as file_object:
           reader = iotbx.cif.reader(file_object=file_object)
           return reader.model()
-      except:
-        print("Failed reading the metadata, removing the file")
+      except Exception as e:
+        bad = self.metacif_path + ".unreadable"
+        print("Could not read the metadata file %s (%s); kept as %s, starting afresh" % (self.metacif_path, e, bad))
+        try:
+          os.replace(self.metacif_path, bad)
+        except OSError as e2:
+          print("Could not keep it aside: %s" % e2)
     return None
 
   def write_metacif_file(self):
@@ -251,18 +279,9 @@ class CifTools(ArgumentParser):
                 user_modified is not None and key in user_modified or
                 user_removed is not None and key in user_removed):
           self.cif_block[key] = value
-        else:
-          pass
       if key == "_exptl_crystal_density_meas":
         self.cif_block[key] = value
 
-#          print("Not updating %s from file" %key)
-
-    # this requires special treatment
-#    if '_diffrn_ambient_temperature' in dictionary:
-#      OV.set_cif_item(
-#        '_diffrn_ambient_temperature', dictionary['_diffrn_ambient_temperature'])
-    import iotbx.cif
     if isinstance(dictionary, iotbx.cif.model.block):
       for key, value in dictionary.loops.items():
         self.cif_block[key] = value # overwrite these for now
@@ -392,8 +411,16 @@ OV.registerFunction(EditCifInfo)
 
 
 class MergeCif(CifTools):
-  def __init__(self, edit=False, merge_with = [], force_create=True, evaluate_conflicts=True):
+  def __init__(self, edit=False, merge_with=None, force_create=True, evaluate_conflicts=True):
+    # a list of its own on every call: a shared default list kept the extra CIFs and the metacif of every
+    # earlier merge, so each merge of a session handed CifMerge one more copy of them
+    merge_with = list(merge_with) if merge_with else []
     ext = OV.FileExt()
+    if ext.lower() == 'cif':
+      # the loaded file IS the CIF: merging would rewrite it in place (a received CIF lost its first
+      # block that way). Metadata goes into the CIF a refinement writes, never into a loaded one.
+      print("CifMerge: %s is a loaded CIF, not a refinement; nothing is merged into it" % OV.FileFull())
+      return
     super(MergeCif, self).__init__()
     edit = (edit not in ('False','false',False))
     # check if cif exists and is up-to-date
@@ -425,7 +452,7 @@ class MergeCif(CifTools):
         return
 
     if ext and ext.lower() != "cif":
-      ECI = ExtractCifInfo(evaluate_conflicts=evaluate_conflicts)
+      ECI = ExtractCifInfo(evaluate_conflicts=evaluate_conflicts, refresh=False)
       ECI.run()
       # describe a TWIN law in _twin_special_details unless the user has
       # written something there (twin_details.update_metacif)
@@ -455,14 +482,36 @@ class MergeCif(CifTools):
 OV.registerFunction(MergeCif)
 
 
-class ExtractCifInfo(CifTools):
-  conflict_d = {}
+def _state_file():
+  # (sic: 'matacif' is the name these files have always had)
+  return os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" % OV.StructureName())
 
-  def __init__(self, evaluate_conflicts=True, run=False):
+
+def _load_state(path):
+  """The MetacifFiles kept from the last run, or None (no file, or one that cannot be read any more)."""
+  try:
+    with open(path, "rb") as f:
+      state = pickle.load(f)
+    state.fix_attrs()
+    return state
+  except FileNotFoundError:
+    return None
+  except Exception as e:  # an old or broken cache: the sources are simply looked up again
+    print("Metadata source cache %s not read (%s); looking the files up again" % (path, e))
+    return None
+
+
+class ExtractCifInfo(CifTools):
+  last = None   # the latest instance: spy.extractcifinfo.* work on it
+
+  def __init__(self, evaluate_conflicts=True, run=False, refresh=True):
+    self.conflict_d = {}
+    self.evaluate_conflicts = False
+    self.all_sources_d = {}
     if "cif" == OV.FileExt().lower():
       return
-    super(ExtractCifInfo, self).__init__()
-    self.state_file = os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" %OV.StructureName())
+    super(ExtractCifInfo, self).__init__(refresh=refresh)
+    self.state_file = _state_file()
     evaluate_conflicts = OV.get_bool_from_any(evaluate_conflicts)
     run = OV.get_bool_from_any(run)
     self.ignore = ["?", "'?'", ".", "'.'"]
@@ -471,35 +520,28 @@ class ExtractCifInfo(CifTools):
     self.get_computing_citation_d()
     self.metacif = {}
     # restore state
-    if os.path.exists(self.state_file):
-      self.metacifFiles = pickle.load(open(self.state_file, "rb"))
-      self.metacifFiles.fix_attrs()
-    else:
-      old_cache_file = os.path.join(OV.StrDir(), "matacif_cache.pickle")
+    self.metacifFiles = _load_state(self.state_file)
+    if self.metacifFiles is None:
       # for backwards compatibility take ownership of the old file
+      old_cache_file = os.path.join(OV.StrDir(), "matacif_cache.pickle")
+      self.metacifFiles = _load_state(old_cache_file) or MetacifFiles()
       if os.path.exists(old_cache_file):
-        self.metacifFiles = pickle.load(open(old_cache_file, "rb"))
-        self.metacifFiles.fix_attrs()
         os.remove(old_cache_file)
-      else:
-        self.metacifFiles = MetacifFiles()
 
     self.evaluate_conflicts=evaluate_conflicts
-    OV.registerFunction(self.conflict_evaluation, True, 'extractcifinfo')
-    OV.registerFunction(self.reset_conflicts, True, 'extractcifinfo')
+    ExtractCifInfo.last = self
     if run:
       self.run()
     olx.cif_model = self.cif_model
 
   def reset_conflicts(self):
-    if os.path.exists(self.state_file):
-      os.remove(self.state_file)
-    OV.SetParam("snum.metadata.resolved_conflict_items","[]")
-    olex.m("spy.ExtractCifInfo(True,True)")
-    OV.UpdateHtml()
+    reset_conflicts()
+
+  def save_state(self):
+    with open(self.state_file, "wb") as f:
+      pickle.dump(self.metacifFiles, f)
 
   def run(self):
-    import iotbx.cif
     self.SPD, self.RPD = ExternalPrgParameters.get_program_dictionaries()
     self.userInputVariables = OV.GetParam("snum.metacif.user_input_variables")
     path = self.filepath
@@ -515,14 +557,11 @@ class ExtractCifInfo(CifTools):
         with open(curr_cif_p, 'r') as f:
           current_cif = list(iotbx.cif.reader(input_string=f.read()).model().values())[0]
           all_sources_d[curr_cif_p] = current_cif
-        try:
-          str_solstion_from_cif = current_cif.get('_computing_structure_solution', None)
-          if str_solstion_from_cif and str_solstion_from_cif == '?':
-            str_solstion_from_cif = None
-        except:
-          pass
+        str_solstion_from_cif = current_cif.get('_computing_structure_solution', None)
+        if str_solstion_from_cif == '?':
+          str_solstion_from_cif = None
       except iotbx.cif.CifParserError as err:
-        print("Failed to parse the CIF for conflicts analysis: %s")
+        print("Failed to parse the CIF for conflicts analysis: %s" % err)
 
     cited = ['olex2']  # keys in etc/CIF/references.bib of the works this structure cites
     if active_solution is not None and active_solution.is_solution:
@@ -550,7 +589,9 @@ class ExtractCifInfo(CifTools):
         olx.SetVar('solution_reference_long', prg.reference)
         atom_sites_solution_primary = prg.methods[active_solution.method].atom_sites_solution
         force = True
-      except:
+      except Exception as e:  # a program or method Olex2 does not know (KeyError): '?'
+        if not isinstance(e, KeyError):
+          _report("Could not describe the structure solution", e)
         atom_sites_solution_primary = '?'
         solution_reference = '?'
         force = False
@@ -576,7 +617,9 @@ class ExtractCifInfo(CifTools):
         olx.SetVar('refinement_reference_short', prg.brief_reference)
         olx.SetVar('refinement_reference_long', prg.reference)
         force = True
-      except:
+      except Exception as e:  # a program Olex2 does not know (KeyError): '?'
+        if not isinstance(e, KeyError):
+          _report("Could not describe the refinement program", e)
         refinement_reference = '?'
         force = False
       self.update_cif_block({
@@ -590,8 +633,8 @@ class ExtractCifInfo(CifTools):
         info = os.stat(p)
         file_time = time.strftime('%Y-%m-%d', time.localtime(info.st_mtime))
         OV.SetParam('snum.report.date_collected', file_time)
-      except:
-        print("Error reading OD frame Date %s" %p)
+      except OSError as e:
+        print("Error reading OD frame Date %s: %s" % (p, e))
 
     # OD Frame Image
     def choose_max_6(pp):
@@ -610,10 +653,8 @@ class ExtractCifInfo(CifTools):
       try:
         OV.SetParam('snum.report.frame_image', p)
         OV.SetParam('snum.report.frame_images', pp)
-      except:
-        if debug:
-          print("Error processing OD frame image %s" %p)
-        pass
+      except Exception as e:
+        _report("Error processing OD frame image %s" % p, e)
 
     # Crystal Image
     p, pp, update = self.sort_out_path(path, "crystal_images")
@@ -621,16 +662,16 @@ class ExtractCifInfo(CifTools):
       try:
         OV.SetParam('snum.report.crystal_image', p)
         OV.SetParam('snum.report.crystal_images', choose_max_6(pp))
-      except:
-        print("Error processing crystal images %s" %p)
+      except Exception as e:
+        _report("Error processing crystal images %s" % p, e)
 
     # OD Notes File
     p, pp, update = self.sort_out_path(path, "notes_file")
     if p:
       try:
         OV.SetParam('snum.report.data_collection_notes', p)
-      except:
-        print("Error processing notes file %s" %p)
+      except Exception as e:
+        _report("Error processing notes file %s" % p, e)
 
     all_sources_d.update(self.read_files(path, save_state=True))
     # Diffractometer definition file
@@ -640,14 +681,8 @@ class ExtractCifInfo(CifTools):
     except KeyError:
       p = '?'
     if diffractometer not in ('','?') and p != '?' and os.path.exists(p):
-      with open(p, 'r') as f:
-        content = "data_diffractometer_def\n" + f.read()
-        content = content.replace("\xe2\x80\x98", "'")\
-          .replace("\xe2\x80\x99", "'")\
-          .replace("\xe2\x80\x9c", "\"")\
-          .replace("\xe2\x80\x9d", "\"")
-        diffractometer_def = list(iotbx.cif.reader(input_string=content).model().values())[0]
-        self.exclude_cif_items(diffractometer_def)
+      diffractometer_def = read_definition_cif(p)
+      self.exclude_cif_items(diffractometer_def)
       self.update_cif_block(diffractometer_def, force=False)
       all_sources_d[p] = diffractometer_def
 
@@ -663,8 +698,8 @@ class ExtractCifInfo(CifTools):
       if i in self.cif_block:
         del self.cif_block[i]
     if os.path.isfile(mask_cif_path) and OV.GetParam('snum.refinement.use_solvent_mask'):
-      import iotbx.cif
-      mask_data = open(mask_cif_path, 'r').read()
+      with open(mask_cif_path, 'r') as f:
+        mask_data = f.read()
       if not mask_data.strip().startswith("data"): # PLATON sqf files don't start with the data block line
         new_mask_data = "data_" + self.data_name + "\r\n"
         new_mask_data += "_platon_squeeze_special_details" + " ?" + "\r\n"
@@ -763,7 +798,7 @@ class ExtractCifInfo(CifTools):
           except Exception as e:
             print("Error reading %s CIF %s. The error was %s" %(manu_cif, p, e))
         if save_state:
-          pickle.dump(self.metacifFiles, open(self.state_file, "wb"))
+          self.save_state()
         return all_sources_d # the only file
 
     ##THINGS IN CIF FORMAT
@@ -786,8 +821,8 @@ class ExtractCifInfo(CifTools):
         p4p = p4p_reader(p).read_p4p()
         self.update_cif_block(p4p)
         all_sources_d[p] = p4p
-      except:
-        print("Error reading p4p file %s" %p)
+      except Exception as e:
+        _report("Error reading p4p file %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "integ")
     if update:
@@ -801,8 +836,8 @@ class ExtractCifInfo(CifTools):
         integ["computing_data_reduction"] = computing_data_reduction
         self.update_cif_block(integ)
         all_sources_d[p] = integ
-      except:
-        print("Error reading Bruker Saint integration file %s" %p)
+      except Exception as e:
+        _report("Error reading Bruker Saint integration file %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "saint")
     if update:
@@ -815,8 +850,8 @@ class ExtractCifInfo(CifTools):
         saint.setdefault("_computing_data_reduction", computing_data_reduction)
         self.update_cif_block(saint)
         all_sources_d[p] = saint
-      except:
-        print("Error reading Bruker saint.ini")
+      except Exception as e:
+        _report("Error reading Bruker saint.ini %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "abs")
     if update:
@@ -851,12 +886,6 @@ class ExtractCifInfo(CifTools):
           traceback.print_exc()
           print("There was an error reading the SADABS/TWINABS output file\n" +\
                 "'%s'" %p + ".\nThe file may be incomplete.")
-    else:
-      sad = {'_exptl_absorpt_correction_T_max':'.',
-             '_exptl_absorpt_correction_T_min':'.',
-             '_exptl_absorpt_correction_type':'.',
-             '_exptl_absorpt_process_details':'.'}
-      self.update_cif_block(sad, force=True)
 
     p, pp, update = self.sort_out_path(path, "pcf")
     if update:
@@ -865,11 +894,11 @@ class ExtractCifInfo(CifTools):
         pcf = pcf_reader(p).read_pcf()
         self.update_cif_block(pcf)
         all_sources_d[p] = pcf
-      except:
-        print("Error reading pcf file %s" %p)
+      except Exception as e:
+        _report("Error reading pcf file %s" % p, e)
 
     if save_state:
-      pickle.dump(self.metacifFiles, open(self.state_file, "wb"))
+      self.save_state()
     return all_sources_d
 
   def conflict_evaluation(self, force=False):
@@ -890,8 +919,8 @@ class ExtractCifInfo(CifTools):
               cif_block = list(iotbx.cif.reader(input_string=_).model().values())[0]
               self.exclude_cif_items(cif_block)
               self.all_sources_d.setdefault(item, cif_block)
-          except:
-            pass
+          except Exception as e:
+            _report("Could not read %s for the conflict check" % item, e)
       self.sort_out_conflicting_sources()
 
   def sort_out_conflicting_sources(self):
@@ -994,13 +1023,12 @@ class ExtractCifInfo(CifTools):
                     '_space_group_symop',
                     '_atom_site',
                     )
-    for item in cif_block:
-      for exclude in exclude_list:
-        if item.startswith(exclude):
-          try:
-            del cif_block[item]
-          except:
-            print("Can't delete CIF item %s" %item)
+    # the keys first: deleting from the block while walking it skipped items
+    for item in [k for k in list(cif_block) if isinstance(k, str) and k.startswith(exclude_list)]:
+      try:
+        del cif_block[item]
+      except KeyError:  # already gone with its loop
+        pass
 
   #def prepare_exptl_absorpt_process_details(self, dictionary, version, p):
     #parameter_ratio = dictionary["parameter_ratio"]
@@ -1010,6 +1038,7 @@ class ExtractCifInfo(CifTools):
     #lambda_correction = dictionary["lambda_correction"]
 
   def prepare_exptl_absorpt_process_details(self, ABS, version,):
+    exptl_absorpt_process_details = ''
     if ABS["abs_type"] == "TWINABS":
       t = ["%s was used for absorption correction.\n" %ABS['version']]
       txt = ""
@@ -1024,7 +1053,7 @@ class ExtractCifInfo(CifTools):
         if ratiominmax != None:
           t.append("The Ratio of minimum to maximum transmission is %.2f.\n" %(float(ratiominmax)))
         if "Not present" not in ABS["lambda_correction"]:
-          t.append("The \l/2 correction factor is %s\n" %(ABS["lambda_correction"]))
+          t.append("The \\l/2 correction factor is %s\n" %(ABS["lambda_correction"]))
       for me in t:
         txt = txt + " %s"%me
       if 'Rint_3sig' in ABS and 'Rint' in ABS:
@@ -1038,7 +1067,7 @@ class ExtractCifInfo(CifTools):
 %(version)s was used for absorption correction.
 %(R_name)s was %(Rint_before)s before and %(Rint_after)s after correction.
 The Ratio of minimum to maximum transmission is %(ratiominmax)s.
-The \l/2 correction factor is %(lambda_correction)s.
+The \\l/2 correction factor is %(lambda_correction)s.
 """%ABS
 
       exptl_absorpt_process_details = txt
@@ -1085,56 +1114,27 @@ The \l/2 correction factor is %(lambda_correction)s.
         afile.writelines("\n=%s=%s=     '%s'" %(name, version, txt))
     return txt
 
+  # tool: (file name, extension) of the file it reads, in the structure folder (or its parent)
+  _SOURCE_FILES = {
+    'smart': ('smart', '.ini'), 'saint': ('saint', '.ini'),
+    'abs': ('*', '.abs'), 'sad': ('*', '.abs'), 'twin': ('*', '.abs'),
+    'integ': ('*', '._ls'), 'cad4': ('*', '.dat'), 'pcf': ('*', '.pcf'), 'p4p': ('*', '.p4p'),
+    'frames': ('*_1', '.001'), 'crystal_clear': ('CrystalClear', '.cif'),
+  }
+  # named after the .hkl
+  _HKL_NAMED = {'cif_od': '.cif_od', 'cfx': '.cfx', 'cfx_LANA': '.cfx_LANA*'}  # STOE: .cfx_LANA or .cfx_LANA.cif
+
   def sort_out_path(self, directory, tool):
     """Returns the path of the most recent file in the given directory of the given type.
 Searches for files of the given type in the given directory.
 If no files are found, the parent directory is then searched.
 If more than one file is present, the path of the most recent file is returned by default."""
     directory_l = OV.FileFull().split(os.sep)
-    info = ""
-    if tool == "smart":
-      name = "smart"
-      extension = ".ini"
-    elif tool == "saint":
-      name = "saint"
-      extension = ".ini"
-    elif tool == "abs":
-      name = "*"
-      extension = ".abs"
-    elif tool == "sad":
-      name = "*"
-      extension = ".abs"
-    elif tool == "twin":
-      name = "*"
-      extension = ".abs"
-    elif tool == "integ":
-      name = "*"
-      extension = "._ls"
-    elif tool == "cad4":
-      name = "*"
-      extension = ".dat"
-    elif tool == "pcf":
-      name = "*"
-      extension = ".pcf"
-    elif tool == "p4p":
-      name = "*"
-      extension = ".p4p"
-    elif tool == "frames":
-      name = "*_1"
-      extension = ".001"
-    elif tool == "cif_od":
+    if tool in self._SOURCE_FILES:
+      name, extension = self._SOURCE_FILES[tool]
+    elif tool in self._HKL_NAMED:
       name = os.path.splitext(os.path.basename(OV.HKLSrc()))[0]
-      extension = ".cif_od"
-    elif tool == "cfx":
-      name = os.path.splitext(os.path.basename(OV.HKLSrc()))[0]
-      extension = ".cfx"
-    elif tool == "cfx_LANA":
-      # STOE writes <hkl>.cfx_LANA or <hkl>.cfx_LANA.cif
-      name = os.path.splitext(os.path.basename(OV.HKLSrc()))[0]
-      extension = ".cfx_LANA*"
-    elif tool == "crystal_clear":
-      name = "CrystalClear"
-      extension = ".cif"
+      extension = self._HKL_NAMED[tool]
     elif tool == "od_frame_date":
       name = OV.FileName()
       extension = "_1_1.img"
@@ -1143,11 +1143,10 @@ If more than one file is present, the path of the most recent file is returned b
       name = "*"
       extension = "*.jpg"
       directory = os.sep.join(directory_l[:-3] + ["frames", "jpg"])
-    elif tool == "crystal_images" or tool == "crystal_images":
+    elif tool == "crystal_images":
       l0, l = gui.tools.find_movie_folder(directory, directory_l)
       setattr(self.metacifFiles, "list_crystal_images_files", l)
       return l0, l, None
-
     elif tool == "notes_file":
       name = OV.FileName()
       extension = "_notes.txt"
@@ -1158,22 +1157,11 @@ If more than one file is present, the path of the most recent file is returned b
     #normalise name if the SQUEEZEd version is used.
     while name.endswith("_sq"):
       name = name[:-3]
-    files = []
-    for path in OV.ListFiles(os.path.join(directory, name+extension)):
-      info = os.stat(path)
-      files.append((info.st_mtime, path))
-    if files:
-      return self.file_choice(files, tool, "images" in tool)
-    else:
-      parent = os.path.dirname(directory)
-      files = []
-      for path in OV.ListFiles(os.path.join(parent, name + extension)):
-        info = os.stat(path)
-        files.append((info.st_mtime, path))
+    for folder in (directory, os.path.dirname(directory)):
+      files = [(os.stat(path).st_mtime, path) for path in OV.ListFiles(os.path.join(folder, name + extension))]
       if files:
-        return self.file_choice(files,tool)
-      else:
-        return None, None, None
+        return self.file_choice(files, tool, "images" in tool)
+    return None, None, None
 
   def file_choice(self, info, tool, multiple=False):
     """Given a list of files, it will return the most recent file.
@@ -1201,8 +1189,8 @@ If more than one file is present, the path of the most recent file is returned b
         OV.SetParam("snum.metacif.%s_file" %tool, info[0][1])
         setattr(self.metacifFiles, "list_%s" %tool, files)
         setattr(self.metacifFiles, "curr_%s" %tool, info[0])
-      except:
-        pass
+      except Exception as e:
+        _report("Could not note the %s file" % tool, e)
       returnvalue = info[0]
     else:
       x = OV.GetParam("snum.metacif.%s_file" %tool)
@@ -1234,10 +1222,11 @@ If more than one file is present, the path of the most recent file is returned b
           versions["default"].append(line)
         elif line[:1] == "=":
           line = line.split("=",3)
-          prgname = line[1]
-          versionnumber = line[2]
-          versiontext = line[3]
-          versions[prgname].setdefault(versionnumber, versiontext)
+          if len(line) < 4:
+            continue
+          prgname, versionnumber, versiontext = line[1], line[2], line[3]
+          # a program this list does not know yet (typed into the user's cif_info.def) was a KeyError
+          versions.setdefault(prgname, {}).setdefault(versionnumber, versiontext)
     return versions
 
   def get_computing_citation_d(self):
@@ -1252,6 +1241,30 @@ If more than one file is present, the path of the most recent file is returned b
 
 ############################################################
 OV.registerFunction(ExtractCifInfo)
+
+
+def conflict_evaluation(force=False):
+  """spy.extractcifinfo.conflict_evaluation: the conflict check of the latest metadata run."""
+  if OV.FileExt().lower() == 'cif':
+    return  # a loaded CIF has no metadata sources to compare
+  eci = ExtractCifInfo.last
+  if eci is None:
+    eci = ExtractCifInfo(run=True)
+  eci.conflict_evaluation(force)
+
+
+def reset_conflicts():
+  """spy.extractcifinfo.reset_conflicts: forget the resolved conflicts and look at the sources again."""
+  state_file = _state_file()
+  if os.path.exists(state_file):
+    os.remove(state_file)
+  OV.SetParam("snum.metadata.resolved_conflict_items","[]")
+  olex.m("spy.ExtractCifInfo(True,True)")
+  OV.UpdateHtml()
+
+
+OV.registerFunction(conflict_evaluation, True, 'extractcifinfo')
+OV.registerFunction(reset_conflicts, True, 'extractcifinfo')
 
 def reloadMetadata(force=False):
   """Reloads metadata stored in metacif file if the file name matches the data
@@ -1270,7 +1283,7 @@ def reloadMetadata(force=False):
         reader = iotbx.cif.reader(file_object=file_object)
         olx.cif_model = reader.model()
   except Exception as e:
-    print("Failed to reload matadata: %s", e)
+    print("Failed to reload metadata: %s" % e)
 
 OV.registerFunction(reloadMetadata, False, "cif")
 
@@ -1293,7 +1306,7 @@ def getOrUpdateDimasVar(getOrUpdate):
     if OV.GetParam(var[0]) != OV.GetParam('snum.metacif.%s' %var[-1]):
       if getOrUpdate == 'get':
         value = OV.GetParam(var[0])
-        OV.SetParam('snum.metacif%s' %var[-1],value)
+        OV.SetParam('snum.metacif.%s' %var[-1],value)
       elif getOrUpdate == 'update':
         value = OV.GetParam('snum.metacif.%s' %var[-1])
         OV.SetParam(var[0],value)
@@ -1365,6 +1378,3 @@ def cif_text(value, key=''):
           % (" item %s" % key if key else "", ' '.join(sorted(set(unknown)))))
   return text
 
-for item in timings:
-  print(item)
-#print "Total Time: %s" %(time.time() - start)

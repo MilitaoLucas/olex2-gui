@@ -2170,6 +2170,7 @@ def load_res_from_cif():
   reapfile = "%s%s" % (olx.xf.DataName(olx.xf.CurrentData()), ".res")
   if not os.path.exists(reapfile):
     olex.m("export")
+    olex.m("spy.gui.cif.after_export()")
   olex.m("reap %s" % reapfile)
 
 OV.registerFunction(load_res_from_cif, False, 'gui.tools')

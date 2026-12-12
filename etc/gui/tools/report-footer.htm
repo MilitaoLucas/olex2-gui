@@ -140,9 +140,22 @@ Merge CIF:
       right='false'
     >
   </td>
-  <td>
+  <td align='left' width='45%'>
     Merge metacif items even if marked for skipping
-  <td>
+  </td>
+  <td name="HKLF5 as loop" align='right' VALIGN='right' width='5%'>
+    <input
+      type='checkbox'
+      bgcolor="GetVar('HtmlTableBgColour')"
+      name = "HKLF5_AS_LOOP"
+      checked = "spy.GetParam(user.cif.hklf5_as_loop)"
+      onclick = "spy.SetParam(user.cif.hklf5_as_loop,html.GetState(~name~))"
+      right='false'
+    >
+  </td>
+  <td align='left' width='45%'>
+    HKLF 5 also as _twin_refln loop
+  </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <tr align = 'center' width='100%'>
