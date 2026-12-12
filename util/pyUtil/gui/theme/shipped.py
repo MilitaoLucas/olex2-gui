@@ -183,21 +183,74 @@ def save_look(path, look, values, source=None):
   gui = dict(part.get('gui') or {})
   written = []
   for key, value in values.items():
-    if base_gui.get(key) == value:
+    if key in base_gui and base_gui[key] == value:  # a None of its own is kept
       gui.pop(key, None)
     else:
       gui[key] = value
       written.append(key)
   part['gui'] = gui
-  with open(path, 'w', encoding='utf-8') as f:
-    json.dump(package, f, indent=1)
-    f.write('\n')
+  write_package(path, package)
   return written
 
 
-def save_shipped(name=None, look=None):
+def write_package(path, package):
+  """Write a theme.json, keeping the line ends it has (LF in svn)."""
+  try:
+    with open(path, 'rb') as f:
+      eol = '\r\n' if b'\r\n' in f.read() else '\n'
+  except OSError:  # a new file
+    eol = '\n'
+  with open(path, 'w', encoding='utf-8', newline=eol) as f:
+    json.dump(package, f, indent=1)
+    f.write('\n')
+
+
+def about(name=None):
+  """{'description', 'author'} of a shipped theme (the user's copy in an
+  installed Olex2 when there is one); None if name is not shipped."""
+  from gui.theme import themes
+  entry = shipped_entry(name or CLASSIC)
+  if entry is None:
+    return None
+  package = None
+  if not is_dev_checkout():
+    copy = os.path.join(themes.user_dir(), os.path.basename(entry['dir']), themes.FILE)
+    if os.path.isfile(copy):
+      package = themes.read_package(copy)
+  package = package or themes.read_package(entry['path']) or {}
+  return {'description': str(package.get('description') or ''),
+          'author': str(package.get('author') or '')}
+
+
+def save_about(name=None, description=None, author=None):
+  """Write description and/or author (None = keep) into a shipped theme's
+  theme.json (the user's copy in an installed Olex2).  True if it changed."""
+  from gui.theme import themes
+  if description is None and author is None:
+    return False
+  t = target(name, 'light')
+  if t is None:
+    return False
+  path = shipped_entry(name or CLASSIC)['path'] if t['kind'] == GUI_PARAMS else t['path']
+  if t.get('copy') and not os.path.isfile(path):
+    shutil.copytree(t['source'], os.path.dirname(path))
+  package = themes.read_package(path)
+  if package is None:
+    raise ValueError("%s is not a theme" % path)
+  changed = False
+  for key, value in (('description', description), ('author', author)):
+    if value is not None and str(package.get(key) or '') != value:
+      package[key] = value
+      changed = True
+  if changed:
+    write_package(path, package)
+  return changed
+
+
+def save_shipped(name=None, look=None, description=None, author=None):
   """spy.gui.theme.save_shipped([name][, light|dark]): the look on screen into
   the shipped theme name (default: Olex2 classic = Classic; look: the user's).
+  description/author (not None: typed in the designer) go into its theme.json.
   Prints what was written where.  True if saved."""
   from olexFunctions import OV
   from gui.theme import overlay, themes
@@ -217,6 +270,8 @@ def save_shipped(name=None, look=None):
     else:
       done = save_look(t['path'], t['look'], values, t.get('source') if t['copy'] else None)
       left, keep = [], values
+    if save_about(t['theme'], description, author):
+      print("Theme %s: description and author saved" % t['theme'])
   except (OSError, ValueError) as err:
     _report("save into %s" % t['path'], err)
     return False

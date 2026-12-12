@@ -132,14 +132,16 @@ def mark_changed():
     _save()
 
 
-def set_param(key, value):
-  """Set gui.<key> now and keep it over restarts; None forgets it."""
+def set_param(key, value, keep_none=False):
+  """Set gui.<key> now and keep it over restarts; None forgets it, unless
+  keep_none: then None itself is kept (phil's 'no value', e.g. an icon colour
+  that follows the skin instead of the gui.params default)."""
   from olexFunctions import OV
   OV.SetParam('gui.%s' % key, value)
   d = _load()
   d['skin'] = OV.GetParam('gui.skin.name', 'default') or 'default'
   d['theme'] = None
-  if value is None:
+  if value is None and not keep_none:
     d['gui'].pop(key, None)
   else:
     d['gui'][key] = value

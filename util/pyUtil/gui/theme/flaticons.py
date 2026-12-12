@@ -19,6 +19,11 @@ Nothing but PIL is needed at runtime.
 LAYOUT is the single list of icons: name -> cell, plus optional role
 overrides, e.g. {'acc': 'red'} draws the accent of 'delete' in the skin's red.
 An override may also be a fixed '#rrggbb' colour (logos such as 'cap').
+
+The colours come in two sets: gui.icons.* for a light panel and
+gui.icons.dark.* for a dark one (look(): the brightness of gui.html.bg_colour).
+An unset colour of a set follows the skin (SOURCES); the dark set never falls
+back to the light one, which would put dark ink on a dark panel.
 """
 
 from PIL import Image, ImageChops
@@ -113,7 +118,8 @@ def make_palette(ink, acc, sec, red=None, green=None, mut=None, mut_alpha=64):
   return p
 
 
-# where each colour comes from: gui.icons.<name> first, then the skin colours
+# where each colour comes from: gui.icons.<name> (gui.icons.dark.<name> on a
+# dark panel) first, then the skin colours
 SOURCES = (
   ('ink', 'icons.ink', ('html.font_colour',)),
   ('acc', 'icons.accent', ('html.highlight_colour',)),
@@ -145,10 +151,35 @@ def _get(params, path):
   return v
 
 
-def resolved_colours(params):
-  """{role: (hex, where it came from)} for the gui params (OV.GuiParams())."""
+LOOKS = ('light', 'dark')
+
+
+def _luminance(hex_colour):
+  c = _hex(hex_colour)
+  if not c:
+    return None
+  r, g, b = int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+
+
+def look(params):
+  """'dark' when the panel the icons sit on is dark, else 'light'."""
+  lum = _luminance(_get(params, 'html.bg_colour'))
+  return 'dark' if lum is not None and lum < 0.5 else 'light'
+
+
+def param_path(param, which='light'):
+  """'icons.ink' (light set) or 'icons.dark.ink' (dark set), below gui."""
+  return 'icons.dark.%s' % param if which == 'dark' else 'icons.%s' % param
+
+
+def resolved_colours(params, which=None):
+  """{role: (hex, where it came from)} for the gui params (OV.GuiParams()),
+  in the set of look which (None: the look of the panel now)."""
+  which = which or look(params)
   out = {}
   for role, own, skin in SOURCES:
+    own = param_path(own.split('.', 1)[1], which)
     c = _hex(_get(params, own))
     if c:
       out[role] = (c, 'gui.' + own)
@@ -163,14 +194,23 @@ def resolved_colours(params):
   return out
 
 
-def palette_from_params(params):
-  """Palette for the current skin and gui.icons settings."""
-  c = dict((k, v[0]) for k, v in resolved_colours(params).items())
-  opacity = _get(params, 'icons.muted_opacity')
-  opacity = 25 if opacity is None else max(0, min(100, int(opacity)))
+def muted_opacity(params, which=None):
+  """Percent; the dark set may have its own, else the light one counts."""
+  which = which or look(params)
+  opacity = _get(params, param_path('muted_opacity', which)) if which == 'dark' else None
+  if opacity is None:
+    opacity = _get(params, 'icons.muted_opacity')
+  return 25 if opacity is None else max(0, min(100, int(opacity)))
+
+
+def palette_from_params(params, which=None):
+  """Palette for the current skin and gui.icons settings (which: the set of
+  that look, None for the look of the panel now)."""
+  which = which or look(params)
+  c = dict((k, v[0]) for k, v in resolved_colours(params, which).items())
   return make_palette(ink=c['ink'] or '#262b33', acc=c['acc'] or '#c65100',
                       sec=c['sec'] or '#1069da', red=c['red'], green=c['green'],
-                      mut=c['mut'], mut_alpha=int(round(opacity * 2.55)))
+                      mut=c['mut'], mut_alpha=int(round(muted_opacity(params, which) * 2.55)))
 
 
 def role_weights(cell):

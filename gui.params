@@ -97,16 +97,16 @@ gui
   icons
     .help = "Colours of the flat icon set. None means the skin colour named in each help. Skins may set them, spy.gui.theme.designer() edits them live."
   {
-    ink = None
+    ink = #383838
       .type = colour
       .help = "Lines and glyphs. None: gui.html.font_colour"
     accent = None
       .type = colour
       .help = "The one element that carries the meaning. None: gui.html.highlight_colour"
-    secondary = None
+    secondary = #008080
       .type = colour
       .help = "A second distinct element (atoms, axes, arrows). None: gui.action_colour"
-    muted = None
+    muted = #7c7c7c
       .type = colour
       .help = "Quiet fill behind outlines. None: the ink colour, see muted_opacity"
     muted_opacity = 25
@@ -118,6 +118,31 @@ gui
     green = None
       .type = colour
       .help = "Accent of OK/more. None: gui.green"
+    dark
+      .help = "The icon colours on a dark panel (gui.html.bg_colour dark). None follows the skin colour, never the light value above."
+    {
+      ink = None
+        .type = colour
+        .help = "Lines and glyphs. None: gui.html.font_colour"
+      accent = None
+        .type = colour
+        .help = "The one element that carries the meaning. None: gui.html.highlight_colour"
+      secondary = None
+        .type = colour
+        .help = "A second distinct element (atoms, axes, arrows). None: gui.action_colour"
+      muted = None
+        .type = colour
+        .help = "Quiet fill behind outlines. None: the ink colour"
+      muted_opacity = None
+        .type = int
+        .help = "Opacity of the muted fill in percent. None: gui.icons.muted_opacity"
+      red = None
+        .type = colour
+        .help = "Accent of delete/stop/less. None: gui.red"
+      green = None
+        .type = colour
+        .help = "Accent of OK/more. None: gui.green"
+    }
     border = True
       .type = bool
       .help = "Draw the thin frame round toolbar icons (gui.skin.icon_border_colour)"
@@ -546,7 +571,10 @@ gui
         .help = "Luminosity factor for the inside of the open/close ring (lower is darker): of the button background on light buttons, of the bar colour on dark ones. None: 0.93 light, 0.85 dark"
       ring_mix = None
         .type = float
-        .help = "Colour of the open/close ring: the button background mixed this far (0 to 1) towards the button text colour; the arrow is always full colour, and both take the highlight colour when open. None: 0.65 on light buttons, 0.45 on dark ones"
+        .help = "Colour of the open/close ring: the button background mixed this far (0 to 1) towards the button text colour; ring and arrow take the highlight colour when open. None: 0.65 on light buttons, 0.45 on dark ones"
+      arrow_mix = None
+        .type = float
+        .help = "Colour of the open/close arrow while closed: a grey, the button background mixed this far (0 to 1) towards the button text colour; open, the highlight colour. None: 0.8 on light buttons, 0.75 on dark ones"
       dot_colour_off = #dedede
         .type = colour
       dot_colour_on = #444444

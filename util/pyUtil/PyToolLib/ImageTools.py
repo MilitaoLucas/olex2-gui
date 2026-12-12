@@ -1537,13 +1537,18 @@ class ImageTools(FontInstances):
           if layers:
             # the ring: the button background mixed towards the button's text
             # colour (gui.timage.cbtn.ring_mix), so it is lighter than a dark
-            # button and shows on a grey one; the arrow in full colour.  Open
-            # (state on): ring and arrow in the highlight colour
+            # button and shows on a grey one; the arrow the same way but
+            # stronger (gui.timage.cbtn.arrow_mix): a grey that suits light
+            # and dark buttons, not the icon palette's accent.  Open (state
+            # on): ring and arrow in the highlight colour
             text = OV.GetParam('gui.timage.cbtn.font_colour')
             text = text.rgb if text is not None else ((0, 0, 0) if light else (255, 255, 255))
-            mix = min(1.0, max(0.0, float(auto('ring_mix', 0.65, 0.45))))
-            ring_colour = tuple(int(round(b + (f - b) * mix)) for b, f in zip(back, text[:3]))
-            arrow_colour = layers['arrow_colour']
+
+            def towards_text(name, on_light, on_dark):
+              mix = min(1.0, max(0.0, float(auto(name, on_light, on_dark))))
+              return tuple(int(round(b + (f - b) * mix)) for b, f in zip(back, text[:3]))
+            ring_colour = towards_text('ring_mix', 0.65, 0.45)
+            arrow_colour = towards_text('arrow_mix', 0.8, 0.75)
             if state in ('on', 'hoveron'):
               ring_colour = arrow_colour = OV.GetParam('gui.html.highlight_colour').rgb
             if image.mode != 'RGBA':

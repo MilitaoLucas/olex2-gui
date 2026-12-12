@@ -12,7 +12,8 @@ colours: `spy.gui.theme.designer()`).  The code is in `util/pyUtil/gui/theme`
 | the **drawing** of an icon | `etc/gui/images/src/icons/<name>.svg` | run `build_icons.py` (DevTools plugin) |
 | **add** an icon | new `<name>.svg` here + a cell in `LAYOUT` in `util/pyUtil/gui/theme/flaticons.py` + `iconIndex` in `PilTools.make_icon_items` | run `build_icons.py` (DevTools plugin) |
 | which **colour** a part of one icon gets (e.g. delete in red) | the role override in `LAYOUT` (`flaticons.py`), e.g. `'delete': (6, 0, {'acc': 'red'})` | restart / switch icons |
-| the **colours** for everybody | `gui.icons` defaults in `gui.params` (None = skin colour) | |
+| the **colours** for everybody | `gui.icons` defaults in `gui.params` (None = skin colour); on a dark panel `gui.icons.dark` instead, which never falls back to the light values | |
+| the colours of one **look of a theme** | `icons.*` / `icons.dark.*` keys in the look's `gui` in `etc/themes/<name>/theme.json` (designer: switch the look, set, Save) | switch look |
 | the colours of **one skin** | an `icons { ... }` block inside `gui { }` in `etc/skins/<skin>.phil` (the designer's *Show as phil* prints it) | change skin |
 | hover / pressed look of the action buttons | `STATE_OVERRIDES` in `flaticons.py` | |
 | frame round the toolbar icons | `toolbar_border` in `gui/theme/icons.py`; highlight colouring in `PilTools.icon_items` | |
