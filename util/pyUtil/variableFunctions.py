@@ -596,7 +596,10 @@ def OnStructureLoaded(previous):
     #gui.skin.change_bond_colour()
   if olx.FileExt().lower() in ('cif', 'oxm'):
     import History
-    History.tree = None
+    if olx.FileExt().lower() == 'cif' and OV.GetParam('user.refinement.refine_cif_in_place', False):
+      History.hist.load_cif_history()
+    else:
+      History.tree = None
   elif previous != OV.FileFull() or OV.IsClientMode():
     import History
     History.hist.loadHistory()

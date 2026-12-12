@@ -120,8 +120,9 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     ins_header.delete(param)
     #olx.xf.rm.ClearParams(param)
 
-  def GetHeaderParam(self, param, default=None):
-    return ins_header.get(param, default)
+  def GetHeaderParam(self, param, default=None, src=None):
+    """src: a stored header text (e.g. from a History node) to read instead of the loaded file's"""
+    return ins_header.get(param, default, src=src)
 
   def GetParam(self, variable, default=None, get_list=False):
     retVal = default

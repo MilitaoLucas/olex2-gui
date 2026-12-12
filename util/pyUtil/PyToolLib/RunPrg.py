@@ -1068,6 +1068,9 @@ def AnalyseRefinementSource():
   res_file_name = olx.file.ChangeExt(file_name, 'res')
   hkl_file_name = olx.file.ChangeExt(file_name, 'hkl')
   if olx.IsFileType('cif') == 'true':
+    import cif_refine
+    if cif_refine.switched_on():
+      return cif_refine.start()
     if os.path.exists(ins_file_name) or os.path.exists(res_file_name):
       OV.Reap(ins_file_name)
       hkl_file_name = os.path.join(os.getcwd(), hkl_file_name)
@@ -1117,9 +1120,24 @@ OV.registerFunction(run_auto_vss, False, 'runprg')
 
 def do_refine():
   # the refine macro's closing html.Update shows the "finished" notification
-  rpg = RunRefinementPrg(update_html=False)
-  if not rpg.terminate:
-    rpg.deal_with_Z_score()
+  import cif_refine
+  if not cif_refine.refining():
+    rpg = RunRefinementPrg(update_html=False)
+    if not rpg.terminate:
+      rpg.deal_with_Z_score()
+    return
+  # a CIF refined in place: the result goes back into it, and it is loaded again whatever happens
+  refined = False
+  OV.paramStack.push('snum.refinement.cifmerge_after_refinement')
+  try:
+    OV.SetParam('snum.refinement.cifmerge_after_refinement', True)
+    rpg = RunRefinementPrg(update_html=False)
+    if not rpg.terminate:
+      rpg.deal_with_Z_score()
+    refined = not rpg.terminate and getattr(rpg, 'R1', 'n/a') != 'n/a'
+  finally:
+    OV.paramStack.pop(1)
+    cif_refine.finish(refined)
 
 OV.registerFunction(AnalyseRefinementSource)
 OV.registerFunction(RunRefinementPrg)

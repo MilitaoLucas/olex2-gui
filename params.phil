@@ -1717,6 +1717,9 @@ user
       .type = bool
     client_mode = False
       .type = bool
+    refine_cif_in_place = False
+      .type = bool
+      .help = "Refine a loaded CIF and write the result back into it (experimental)"
     shelxl_convergence = 0.000
       .type = float
     shelxl_convergence_use = True

@@ -435,6 +435,7 @@ class initpy_funcs():
       self.olx.stopwatch.exec("import gui.proto")
       self.olx.stopwatch.exec("import gui.symdisorder")
       self.olx.stopwatch.exec("import gui.symsnap")
+      self.olx.stopwatch.exec("import gui.lanes")
       self.olx.stopwatch.exec("import gui.checking")
       self.olx.stopwatch.exec("import gui.fromoxm")
       self.olx.stopwatch.exec("import gui.login")

@@ -472,6 +472,10 @@ class NSA2Folder(PT):
            "Their tables, logs and wavefunctions are removed for good."
            % (len(marked), "s" if len(marked) > 1 else "", nsa2_runs.human_size(size),
               OV.StructureName()))
+    needed = self._needed_by_history(marked)
+    if needed:
+      msg += ("\n\n%d History %s refined against them: going back to %s will need a new calculation."
+              % (needed, "entries were" if needed > 1 else "entry was", "those" if needed > 1 else "it"))
     if olx.Alert("Delete NoSpherA2 runs", msg, "YN", False) != 'Y':
       return
     done = 0
@@ -486,6 +490,19 @@ class NSA2Folder(PT):
     self._marked = set()
     self._cache_key = None
     OV.UpdateHtml()
+
+  @staticmethod
+  def _needed_by_history(runs):
+    """How many History entries were refined against the tables of these runs."""
+    try:
+      import History
+      import history_lanes
+      if not History.tree:
+        return 0
+      return len({n.name for r in runs for n in history_lanes.entries_of_run(History.tree, r)})
+    except Exception as err:
+      _report(err, "look up the runs in the History")
+      return 0
 
   def marked_summary(self):
     """'n marked, size' for the Tidy row."""

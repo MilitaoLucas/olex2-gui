@@ -389,15 +389,17 @@ def add_tool_to_index(scope="", link="", path="", location="", before="", filety
       u = ""
       # splitlines: the index is written back below with \n only, so a second tool would otherwise see the whole
       # index as one line and land at the very top of the tab (above the solve/refine toolbar)
+      placed = False   # once, before the first match: "history" is also in the name of History Lanes
       for line in txt.strip().splitlines():
         if not line:
           continue
         li = line
         if r"<!-- #include" not in line:
           li = ""
-        if "%s-%s" % (location, before) in line:
-          u += "%s\n%s\n" % (t, li)
-        elif before in line:
+        if placed:
+          u += "%s\n" % line.strip()
+        elif "%s-%s" % (location, before) in line or before in line:
+          placed = True
           u += "%s\n%s\n" % (t, li)
         else:
           u += "%s\n" % line.strip()

@@ -54,6 +54,53 @@ class HistoryFiles(object):
     self.from_list([hkl_name, res_name, data_base + "_dyn.cif_cap"] +
                    [data_base + e for e in manu_cif_exts])
 
+class CifHistoryFiles(object):
+  """What a History node keeps of a CIF data block when the structure is refined straight from its CIF (in
+  place): the whole block without its reflections (so Revert gives back a CIF that agrees with itself), the
+  embedded instructions as the node's .res (so everything that reads node.res works as before), and the
+  reflections, which the tree stores once per set, as it does with .hkl files."""
+
+  def __init__(self, cif_path, block_name):
+    import cif_block
+    text = cif_block.read_cif(cif_path)
+    block = cif_block.get_block(text, block_name)
+    kept, refl = cif_block.split_reflections(block)
+    enc = lambda t: t.encode('utf-8', 'surrogateescape')
+    self.cif_path, self.block_name = cif_path, block_name
+    self.block_data = enc(kept)
+    self.res_data = enc(cif_block.embedded_res(block) or '')
+    self.hkl_data = enc(refl) if refl is not None else None
+    self.hkl_digest = 'cif-' + cif_block.reflections_digest(block) if refl is not None else None
+    self.hkl = self.dyn = self.res = self.cif_od = None
+    self.hkl_ext, self.cif_od_ext = ".hkl", ".cif_od"
+    self.files = [cif_path]   # saveOriginals keeps the CIF as it was
+
+
+def cif_in_place_allowed(cif_path, block_name, history_path):
+  """(True, '') when the structure may be refined in its CIF, in place: Olex2 wrote the block and keeps a
+  History for it; else (False, why). A CIF from elsewhere (CCDC download, a received manuscript) is never
+  changed: it gets a working copy first."""
+  import cif_block
+  try:
+    block = cif_block.get_block(cif_block.read_cif(cif_path), block_name)
+  except (OSError, cif_block.CifBlockError) as e:
+    return False, str(e)
+  if not cif_block.made_by_olex2(block) and not is_working_copy(cif_path):
+    return False, "data_%s was not written by Olex2 (_audit_creation_method)" % block_name
+  copy = os.path.splitext(cif_path)[0] + '_olex2.cif'
+  if os.path.exists(copy):
+    # the History is named after the block: in a CIF with several it may be the working copy's
+    return False, "it is refined in its working copy %s" % os.path.basename(copy)
+  if not os.path.exists(history_path):
+    return False, "Olex2 has no History for data_%s" % block_name
+  return True, ''
+
+
+def is_working_copy(cif_path):
+  """A copy Olex2 made to refine a CIF it did not write (cif_refine.start)."""
+  return cif_path.lower().endswith('_olex2.cif')
+
+
 class History(ArgumentParser):
   def __init__(self):
     super(History, self).__init__()
@@ -73,16 +120,25 @@ class History(ArgumentParser):
     self.rename = OV.FindValue('rename')
     self.his_file = None
 
-  def create_history(self, solution=False, label=None):
+  def create_history(self, solution=False, label=None, work=None):
     self._getItems()
     self.solve = solution
     global tree
     if not tree:
       tree = HistoryTree()
-    # don't attempt to make a history if a cif is loaded
-    if os.path.splitext(self.filefull)[-1].lower() == '.cif' or OV.IsClientMode():
+    if OV.IsClientMode():
       return
-    files = HistoryFiles(OV.HKLSrc(), self.filefull)
+    if os.path.splitext(self.filefull)[-1].lower() == '.cif':
+      # refined straight from the CIF: only an Olex2 CIF, and the node keeps its data block
+      block_name = olx.xf.DataName(olx.xf.CurrentData())
+      ok, why = cif_in_place_allowed(self.filefull, block_name, self.history_filepath)
+      if not ok:
+        print("No History entry for this CIF: %s" % why)
+        return
+      files = CifHistoryFiles(self.filefull, block_name)
+      files.work = work
+    else:
+      files = HistoryFiles(OV.HKLSrc(), self.filefull)
     if self.solve or not tree.children:
       tree.add_top_level_node(files, is_solution=True, label=label)
     if not self.solve:
@@ -222,6 +278,8 @@ class History(ArgumentParser):
             zout.write(fn, filename + e, zipfile.ZIP_DEFLATED)
 
   def revert_to_original(self):
+    if os.path.splitext(OV.FileFull())[1].lower() == '.cif':
+      return self._revert_cif_to_original()
     node = tree._full_index.get(OV.FileName())
     self.revert_history(node.children[0].name)
 
@@ -229,6 +287,12 @@ class History(ArgumentParser):
     node = tree._full_index.get(node_index)
     assert node is not None
     if node.is_root or node == tree.active_node:
+      return
+    if os.path.splitext(OV.FileFull())[1].lower() == '.cif':
+      return self._revert_cif(node)
+    if getattr(node, 'cif_block', None) is not None:
+      # its reflections are kept as the CIF's loop, nothing to write into an .hkl
+      print("This History entry was made from the CIF, not from a .res file: load the CIF to go back to it.")
       return
     tree.active_node = node
     node.set_params()
@@ -295,9 +359,139 @@ class History(ArgumentParser):
     except AttributeError:
       node.cif_od = None
 
+    restore_tsc(node, filepath, filename)
     olx.File() ## needed to make new .ins file
     if OV.HasGUI() and original_sg != olex.f("sg()"):
       olex.m("spy.run_skin sNumTitle")
+
+  def _revert_cif(self, node):
+    """Revert with the structure's CIF loaded: its data block goes back to what the node kept (the whole
+    block, reflections included), written in place; the other blocks of the file are not touched."""
+    import cif_block
+    kept = getattr(node, 'cif_block', None)
+    if kept is None:
+      print("This History entry was made from a .res file, not from the CIF: "
+            "load the .res to go back to it.")
+      return
+    cif_path = OV.FileFull()
+    block_name = getattr(node, 'cif_block_name', None) or olx.xf.DataName(olx.xf.CurrentData())
+    block = zlib.decompress(kept).decode('utf-8', 'surrogateescape')
+    refl = None
+    if node.hkl is not None:
+      refl = decompressFile(tree.getHklData(node)).decode('utf-8', 'surrogateescape')
+    block = cif_block.join_reflections(block, refl)
+    tree.active_node = node
+    node.set_params()
+    cif_block.write_block(cif_path, block_name, block)
+    try:
+      if node.phil:
+        phil_fn = os.path.join(OV.StrDir(), OV.ModelSrc()) + ".phil"
+        with open(phil_fn, "wb") as out:
+          out.write(zlib.decompress(node.phil))
+    except AttributeError:
+      node.phil = None
+    self.saveHistory()   # before loading, which may read it again
+    self._reload_cif(cif_path)
+    import cif_refine
+    restore_tsc(node, *cif_refine.work_place())
+
+  @staticmethod
+  def _reload_cif(cif_path):
+    i = int(olx.xf.CurrentData())
+    OV.Reap('%s#%d' % (cif_path, i) if i else cif_path, no_save=True)
+
+  def cif_history_path(self):
+    self._getItems()
+    return self.history_filepath
+
+  def load_cif_history(self):
+    """With a CIF loaded: its History, when there is one. None is made here, a CIF is mostly only looked at."""
+    global tree
+    self._getItems()
+    if not self.strdir or not os.path.exists(self.history_filepath):
+      tree = None
+      return
+    if tree is not None and getattr(tree, 'path', None) == self.history_filepath:
+      return   # the same one, as it is in memory
+    tree = variableFunctions.unPickle(self.history_filepath)
+    if tree is None or getattr(tree, 'name', None) != OV.ModelSrc() or tree.active_node is None:
+      tree = None
+      return
+    tree.upgrade()
+    tree.path = self.history_filepath
+
+  def start_from_cif(self):
+    """Before the first refinement of a CIF, or after it was changed elsewhere: its state becomes an entry, so
+    that there is a way back to it. It carries on from the current entry when that holds the same instructions,
+    else it starts a new branch. True when the state is in the History."""
+    global tree
+    self._getItems()
+    cif_path = OV.FileFull()
+    files = CifHistoryFiles(cif_path, olx.xf.DataName(olx.xf.CurrentData()))
+    if tree is None:
+      self.load_cif_history()
+    if tree is None:
+      if os.path.exists(self.history_filepath):
+        print("The History of this structure cannot be read: %s" % self.history_filepath)
+        return False
+      tree = HistoryTree()
+    active = tree.active_node
+    if active is not None:
+      kept = getattr(active, 'cif_block', None)
+      if kept is not None and zlib.decompress(kept) == files.block_data:
+        return True
+    words = lambda t: t.replace(b'REM', b' ').split()
+    if active is not None and active.res is not None and words(decompressFile(active.res)) == words(files.res_data):
+      tree.add_node(files)
+    else:
+      tree.add_top_level_node(files, is_solution=True, label='From %s' % os.path.basename(cif_path))
+    tree.path = self.history_filepath
+    self.saveHistory()
+    return True
+
+  def write_refined_cif_block(self, block_text, label=None, work=None):
+    """The one way a refinement result goes into the loaded CIF (in place): keeps the CIF as Olex2 first
+    found it (originals/, before the first such write), replaces the structure's data block (the other
+    blocks stay as they are), then makes the History entry for the new state. work: (folder, name) the
+    refinement ran in, where its NoSpherA2 table is. Returns the entry's name, or
+    None when this CIF may not be changed (not Olex2's, or no History for it)."""
+    import cif_block
+    self._getItems()   # sets history_filepath
+    cif_path = OV.FileFull()
+    block_name = olx.xf.DataName(olx.xf.CurrentData())
+    ok, why = cif_in_place_allowed(cif_path, block_name, self.history_filepath)
+    if not ok:
+      print("The CIF is not changed: %s" % why)
+      return None
+    if not os.path.exists(os.path.join(OV.StrDir(), "originals", os.path.basename(cif_path))):
+      saveOriginals(CifHistoryFiles(cif_path, block_name))
+    cif_block.write_block(cif_path, block_name, block_text)
+    return self.create_history(label=label, work=work)
+
+  def _revert_cif_to_original(self):
+    """With a CIF loaded: the structure's data block goes back to what it was before Olex2 first refined in
+    the CIF. saveOriginals kept that file as originals/<name>.cif (later copies get _1, _2 ...); only this
+    block is written back, the other blocks of the file are not touched."""
+    import cif_block
+    cif_path = OV.FileFull()
+    original = os.path.join(OV.StrDir(), "originals", os.path.basename(cif_path))
+    if not os.path.exists(original):
+      print("No original of %s is kept: it has not been refined in place." % os.path.basename(cif_path))
+      return
+    block_name = olx.xf.DataName(olx.xf.CurrentData())
+    block = cif_block.get_block(cif_block.read_cif(original), block_name)
+    cif_block.write_block(cif_path, block_name, block)
+    if tree is not None:
+      kept, _ = cif_block.split_reflections(block)
+      kept = kept.encode('utf-8', 'surrogateescape')
+      for node in tree.link_table:
+        data = getattr(node, 'cif_block', None)
+        if data is not None and zlib.decompress(data) == kept:
+          tree.active_node = node   # the History shows where the CIF is now
+          break
+      self.saveHistory()
+    print("data_%s is back as Olex2 first found it (%s)." % (block_name, original))
+    self._reload_cif(cif_path)
 
   def saveHistory(self):
     if tree == None: # cif is loaded or no history
@@ -377,6 +571,52 @@ OV.registerFunction(hist.saveHistory)
 OV.registerFunction(hist.loadHistory)
 
 
+def describe_tsc(files):
+  """For a new entry: which NoSpherA2 table it was refined against, None without NoSpherA2. Never the reason
+  for a missing entry."""
+  try:
+    if not OV.IsNoSpherA2():
+      return None
+    import history_lanes
+    # refined from a CIF: the table is in the working folder
+    folder, name = getattr(files, 'work', None) or (OV.FilePath(), OV.FileName())
+    return history_lanes.describe_table(folder, name)
+  except Exception as err:
+    print("The NoSpherA2 table could not be noted in the History: %s" % err)
+    if hasattr(sys, '_wing_debugger'):
+      raise
+    return None
+
+
+def restore_tsc(node, folder, name):
+  """After going back to an entry: the NoSpherA2 table it was refined against becomes the one in use again, so
+  that model and table fit. The table in use now goes to the NoSpherA2 history, where nothing is lost."""
+  table = getattr(node, 'tsc', None)
+  if not table:
+    return
+  try:
+    import history_lanes
+    runs = history_lanes.nsa2_runs()
+    if runs is None:
+      return
+    found = runs.scan(folder, name)
+    run = history_lanes.find_run(table, found)
+    level = history_lanes.level_text(table['level'])
+    if run is None:
+      olx.Echo("The NoSpherA2 table of this entry (%s) is no longer in the NoSpherA2 history: it has to be "
+               "calculated again before refining." % level, m="warning")
+      return
+    i = runs.active_index(found, folder, name)
+    if i is not None and found[i] is run:
+      return
+    runs.switch_to(folder, name, run)
+    print("The NoSpherA2 table of this entry (%s) is in use again." % level)
+  except Exception as err:
+    olx.Echo("The NoSpherA2 table of this entry could not be brought back: %s" % err, m="warning")
+    if hasattr(sys, '_wing_debugger'):
+      raise
+
+
 class Node(object):
   is_root = False
   link_table = []
@@ -412,14 +652,25 @@ class Node(object):
     self.cif_od = None
     self.cif_od_ext = ".cif_od"
     self.hkl_ext = ".hkl"
+    self.cif_block = None        # refined from a CIF: its data block without reflections (CifHistoryFiles)
+    self.cif_block_name = None
+    self.time = time.time()
+    self.kept = False            # named and starred by the user (History Lanes)
+    self.tsc = describe_tsc(files)   # the NoSpherA2 table refined against (history_lanes.describe_table)
 
     if files:
+      if getattr(files, 'hkl_data', None) is not None:
+        self.hkl = files.hkl_digest
       if files.hkl:     self.hkl, self.hkl_ext = digestPath(files.hkl), files.hkl_ext
       if files.dyn:     self.dyn = digestPath(files.dyn)
       if files.cif_od:  self.cif_od, self.cif_od_ext = digestPath(files.cif_od), files.cif_od_ext
 
     if history_leaf is None:
-      if files.res:
+      if getattr(files, 'res_data', None) is not None:
+        self.res = zlib.compress(files.res_data, 6)
+        self.cif_block = zlib.compress(files.block_data, 6)
+        self.cif_block_name = files.block_name
+      elif files.res:
         self.res = compressFile(files.res)
 
       if self.is_solution:
@@ -538,6 +789,11 @@ class HistoryTree(Node):
     self.next_sol_num = 1
 
   def _updateData(self, node: Node, files: HistoryFiles):
+    if getattr(files, 'hkl_data', None) is not None and node.hkl is not None:
+      # reflections from a CIF block: stored once, under the digest of the data itself
+      if node.hkl not in self.hklFiles:
+        self.hklFiles[node.hkl] = zlib.compress(files.hkl_data, 6)
+      self.hklFilesMap.setdefault(node.hkl, node.hkl)
     if node.hkl is not None and node.hkl not in self.hklFiles:
       full_md = self.hklFilesMap.get(node.hkl, None)
       if full_md is None:
@@ -565,7 +821,7 @@ class HistoryTree(Node):
     if label is None:
       label = 'Solution %s' %self.next_sol_num
       self.next_sol_num += 1
-    name = hashlib.md5(time.asctime(time.localtime()).encode('utf-8')).hexdigest()
+    name = _node_name()
     node = Node(self.link_table, name, files, label=label,
                 is_solution=is_solution, primary_parent_node=self)
     self.children.append(node)
@@ -576,7 +832,7 @@ class HistoryTree(Node):
     return self.active_child_node.name
 
   def add_node(self, files: HistoryFiles):
-    ref_name = hashlib.md5(time.asctime(time.localtime()).encode()).hexdigest()
+    ref_name = _node_name()
     node = Node(self.link_table, ref_name, files,
                 primary_parent_node=self.active_node)
     self.active_node.active_child_node = node
@@ -712,6 +968,14 @@ class HistoryTree(Node):
     print("History has been upgraded in: %.2f ms" %((time.time() - start_time)*1000))
     print("History contains %s HKL file(s), %s cif_od files and %s nodes" %(
       len(self.hklFiles),len(self.cif_odFiles),len(self._full_index)))
+
+
+def _node_name():
+  """A new node's name: 32 hex digits as before, but unique. It was the md5 of time.asctime(), which counts
+  in whole seconds: two refinements within one second gave two nodes one name, and the second could not be
+  found by it (_full_index keeps the first)."""
+  import uuid
+  return uuid.uuid4().hex
 
 
 def index_node(node, full_index):

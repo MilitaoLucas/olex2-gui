@@ -37,3 +37,17 @@ When this box is ticked, an abbreviated version of the history tree will be disp
 
 ## Popout
 Click this link to open a large pop-up window containing the history tree.
+
+# History Lanes
+Every refinement is a small square, coloured by its R1 value. The squares are sorted into lanes, one for each way of refining the structure: IAM or NoSpherA2 (with its program, method, basis set, charge and multiplicity), Kinematic or N-Beam for electron data, and with or without a solvent mask. Olex2 starts a lane by itself with the first refinement after a change; going back to a way used before continues its lane.
+
+**Click a square** to go back to that refinement. For a NoSpherA2 refinement, the table (.tsc) it was made with comes back, too.
+
+## Faded squares
+These were left behind: you went back to an earlier refinement and continued from there. They can still be clicked.
+
+## Solutions and data sets
+Each structure solution has its own lanes. Click its name to open or fold them. When the structure was refined against different data, each data set has its own heading.
+
+## Keep
+Gives the current refinement a name and a star. Click again to take the star away.
