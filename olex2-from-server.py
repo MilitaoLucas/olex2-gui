@@ -9,6 +9,11 @@ binary, but only when the server build differs from the local one.
 The build stamp (git hash + date, as olx.GetCompilationInfo() reports it) is
 read from the binaries themselves: it is stored as '<8 hex>\\0...<yyyy.mm.dd>\\0'.
 olex2_dev.exe is a copy of olex2.dll.
+
+The server builds against Python 3.8. When this tree runs the 3.13 build
+(olex2_dev.exe from Olex2-next, see olex2-from-next.py), the server build is
+compared with and installed as olex2_dev38.exe only, so it never replaces the
+3.13 olex2.dll / olex2_dev.exe.
 """
 import sys, os
 import platform
@@ -33,6 +38,7 @@ else:
 base_dir = os.path.dirname(os.path.abspath(__file__))
 dll_name = "olex2.dll"
 dev_name = "olex2_dev.exe"
+dev38_name = "olex2_dev38.exe"
 
 stamp_re = re.compile(rb'([0-9a-f]{8})\x00+(\d{4}\.\d{2}\.\d{2})\x00')
 
@@ -50,6 +56,14 @@ def file_stamp(path):
     return None
   with open(path, 'rb') as f:
     return build_stamp(f.read())
+
+
+def links_python38(path):
+  """True when the binary at path is a Python 3.8 build (or is missing)."""
+  if not os.path.exists(path):
+    return True
+  with open(path, 'rb') as f:
+    return re.search(rb'python38\.dll', f.read(), re.I) is not None
 
 
 def describe(stamp):
@@ -74,9 +88,15 @@ if __name__ == '__main__':
 
   dll_path = os.path.join(base_dir, dll_name)
   dev_path = os.path.join(base_dir, dev_name)
+  if links_python38(dev_path):
+    targets = [dll_path, dev_path]
+  else:  # tree runs the 3.13 build: the 3.8 server build goes aside
+    dev_name = dev38_name
+    dev_path = os.path.join(base_dir, dev38_name)
+    targets = [dev_path]
   local = file_stamp(dev_path)
   print("Local  %-14s %s" % (dev_name, describe(local)))
-  local_dll = file_stamp(dll_path)
+  local_dll = file_stamp(dll_path) if dll_path in targets else local
   if local_dll != local:
     print("Local  %-14s %s" % (dll_name, describe(local_dll)))
 
@@ -136,9 +156,9 @@ if __name__ == '__main__':
     print("Different builds; run without --check to install the server build.")
     sys.exit(2)
 
-  ok = install(server_data, dll_path) and install(server_data, dev_path)
+  ok = all(install(server_data, t) for t in targets)
   if not ok:
     sys.exit(1)
-  print("Installed %s as %s and %s in %s" % (describe(server), dll_name,
-    dev_name, base_dir))
+  print("Installed %s as %s in %s" % (describe(server),
+    " and ".join(os.path.basename(t) for t in targets), base_dir))
   print("Restart Olex2 to use it.")

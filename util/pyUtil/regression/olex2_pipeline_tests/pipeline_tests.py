@@ -110,9 +110,13 @@ class Suite(object):
     backend's tsc and its refined res, so the baseline the aspherical result
     was compared against had already had form factors applied.
     """
-    src = os.path.join(OV.BaseDir(), "samples", name)
-    if not os.path.isdir(src):
-      raise SkipTest("no sample %r" % name)
+    # 'samples' in a development build, 'sample_data' in an installed Olex2
+    for folder in ("samples", "sample_data"):
+      src = os.path.join(OV.BaseDir(), folder, name)
+      if os.path.isdir(src):
+        break
+    else:
+      raise SkipTest("no sample %r (looked in samples/ and sample_data/)" % name)
     dst = os.path.join(self.scratch, name)
     if os.path.isdir(dst):
       shutil.rmtree(dst, ignore_errors=True)
