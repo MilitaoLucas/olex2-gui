@@ -514,6 +514,41 @@ class History(ArgumentParser):
     make_history_bars()
     return True
 
+  def note_z(self):
+    """The Z score and R gap of the Z test, into the current entry: the test runs after the entry was stored, and
+    the next refinement clears them from the header."""
+    import history_lanes
+    node = tree.active_node if tree else None
+    if node is None or node.is_solution or not OV.IsEDData() or not os.path.exists(OV.FileFull()):
+      return False
+    try:
+      z = float(OV.GetHeaderParam('ED.z.value', 0))
+    except (TypeError, ValueError):   # 'ED': no test made
+      return False
+    if not z or OV.GetHeaderParam('ED.z.refine_after_inversion', 'False').lower() == 'true':
+      return False   # both hands refined: the test does not say which entry it kept
+    stored = history_lanes._text(node.res)
+    made_with = history_lanes.ed_settings(stored)
+    if not made_with:
+      return False
+    try:
+      gap = float(OV.GetHeaderParam('ED.z.deltaR1', ''))
+    except (TypeError, ValueError):
+      gap = None
+    old, own = getattr(node, 'ed_z', None), history_lanes.z_header(stored)
+    if old and (abs(old['z']), old['gap']) == (abs(z), gap):
+      return False
+    if own and own == (z, gap):   # gone back to an entry: that is the test of the one before it
+      return False
+    with open(OV.FileFull(), errors='replace') as f:
+      now = f.read()
+    tested = history_lanes.ed_settings(now)
+    if not tested or any(tested[k] != made_with[k] for k in ('n', 'p')):
+      return False   # a test with other settings, e.g. after a refinement that failed
+    node.ed_z = dict(z=z, gap=gap, inverted=history_lanes.inverted(stored, now))
+    self.saveHistory()
+    return True
+
   def saveHistory(self):
     if tree == None: # cif is loaded or no history
       return

@@ -9,15 +9,28 @@
 <!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->
 
 <!-- #include tool-row gui/blocks/tool-row.htm;name=History_Lanes_2;1; -->
-  <td ALIGN='left' width='80%'>
+  <td ALIGN='left' width='100%'>
   $spy.gui.lanes.current_text()
   </td>
+<!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->
+
+<!-- #include tool-row gui/blocks/tool-row.htm;name=History_Lanes_3;1; -->
+  <td ALIGN='left' width='15%'><b>Name</b></td>
+  $+
+  html.Snippet("gui/snippets/input-text-td",
+  "name=HISTORY_LANES_NAME",
+  "td1=<td ALIGN='left' width='60%'>",
+  "value=spy.gui.lanes.current_name()",
+  "onchange=spy.gui.lanes.name(html.GetValue('~name~'))",
+  "onleave=spy.gui.lanes.name(html.GetValue('~name~'))"
+  )
+  $-
   $+
   html.Snippet(GetVar(default_link),
-  "value=Keep",
-  "name=HISTORY_LANES_KEEP",
-  "onclick=spy.gui.lanes.keep()",
-  "td1=<td ALIGN='right' width='20%'>"
+  "value=spy.gui.lanes.star_text()",
+  "name=HISTORY_LANES_STAR",
+  "onclick=spy.gui.lanes.star()",
+  "td1=<td ALIGN='right' width='25%'>"
   )
   $-
 <!-- #include row_table_off gui/blocks/row_table_off.htm;1; -->

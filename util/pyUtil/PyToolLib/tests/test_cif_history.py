@@ -17,6 +17,7 @@ import types
 import unittest
 import zlib
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTOOLLIB = os.path.dirname(HERE)
@@ -358,6 +359,40 @@ class FromCif(CifHistory):
     self.write(block_x('0.5'))
     self.assertTrue(self.start())
     self.assertTrue(History.tree.active_node.is_solution)    # changed elsewhere: a new one
+
+
+class NoteZ(unittest.TestCase):
+  """The Z test runs after the entry was stored: History.note_z puts its result there."""
+  RES = ('C1 1 %s 0.2 0.3 11 0.02\nREM <olex2.extras>\nREM <ED <refinement beam_n="%s" method="N-Beam"> %s>\n'
+         'REM </olex2.extras>\n')
+
+  def note(self, header, model=('0.1', '20', ''), stored=('0.1', '20', '')):
+    node = types.SimpleNamespace(is_solution=False, res=zlib.compress((self.RES % stored).encode()))
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+    fn = os.path.join(d, 'x.res')
+    with open(fn, 'w') as f:
+      f.write(self.RES % model)
+    ov = types.SimpleNamespace(IsEDData=lambda: True, FileFull=lambda: fn,
+                               GetHeaderParam=lambda k, default=None: header.get(k, default))
+    h = types.SimpleNamespace(saveHistory=lambda: None)
+    with mock.patch.object(History, 'OV', ov), \
+         mock.patch.object(History, 'tree', types.SimpleNamespace(active_node=node)):
+      History.History.note_z(h)
+    return getattr(node, 'ed_z', None)
+
+  def test_noted(self):
+    h = {'ED.z.value': '16.5', 'ED.z.deltaR1': '5.62'}
+    self.assertEqual(self.note(h), dict(z=16.5, gap=5.62, inverted=False))
+    self.assertTrue(self.note(h, model=('-0.1', '20', ''))['inverted'])
+
+  def test_not_noted(self):
+    h = {'ED.z.value': '16.5', 'ED.z.deltaR1': '5.62'}
+    self.assertIsNone(self.note({'ED.z.value': 'ED'}))
+    self.assertIsNone(self.note({}))
+    self.assertIsNone(self.note(dict(h, **{'ED.z.refine_after_inversion': 'True'})))
+    self.assertIsNone(self.note(h, model=('0.1', '30', '')))                             # tested with other settings
+    self.assertIsNone(self.note(h, stored=('0.1', '20', '<z "16.5" deltaR1="5.62">')))   # gone back to this entry
 
 
 if __name__ == '__main__':

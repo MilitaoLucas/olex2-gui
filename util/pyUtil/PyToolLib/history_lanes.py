@@ -96,6 +96,63 @@ def ed_method(res):
   return method, fields.get('beam_n') if method.startswith('N-Beam') else None
 
 
+N_DEFAULT = P_DEFAULT = '10'   # Olex2 writes N and P into the .res only when they are not the default
+
+
+def ed_settings(res):
+  """{'edt', 'edt_refined', 'n', 'p', 'n_default', 'p_default'} of a dynamical refinement; None for any other."""
+  method, n = ed_method(res)
+  if not method.startswith('N-Beam'):
+    return None
+  m = re.search(r'<thickness\s+"([^"]*)"', _extras(res))
+  p = _header(res, 'int').get('n_points')
+  return dict(edt=_float(m.group(1)) if m else None, edt_refined=_header(res, 'thickness').get('grad') == 'true',
+              n=n or N_DEFAULT, p=p or P_DEFAULT, n_default=not n, p_default=not p)
+
+
+def z_header(res):
+  """(Z score, R gap in %) in the header of a .res, or None. They belong to the model the test was made with, and
+  not when it refined both hands: then nothing says which of those entries was kept."""
+  z = _header(res, 'z')
+  m = re.search(r'<z\s+"([^"]*)"', _extras(res))
+  value = _float(m.group(1)) if m else None
+  if not value or z.get('refine_after_inversion') == 'true':
+    return None
+  return value, _float(z.get('deltaR1'))
+
+
+def reflections_used(res):
+  """The number of reflections behind the R1 of all data, as olex2.refine and SHELXL note it; None without."""
+  m = re.search(r'for all\s+(\d+)\s+data', res)
+  return int(m.group(1)) if m else None
+
+
+def _places(res):
+  return {m.group(1).upper(): tuple(float(v) % 10 for v in m.groups()[1:]) for m in
+          re.finditer(r'^([A-Za-z]{1,2}\w*)\s+\d+\s+(-?\d*\.\d+)\s+(-?\d*\.\d+)\s+(-?\d*\.\d+)\s', res, re.M)}
+
+
+def inverted(a, b):
+  """True when the model in the .res b is not where it is in a: the Z test took the other hand."""
+  a, b = _places(a), _places(b)
+  off = sorted(max(abs(x - y) for x, y in zip(a[k], b[k])) for k in a if k in b)
+  return bool(off) and off[len(off) // 2] > 0.02
+
+
+def z_result(table, node, info_of):
+  """dict(z, gap, inverted) of the Z test made with this entry, or None. Olex2 makes the test after it stored the
+  entry: new entries have it in node.ed_z (History.note_z), older ones only in the header of the next one."""
+  if getattr(node, 'ed_z', None):
+    return node.ed_z
+  own = info_of(node)['z']
+  for i in node._children:
+    child = table[i]
+    found = None if child.is_solution else info_of(child)['z']
+    if found and found != own:
+      return dict(z=found[0], gap=found[1], inverted=inverted(_text(node.res), _text(child.res)))
+  return None
+
+
 def wavelength(res):
   m = re.search(r'^CELL\s+(\S+)', res, re.M | re.I)
   try:
@@ -127,6 +184,7 @@ def features(extras):
                                           ('DISP', 'DISP not refined')) if off not in extras)
 
 
+PART = 0.9      # fewer of the lane's latest reflections than this: not compared with the others
 LOOP_MAX = 5   # a longer one is work on the structure, not a trial
 
 
@@ -230,17 +288,19 @@ def entry_info(node):
   hkl = re.split(r'[\\/]+', hkl.group(1))[-1] if hkl else ''
   return dict(electrons=wl is not None and wl < ELECTRON_WAVELENGTH, ed=method, beams=beams,
               mask=bool(re.search(r'^ABIN\b', res, re.M)) or phil_value(phil, 'use_solvent_mask') == 'True',
+              dyn=ed_settings(res) if own else None, z=z_header(res) if own else None, used=reflections_used(res),
               nsa2=nsa2, space_group=space_group(res), hkl=hkl, program=program, extras=model_extras(res))
 
 
 def solved_by(node):
   """'olex2.solve FLINT' for an entry that is a structure solution; '' for a start that was not solved here: a
   branch, a CIF, or the model that was there when the History began."""
-  if not re.match(r'Solution \d+$', node.label or ''):
+  label = getattr(node, 'first_label', None) or node.label or ''   # the user may have named it
+  if not re.match(r'Solution \d+$', label):
     return ''
   solved = getattr(node, 'solved', None)
   if solved is None:   # made before this was noted: the first one may be a model from elsewhere
-    solved = node.label != 'Solution 1'
+    solved = label != 'Solution 1'
   program, method = (getattr(node, a, None) or '' for a in ('program', 'method'))
   if not solved or program in ('', 'Unknown', 'Auto'):
     return ''
@@ -296,9 +356,9 @@ def build(tree, info_of=entry_info, goes_by=None):
   """The data sets of a History, in the order they came in:
 
     [dict(digest, name, active, solutions=
-      [dict(node, label, space_group, best, active, count, lanes=
-        [dict(key, label, best, last, active, loops, entries=
-          [dict(node, R1, wR2, info, faded, active, kept)])])])]
+      [dict(node, label, space_group, best, best_entry, active, count, lanes=
+        [dict(key, label, best, last, best_entry, active, loops, entries=
+          [dict(node, R1, wR2, info, z, faded, active, kept)])])])]
 
   info_of: entry_info, or a version of it that remembers. goes_by: from data_sets(), so that one measurement
   on two scales is one data set. Walks the table of nodes, never the tree itself:
@@ -320,7 +380,7 @@ def build(tree, info_of=entry_info, goes_by=None):
     sol = ds['solutions'].get(sol_i)
     if sol is None:
       s = table[sol_i]
-      sol = ds['solutions'][sol_i] = dict(node=s, label=s.label or 'Solution', space_group='', best=None,
+      sol = ds['solutions'][sol_i] = dict(node=s, label=s.label or 'Solution', space_group='', best=None, best_entry=None,
                                           active=False, count=0, lanes={})
     if info['space_group']:
       sol['space_group'] = info['space_group']   # the latest: it may change during the refinement
@@ -333,6 +393,7 @@ def build(tree, info_of=entry_info, goes_by=None):
                                              entries=[]))
     r1 = _float(node.R1)
     lane['entries'].append(dict(node=node, index=i, R1=r1, wR2=_float(node.wR2), info=info, faded=False,
+                                z=z_result(table, node, info_of) if info['dyn'] else None,
                                 active=node is active, kept=bool(getattr(node, 'kept', False))))
     lane['active'] = lane['active'] or node is active
     sol['count'] += 1
@@ -343,8 +404,9 @@ def build(tree, info_of=entry_info, goes_by=None):
       sol['lanes'] = list(sol['lanes'].values())
       for lane in sol['lanes']:
         _finish(table, lane)
-      r = [l['best'] for l in sol['lanes'] if l['best'] is not None]
-      sol['best'] = min(r) if r else None
+      r = [l['best_entry'] for l in sol['lanes'] if l['best_entry']]
+      sol['best_entry'] = min(r, key=lambda e: e['R1']) if r else None
+      sol['best'] = sol['best_entry']['R1'] if r else None
     out.append(ds)
   return out
 
@@ -362,7 +424,8 @@ def _reachable(tree):
 
 
 def _finish(table, lane):
-  """Fade what the lane's latest entry was not made from; find the side loops; best and last R1 of the others."""
+  """Fade what the lane's latest entry was not made from; find the side loops; best and last R1 of the others. The
+  best needs about as many reflections as the latest."""
   line, i = set(), lane['entries'][-1]['index']
   while i is not None and i not in line:
     line.add(i)
@@ -373,8 +436,13 @@ def _finish(table, lane):
   for a, b, _ in lane['loops']:
     if not any(e['active'] for e in lane['entries'][a:b + 1]):
       aside.update(range(a, b + 1))
-  r = [e['R1'] for n, e in enumerate(lane['entries']) if e['R1'] is not None and not e['faded'] and n not in aside]
-  lane['best'], lane['last'] = (min(r), r[-1]) if r else (None, None)
+  r = [e for n, e in enumerate(lane['entries']) if e['R1'] is not None and not e['faded'] and n not in aside]
+  used = r[-1]['info']['used'] if r else None
+  for e in lane['entries']:   # R1 of a part of the data is no better model
+    e['part'] = used if used and (e['info']['used'] or used) < PART * used else None
+  best = min([e for e in r if not e['part']], key=lambda e: (e['R1'], -e['index'])) if r else None
+  lane['best_entry'] = best
+  lane['best'], lane['last'] = (best['R1'], r[-1]['R1']) if r else (None, None)
 
 
 def reflections(data):
@@ -498,16 +566,14 @@ SAME_GEOMETRY = 0.1   # Eh of nuclear repulsion
 
 
 def wavefunctions(lanes, found):
-  """The latest refinement of every lane with the wavefunction behind its table, side by side:
+  """The best refinement of every lane (its latest without R values) with the wavefunction behind its table:
   [dict(entry, lane, run, energy, delta_kj, geometry, gap, s2, s2_ideal, spin_ok)]. delta_kj: above the lowest of
   those that can be compared (one level of theory, basis set and charge; the multiplicity may differ); geometry:
   False when it was computed for another geometry than that lowest one, which changes an energy by far more than
   the spin state does. spin_ok: <S**2> is near what the multiplicity asks for (None: not said)."""
   rows, same, runs = [], {}, nsa2_runs()
   for lane in lanes:
-    e = next((e for e in reversed(lane['entries']) if e['info']['nsa2']), None)
-    if e is None:
-      continue
+    e = lane.get('best_entry') or lane['entries'][-1]
     table = getattr(e['node'], 'tsc', None)
     run = find_run(table, found) if table else None
     row = dict(entry=e, lane=lane, run=run, delta_kj=None, geometry=True, spin_ok=None)

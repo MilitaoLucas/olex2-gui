@@ -922,6 +922,7 @@ class RunRefinementPrg(RunPrg):
     self.z_processed = True
     if not OV.IsEDData():  return False
     if OV.GetACI().EDI.gui_compute_enantiomers_internal():
+      hist.note_z()
       return True
     else:
       if debug:

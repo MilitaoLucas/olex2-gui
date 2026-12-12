@@ -10,7 +10,9 @@ to it. The sorting is PyToolLib/history_lanes.py, which also says what "faded" m
   spy.gui.lanes.colours(range)       0: fixed R1 limits; 1: green is the best R1, red 1 % above it
   spy.gui.lanes.click_shows(yes)     a click on a square shows its details instead of going back to it
   spy.gui.lanes.show(entry)          the details of an entry, below the lanes
-  spy.gui.lanes.keep()               name and star the current entry, or take the star away
+  spy.gui.lanes.best(what, entry)    open a solution and go to its best entry
+  spy.gui.lanes.star(), star_text()  a star on the current entry, or off
+  spy.gui.lanes.name(text), current_name()   the name of the current entry
   spy.gui.lanes.has_history(), current_text()
 """
 import os
@@ -95,22 +97,55 @@ def revert(name):
   OV.UpdateHtml()
 
 
-def keep():
-  """Name and star the current entry; a second time takes the star (not the name) away."""
-  from History import hist
-  t = _tree()
-  node = t.active_node if t else None
-  if node is None:
-    return
-  if getattr(node, 'kept', False):
-    node.kept = False
+def best(what, name):
+  """The best entry of a solution: opens the solution, then loads the entry or shows its details (Click)."""
+  _state['open'][str(what)] = True
+  if OV.GetParam('user.lanes.click_shows', False):
+    _state['show'] = str(name)
+    OV.UpdateHtml()
   else:
-    label = OV.GetUserInput(1, "Keep this entry as", node.label or OV.describe_refinement())
-    if not label or not label.strip():
-      return
-    node.label, node.kept = label.strip(), True
+    revert(name)
+
+
+def star():
+  """A star on the current entry, or off again. Entries with a star are never folded away or removed."""
+  from History import hist
+  node = _current()
+  if node is not None:
+    node.kept = not getattr(node, 'kept', False)
+    hist.saveHistory()
+    OV.UpdateHtml()
+
+
+def star_text():
+  return 'Remove star' if getattr(_current(), 'kept', False) else 'Add star'
+
+
+def name(*words):
+  """The name of the current entry. Olex2 splits a typed name at its commas; an empty one takes the name away."""
+  from History import hist
+  node = _current()
+  text = ', '.join(str(w).strip() for w in words).strip(', ')
+  if node is None or text == current_name():
+    return
+  if node.is_solution:   # its own label says how it was solved, and comes back with an empty name
+    if getattr(node, 'first_label', None) is None:
+      node.first_label = node.label
+    node.label = text or node.first_label
+  else:
+    node.label = text or None
   hist.saveHistory()
   OV.UpdateHtml()
+
+
+def current_name():
+  node = _current()
+  return (node.label or '') if node is not None else ''
+
+
+def _current():
+  t = _tree()
+  return t.active_node if t else None
 
 
 def _pct(r1):
@@ -127,7 +162,7 @@ def current_text():
   if solver:
     text += ': ' + solver
   if getattr(node, 'kept', False):
-    text = 'Kept: <b>%s</b>' % text
+    text = '<b>%s</b>, with a star' % text
   r1 = history_lanes._float(node.R1)
   return text if r1 is None else '%s&nbsp; R1 %s%%' % (text, _pct(r1))
 
@@ -198,9 +233,39 @@ def _when(node):
   return time.strftime('%Y-%m-%d %H:%M', time.localtime(t)) if t else ''
 
 
+def _ed_text(e):
+  """What a dynamical refinement was done with, and what its Z test gave: [text]."""
+  d, z = e['info']['dyn'], e['z']
+  if not d:
+    return []
+  out = ['EDT %.0f A%s' % (d['edt'], '' if d['edt_refined'] else ' (fixed)')] if d['edt'] else []
+  out += ['N %s beams%s' % (d['n'], ' (default)' if d['n_default'] else ''),
+          'P %s points%s' % (d['p'], ' (default)' if d['p_default'] else '')]
+  if z:
+    out.append('Z score %.2f' % _z(z) + ('' if z['gap'] is None else ', R gap %.2f%%' % z['gap']) +
+               (' (the other hand was taken)' if z['inverted'] else ''))
+  return out
+
+
+def _z(z):
+  """The Z score for the hand of the entry itself."""
+  return -abs(z['z']) if z['inverted'] else z['z']
+
+
+def _near_z(r):
+  """The latest Z test of a lane whose best entry has none (its N, P and EDT may be others), or None."""
+  if r['entry']['z'] or not r['entry']['info']['dyn']:
+    return None
+  return next((e for e in reversed(r['lane']['entries']) if e['z'] and not e['part']), None)
+
+
 def _compare_tip(r):
-  run, tip = r['run'], [r['lane']['label']]
-  if run is None:
+  e, run = r['entry'], r['run']
+  tip = [r['lane']['label'], 'the best of %d' % len(r['lane']['entries'])] + _ed_text(e)
+  if _near_z(r):
+    tip.append('in brackets, from another refinement of this lane with R1 %s%%: %s' % (
+      _pct(_near_z(r)['R1']), ', '.join(_ed_text(_near_z(r)))))
+  if run is None and e['info']['nsa2']:
     tip.append('its run is no longer in the NoSpherA2 history')
   if r['energy'] is not None:
     tip.append('E = %.6f Eh' % r['energy'])
@@ -234,7 +299,9 @@ def _details(e, row):
   if 'Parameters' in f:
     out.append(('Parameters', join('%s for %s reflections' % (f['Parameters'], f.get('Reflections_all', '?')),
                                    'Flack ' + f['Flack'] if 'Flack' in f else '')))
-  out.append(('Model', join(i['space_group'], i['extras'], i['beams'] + ' beams' if i['beams'] else '')))
+  out.append(('Model', join(i['space_group'], i['extras'])))
+  if i['dyn']:
+    out.append(('Dynamical', join(*_ed_text(e))))
   if row and row['run']:
     r = row['run']
     out.append(('Wavefunction', join('E %.6f Eh' % row['energy'] if row['energy'] is not None else '',
@@ -254,13 +321,16 @@ def _entry_tip(e):
   tip = [node.label] if node.label else []
   tip.append('R1 %s%%' % _pct(e['R1']) + ('' if e['wR2'] is None else ', wR2 %s%%' % _pct(e['wR2'])))
   tip.append(i['program'])
-  if i['beams']:
-    tip.append('%s beams' % i['beams'])
+  tip += _ed_text(e)
   if i['ed'].startswith('N-Beam-'):
     tip.append(i['ed'])
   tip.append(i['extras'])
   if _when(node):
     tip.append(_when(node))
+  if e['part']:
+    tip.append('only %d reflections, the latest has %d: does not count as best' % (i['used'], e['part']))
+  if e.get('best'):
+    tip.append('the best of its lane')
   if e['faded']:
     tip.append('left: later entries of this lane were not made from it')
   tip.append('the current entry' if e['active'] else 'click: show details' if OV.GetParam('user.lanes.click_shows', False)
@@ -300,11 +370,16 @@ class _Painter(object):
     i = min(int(t), 2)
     return _mix(self.grades[i + 1], self.grades[i], t - i)
 
-  def chips(self, title, items):
-    """A line 'title [a] [b]' to choose from: items (label, chosen, href, tip). Returns where it ends."""
+  def _chips_width(self, title, items):
+    return (_tw(self.probe, title, self.font) + self.px(8) if title else 0) + \
+        sum(_tw(self.probe, i[0], self.font) + self.px(12) for i in items)
+
+  def chips(self, title, items, x):
+    """'title [a] [b]' to choose from, at x: items (label, chosen, href, tip). Returns where it ends."""
     y, s = self.y, self.px(12)
-    self.text(self.px(2), title, dim=True)
-    x = self.px(2) + _tw(self.probe, 'Colours', self.font) + self.px(8)
+    if title:
+      self.text(x, title, dim=True)
+      x += _tw(self.probe, title, self.font) + self.px(8)
     for label, on, href, tip in items:
       w = _tw(self.probe, label, self.font) + self.px(8)
       box = [x, y, x + w, y + s + self.px(1)]
@@ -314,34 +389,65 @@ class _Painter(object):
       x += w + self.px(4)
     return x
 
-  def wavefunctions(self, rows, indent):
-    """The table that puts the spin states and levels of theory side by side."""
-    heads = ('R1', 'wR2', 'kJ/mol', 'gap eV', 'S2')
-    ends = [self.w - self.px(4 + 48 * i) for i in range(len(heads) - 1, -1, -1)]
-    for x, h in zip(ends, heads):
-      self.text(x, h, dim=True, right=True)
-    self.line('Compare', indent=indent, dim=True)
+  def compare(self, rows, indent, electrons):
+    """The best refinement of every lane side by side. A column without any value is left out; the best value of
+    the others is bold and green. EDT, N, P and S2 have no best: S2 is red when the spin state is not clean."""
+    bad, good = self.grades[3], self.grades[0]
+    dyn = lambda r, k: (r['entry']['info']['dyn'] or {}).get(k)
+    z = lambda r, k: (r['entry']['z'] or {}).get(k)
+    # (heading, value, text, best of all values, red)
+    columns = [('R1', lambda r: r['entry']['R1'], lambda r, v: '%.3f' % (v * 100), min, None),
+               ('wR2', lambda r: r['entry']['wR2'], lambda r, v: '%.3f' % (v * 100), min, None)]
+    if electrons:
+      columns += [('Z', lambda r: _z(r['entry']['z']) if r['entry']['z'] else None, lambda r, v: '%.1f' % v, max,
+                   lambda r, v: v < 0),
+                  ('R gap', lambda r: z(r, 'gap'), lambda r, v: '%.2f' % v, max, None),
+                  ('EDT', lambda r: dyn(r, 'edt'), lambda r, v: '%.0f' % v, None, None),
+                  ('N', lambda r: dyn(r, 'n'), lambda r, v: v, None, None),
+                  ('P', lambda r: dyn(r, 'p'), lambda r, v: v, None, None)]
+    wave = [('kJ/mol', lambda r: r['delta_kj'], lambda r, v: 'lowest' if v == 0 else
+             '%s+%.0f' % ('' if r['geometry'] else '~', v), min, lambda r, v: not r['geometry']),
+            ('gap eV', lambda r: r['gap'], lambda r, v: '%.2f' % v, max, None),
+            ('S2', lambda r: r['s2'], lambda r, v: '%.2f' % v, None, lambda r, v: r['spin_ok'] is False)]
+    near = [(_near_z(r) or {}).get('z') for r in rows]   # in brackets, where the best entry has no Z test
+    columns = [c for c in columns + wave if any(c[1](r) is not None for r in rows) or
+               (c[0] == 'Z' and any(near)) or (c[0] == 'R gap' and any(n and n['gap'] is not None for n in near))]
+    widths = {'N': 24, 'P': 24, 'EDT': 38, 'Z': 42, 'R gap': 44, 'gap eV': 44, 'S2': 40}
+    room = self.w - self.px(6 + indent + 110)   # the names need some, so the wavefunction goes first
+    while len(columns) > 2 and sum(self.px(widths.get(c[0], 48)) for c in columns) > room:
+      columns.pop()
 
-    best = {k: min([r['entry'][k] for r in rows if r['entry'][k] is not None] or [None]) for k in ('R1', 'wR2')}
-    bad = self.grades[3]
-    for r in rows:
+    x, ends = self.w - self.px(4), []
+    for c in reversed(columns):
+      ends.insert(0, x)
+      x -= self.px(widths.get(c[0], 48))
+    for end, c in zip(ends, columns):
+      self.text(end, c[0], dim=True, right=True)
+    names = x - self.px(2)
+    self.text(self.px(2 + indent), _fit(self.probe, 'Compare the best', self.font, names - self.px(2 + indent)), dim=True)
+    self.y += self.px(15)
+
+    best = []
+    for c in columns:
+      values = [v for v in (c[1](r) for r in rows) if v is not None]
+      best.append(c[3](values) if c[3] and len(values) > 1 and min(values) != max(values) else None)
+    for r, n in zip(rows, near):
       e, y = r['entry'], self.y
-      cells = [('%.3f' % (e[k] * 100) if e[k] is not None else '-', len(rows) > 1 and e[k] == best[k], None)
-               for k in ('R1', 'wR2')]
-      cells.append(('-', False, None) if r['delta_kj'] is None else
-                   ('lowest', True, None) if r['delta_kj'] == 0 else
-                   ('%s+%.0f' % ('' if r['geometry'] else '~', r['delta_kj']), False, None if r['geometry'] else bad))
-      cells.append(('-' if r['gap'] is None else '%.2f' % r['gap'], False, None))
-      cells.append(('-' if r['s2'] is None else '%.2f' % r['s2'], False, bad if r['spin_ok'] is False else None))
-      for x, (text, bold, colour) in zip(ends, cells):
-        font = self.bold if bold else self.font
-        x -= _tw(self.probe, text, font)
-        self.todo.append(lambda d, x=x, y=y, text=text, font=font, colour=colour:
-                         d.text((x, y), text, font=font, fill=colour or self.fg))
-      name = history_lanes.level_text(e['info']['nsa2'])
-      end = ends[0] - self.px(44)
+      for end, c, top in zip(ends, columns, best):
+        v = c[1](r)
+        if v is None:
+          other = None if not n else '(%.1f)' % _z(n) if c[0] == 'Z' else \
+              '(%.2f)' % n['gap'] if c[0] == 'R gap' and n['gap'] is not None else None
+          self.text(end, other or '-', dim=True, right=True)
+        else:
+          colour = bad if c[4] and c[4](r, v) else good if v == top else None
+          self.text(end, c[2](r, v), bold=v == top, right=True, colour=colour)
+      level, i = e['info']['nsa2'], e['info']
+      name = history_lanes.lane_label(i) if not level else ' '.join(
+        ([('N-Beam' if i['dyn'] else 'Kinematic')] if electrons else []) + [history_lanes.level_text(level)] +
+        (['+ mask'] if i['mask'] else []))
       x = self.px(2 + indent)
-      self.text(x, _fit(self.probe, name, self.font, end - x), bold=False)
+      self.text(x, _fit(self.probe, name, self.font, names - x))
       self.area((0, y, self.w, y + self.px(15)), self.href(e['node'].name), _compare_tip(r))
       self.y += self.px(15)
     self.y += self.px(4)
@@ -363,53 +469,59 @@ class _Painter(object):
       self.y += self.px(15)
     self.y += self.px(2)
     self.chips('', [('load it', True, 'spy.gui.lanes.revert(%s)' % name, 'go back to this refinement'),
-                    ('close', False, 'spy.gui.lanes.show(%s)' % name, 'close the details')])
+                    ('close', False, 'spy.gui.lanes.show(%s)' % name, 'close the details')], self.px(2 + 84))
     self.y += self.px(18)
 
   def legend(self, limits):
-    """The last line: which colours, to click, and what they mean."""
-    self.y += self.px(4)
-    self.chips('Click', [('loads', not self.shows, 'spy.gui.lanes.click_shows(False)',
-                          'a click on a square goes back to that refinement'),
-                         ('shows', self.shows, 'spy.gui.lanes.click_shows(True)',
-                          'a click on a square shows its details; the model stays as it is')])
-    self.y += self.px(17)
-    y, s = self.y, self.px(12)
-    x = self.chips('Colours', [
-      ('+%g%%' % r if r else 'fixed', r == self.span, 'spy.gui.lanes.colours(%g)' % r,
-       'green is the best R1 of the solution, red is %g%% above it' % r if r else
-       'the fixed R1 limits of the refinement indicators')
-      for r in sorted(set(RANGES) | {self.span}, key=lambda v: (v > 0, -v))])
+    """The first line: what a click does, which colours, and what they mean. Two lines in a narrow panel."""
+    x = self.chips('Click', [('loads', not self.shows, 'spy.gui.lanes.click_shows(False)',
+                              'a click on a square goes back to that refinement'),
+                             ('shows', self.shows, 'spy.gui.lanes.click_shows(True)',
+                              'a click on a square shows its details; the model stays as it is')], self.px(2))
+    items = [('+%g%%' % r if r else 'fixed', r == self.span, 'spy.gui.lanes.colours(%g)' % r,
+              'green is the best R1 of the solution, red is %g%% above it' % r if r else
+              'the fixed R1 limits of the refinement indicators')
+             for r in sorted(set(RANGES) | {self.span}, key=lambda v: (v > 0, -v))]
     ends = ('best', '+%g%%' % self.span) if self.span else ('R1 %g' % (limits[0] * 100), '%g%%' % (limits[2] * 100))
+    bar = self.px(48 + 14) + sum(_tw(self.probe, t, self.font) for t in ends)
+    x += self.px(12)
+    if x + self._chips_width('Colours', items) + bar > self.w:
+      x = self.px(2)
+      self.y += self.px(17)
+    y, s = self.y, self.px(12)
+    x = self.chips('Colours', items, x)
     x1 = self.text(self.w - self.px(4), ends[1], dim=True, right=True) - self.px(4)
     x0 = x1 - self.px(48)
     if x0 - self.px(6) - _tw(self.probe, ends[0], self.font) > x:
       self.text(x0 - self.px(4), ends[0], dim=True, right=True)
 
-    def bar(d):
+    def paint(d):
       for i in range(x0, x1):
         t = (i - x0) / float(x1 - x0)
         d.line([i, y + 2, i, y + s], fill=self.shade(t) if self.span else self.grades[min(int(t * 4), 3)])
     if x0 > x:
-      self.todo.append(bar)
-    self.y += s + self.px(6)
+      self.todo.append(paint)
+    self.y += s + self.px(8)
 
   def px(self, n):
     return int(round(n * self.k))
 
-  def text(self, x, text, bold=False, dim=False, right=False):
+  def text(self, x, text, bold=False, dim=False, right=False, colour=None):
     font = self.bold if bold else self.font
     if right:
       x -= _tw(self.probe, text, font)
-    y, fill = self.y, self.dim if dim else self.fg
+    y, fill = self.y, colour or (self.dim if dim else self.fg)
     self.todo.append(lambda d: d.text((x, y), text, font=font, fill=fill))
     return x
 
   def area(self, box, href, tip):
     self.areas.append(tuple(int(v) for v in box) + (href, tip))
 
-  def line(self, left, right='', indent=0, bold=False, dim=False, fold=None, href=None, tip=''):
-    """A line of text: left (cut to fit), right-aligned right; fold: True open, False folded."""
+  def line(self, left, right='', indent=0, bold=False, dim=False, fold=None, href=None, tip='', best=False,
+           link=None):
+    """A line of text: left (cut to fit), right-aligned right; fold: True open, False folded. right may be a list
+    of texts; best: the first of them is the best of its kind and stands out;
+    link: (href, tip) of the first of them."""
     h, x = self.px(15), self.px(2 + indent)
     if fold is not None:
       s, y = self.px(4), self.y + self.px(6)
@@ -417,7 +529,16 @@ class _Painter(object):
              [(x + s // 2, y - s), (x + s // 2, y + s), (x + s // 2 + s, y)])
       self.todo.append(lambda d: d.polygon(tri, fill=self.dim))
       x += self.px(12)
-    end = self.text(self.w - self.px(4), right, dim=True, right=True) if right else self.w
+    end = self.w
+    for n, part in reversed(list(enumerate([right] if isinstance(right, str) else right))):
+      top, right_end = best and n == 0, end - self.px(4 if end == self.w else 8)
+      end = self.text(end - self.px(4 if end == self.w else 8), part, bold=top, dim=not top, right=True,
+                      colour=self.grades[0] if top else None) if part else end
+      if part and link and n == 0:   # underlined; before the area of the line, as the first one that fits is taken
+        y = self.y + self.px(13)
+        self.todo.append(lambda d, box=(end, y, right_end, y), top=top:
+                         d.line(box, fill=self.grades[0] if top else self.dim))
+        self.area((end, self.y, right_end, self.y + h), *link)
     font = self.bold if bold else self.font
     self.text(x, _fit(self.probe, left, font, end - x - self.px(6)), bold=bold, dim=dim)
     if href:
@@ -433,11 +554,11 @@ class _Painter(object):
     if not opened and len(entries) > per_row:
       room = per_row - 3   # the pill takes the place of three
       more = len(entries) - room
-      # the latest, and the current entry is never among the hidden ones
-      hidden = entries[:more]
-      entries = entries[more:]
-      if any(e['active'] for e in hidden):
-        entries = [next(e for e in hidden if e['active'])] + entries[1:]
+      # the latest; the current, best and shown entry and those with a star are never among the hidden ones
+      def wanted(e):
+        return 'loop' not in e and (e['active'] or e.get('best') or e['kept'] or e['node'].name == _state['show'])
+      must = [e for e in entries[:-room] if wanted(e)][-room:]
+      entries = must + entries[more + len(must):]
     x, col = x0, 0
     if more or (opened and len(entries) > per_row):
       w = 3 * (s + gap) - gap
@@ -503,6 +624,8 @@ class _Painter(object):
         d.rectangle([x - 1, y - 1, x + s + 1, y + s + 1], fill=self.hl)
         d.rectangle([x + b - 1, y + b - 1, x + s - b + 1, y + s - b + 1], fill=self.bg)
         d.rectangle([x + b, y + b, x + s - b, y + s - b], fill=colour)
+      if e.get('best'):   # a bar below the best of the lane
+        d.rectangle([x, y + s + self.px(2), x + s, y + s + self.px(2) + max(1, self.px(1)) - 1], fill=self.fg)
       if e['node'].name == _state['show']:
         d.rectangle([x - 2, y - 2, x + s + 2, y + s + 2], outline=self.fg)
       if e['kept']:
@@ -525,22 +648,30 @@ def _star(cx, cy, r):
            cy - (r if i % 2 == 0 else r * 0.45) * math.cos(math.pi * i / 5)) for i in range(10)]
 
 
-def _draw_solution(p, tree, sol, limits, indent, di):
+def _best_link(what, entry):
+  shows = OV.GetParam('user.lanes.click_shows', False)
+  return 'spy.gui.lanes.best(%s,%s)' % (what, entry['node'].name), \
+      'R1 %s%% - click: %s' % (_pct(entry['R1']), 'show the best refinement' if shows else 'go to the best refinement')
+
+
+def _draw_solution(p, tree, sol, limits, indent, di, top):
   name = sol['node'].name
   what = 's%d_%s' % (di, name)
   opened = _is_open(what, sol['active'])
   _state['shown'][what] = sol['active']
   left = sol['label'] + ('   ' + sol['space_group'] if sol['space_group'] else '')
-  if opened:
+  if sol['count']:
+    right = ['best %s' % _pct(sol['best']), '%d entr%s' % (sol['count'], 'y' if sol['count'] == 1 else 'ies')]
+  elif opened:
     right = ''
-  elif sol['count']:
-    right = '%d entr%s   best %s' % (sol['count'], 'y' if sol['count'] == 1 else 'ies', _pct(sol['best']))
   else:
     r1 = history_lanes._float(sol['node'].R1)
     right = ', '.join(x for x in (history_lanes.solved_by(sol['node']), 'not refined') if x) if r1 is None else \
         '%s   R1 %s' % (history_lanes.solved_by(sol['node']), _pct(r1))
   p.line(left, right, indent, bold=sol['active'], fold=opened, href='spy.gui.lanes.toggle(%s)' % what,
-         tip='%s - click: %s' % (sol['label'], 'fold' if opened else 'show its lanes'))
+         tip='%s - click: %s' % (sol['label'], 'fold' if opened else 'show its lanes'),
+         best=bool(sol['count']) and top is not None and sol['best'] == top,
+         link=_best_link(what, sol['best_entry']) if sol['best_entry'] else None)
   if not opened:
     return
   p.best = sol['best']
@@ -552,21 +683,27 @@ def _draw_solution(p, tree, sol, limits, indent, di):
          ('' if wr2 is None else ', wR2 %s%%' % _pct(wr2)), _when(sol['node']),
          'the current entry' if current else 'click: go back to it, before any refinement']
   p.start(sol['node'], r1, limits, indent + 12, current, ' - '.join(t for t in tip if t))
+  many = len({l['best'] for l in sol['lanes']}) > 1
   for li, lane in enumerate(sol['lanes']):
+    if lane['best_entry'] and len(lane['entries']) > 1:
+      lane['best_entry']['best'] = True
     lw = 'l%d_%d_%s' % (di, li, name)
-    p.line(lane['label'], 'best %s   last %s' % (_pct(lane['best']), _pct(lane['last'])), indent + 12,
-           bold=lane['active'])
+    p.line(lane['label'], ['best %s' % _pct(lane['best']), 'last %s' % _pct(lane['last'])], indent + 12,
+           bold=lane['active'], best=many and lane['best'] == sol['best'],
+           link=_best_link(what, lane['best_entry']) if lane['best_entry'] else None)
     p.squares(lane, limits, indent + 12, _is_open(lw, False), lw)
-  if any(l['entries'][-1]['info']['nsa2'] for l in sol['lanes']):
-    rows = history_lanes.wavefunctions(sol['lanes'], _found_runs())
-    if len(rows) > 1:
-      p.wavefunctions(rows, indent + 12)
+  electrons = any(l['entries'][-1]['info']['electrons'] for l in sol['lanes'])
+  # X-rays: the NoSpherA2 levels; electrons: every way of refining, as soon as one is dynamical
+  dyn = any(l['entries'][-1]['info']['dyn'] for l in sol['lanes'])
+  chosen = [l for l in sol['lanes'] if dyn or l['entries'][-1]['info']['nsa2']]
+  if len(chosen) > 1:
+    p.compare(history_lanes.wavefunctions(chosen, _found_runs()), indent + 12, electrons)
   for lane in sol['lanes']:
     for e in lane['entries']:
       if e['node'].name == _state['show']:
         row = None
         if e['info']['nsa2']:
-          row = history_lanes.wavefunctions([dict(lane, entries=[e])], _found_runs())[0]
+          row = history_lanes.wavefunctions([dict(lane, entries=[e], best_entry=e)], _found_runs())[0]
         p.details(_details(e, row), e['node'].name)
 
 
@@ -590,6 +727,7 @@ def draw(tree, width, scale):
   data = history_lanes.build(tree, _info_of, goes_by)
   electrons = _info_of(tree.active_node)['electrons']
   limits = _thresholds(electrons)
+  p.legend(limits)
   many = len(data) > 1
   data = sorted(enumerate(data), key=lambda x: not x[1]['active'])   # the current data set first
   for di, ds in data:
@@ -602,20 +740,27 @@ def draw(tree, width, scale):
     sols = sorted(reversed(ds['solutions']), key=lambda s: (not s['active'], not s['count']))
     what = 'o%d' % di
     n = len(sols) if _is_open(what, False) else (1 if ds['active'] else 0) + OLDER_SHOWN
+    r = {s['best'] for s in sols if s['best'] is not None}
+    top = min(r) if len(r) > 1 else None
+    if top is not None and not any(s['best'] == top for s in sols[:n]):   # the best one is always in sight
+      k = next(i for i, s in enumerate(sols) if s['best'] == top)
+      sols.insert(n - 1, sols.pop(k))
     for sol in sols[:n]:
-      _draw_solution(p, tree, sol, limits, indent, di)
+      _draw_solution(p, tree, sol, limits, indent, di, top)
     if len(sols) > (1 if ds['active'] else 0) + OLDER_SHOWN:
       opened = n == len(sols)
       p.line('show fewer' if opened else '%d more' % (len(sols) - n), '', indent, dim=True, fold=opened,
              href='spy.gui.lanes.toggle(%s)' % what, tip='solutions and branches of this data set')
     p.y += p.px(3)
-  p.legend(limits)
   return p.image(), p.areas
 
 
 def html():
   if not has_history():
     return ''
+  history_lanes.N_DEFAULT = str(OV.GetParam('aced.user.defaults.starting.n_beams', 10) or 10)
+  from History import hist
+  hist.note_z()   # a Z test started by its button ends without a refinement
   im, areas = draw(_tree(), _available_width(), _scale())
   OlexVFS.save_image_to_olex(im, IMAGE, 1)
   out = ['<zimg border="0" src="%s" usemap="%s" width="%d" height="%d">' % ((IMAGE, MAP) + im.size),
@@ -627,5 +772,6 @@ def html():
 
 
 toolphil.load(__file__, 'lanes')
-for _f in (html, toggle, colours, click_shows, show, revert, keep, has_history, current_text):
+for _f in (html, toggle, colours, click_shows, show, revert, best, star, star_text, name, current_name, has_history,
+           current_text):
   OV.registerFunction(_f, False, 'gui.lanes')

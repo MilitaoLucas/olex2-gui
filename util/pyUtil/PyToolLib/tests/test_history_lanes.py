@@ -172,6 +172,51 @@ class SideLoops(unittest.TestCase):
     self.assertEqual(lanes(t)['IAM']['best'], 0.0419)   # gone back to it: it is open and counts
 
 
+class Best(unittest.TestCase):
+  def test_a_part_of_the_data_is_not_the_best(self):
+    t = Tree(); t.add(solution=True)
+    for r1, n in ((0.0275, 551), (0.0610, 3264), (0.0624, 3269)):
+      t.add(r1=r1).res = zlib.compress((res() + '\nREM R1 = 0.06 for 99 Fo > 4sig(Fo) and 0.07 for all %d data' % n).encode())
+    lane = lanes(t)['IAM']
+    self.assertEqual((lane['best'], lane['last']), (0.0610, 0.0624))
+    self.assertEqual([e['part'] for e in lane['entries']], [3269, None, None])
+
+
+class Dynamical(unittest.TestCase):
+  Z = 'REM   <z "%s" correct_hand_id="C2(S)" deltaR1="5.62">\n'
+
+  def entries(self, t):
+    return [e for l in HL.build(t)[0]['solutions'][0]['lanes'] for e in l['entries']]
+
+  def test_settings(self):
+    d = HL.ed_settings(res(0.0251, 20, head='REM   <thickness "1385.913" grad="true">\n'))
+    self.assertEqual((d['edt'], d['edt_refined'], d['n'], d['p'], d['n_default']), (1385.913, True, '20', '10', False))
+    d = HL.ed_settings(res(0.0251, 20).replace('beam_n="20" ', '').replace('<int n_points="10">', ''))
+    self.assertEqual((d['edt'], d['n'], d['p'], d['n_default'], d['p_default']), (None, '10', '10', True, True))
+    self.assertIsNone(HL.ed_settings(res(0.0251)))
+
+  def test_z_of_an_older_entry_is_in_the_next_one(self):
+    t = Tree(); t.add(solution=True)
+    t.add(wl=0.0251, beams=20)
+    t.add(wl=0.0251, beams=20, head=self.Z % '16.5')
+    t.add(wl=0.0251, beams=20, head=self.Z % '16.5')   # carried along: no test of the entry before
+    t.add(wl=0.0251, beams=20, head=self.Z % 'ED')
+    self.assertEqual([e['z'] and (e['z']['z'], e['z']['gap']) for e in self.entries(t)], [(16.5, 5.62), None, None, None])
+
+  def test_noted_z_comes_first_and_both_hands_refined_says_nothing(self):
+    t = Tree(); t.add(solution=True)
+    t.add(wl=0.0251, beams=20).ed_z = dict(z=3.0, gap=1.0, inverted=False)
+    t.add(wl=0.0251, beams=20, head=self.Z % '16.5')
+    t.add(wl=0.0251, beams=20, head=(self.Z % '9.1').replace('">', '" refine_after_inversion="true">'))
+    self.assertEqual([e['z'] and e['z']['z'] for e in self.entries(t)], [3.0, None, None])
+
+  def test_the_other_hand(self):
+    a = 'C1    1    0.10000    0.200000    0.30000    11.0 0.02\nC2 1 10.25 0.1 0.4 11.0 0.02\n'
+    self.assertFalse(HL.inverted(a, a.replace('0.10000', '0.10100')))
+    self.assertTrue(HL.inverted(a, 'C1 1 -0.1 -0.2 -0.3 11.0 0.02\nC2 1 -0.25 -0.1 -0.4 11.0 0.02\n'))
+    self.assertFalse(HL.inverted(a, ''))
+
+
 class Wavefunctions(unittest.TestCase):
   def compare(self, *runs):
     found, lanes_ = [], []
@@ -208,6 +253,7 @@ class SolvedBy(unittest.TestCase):
   def test_solved(self):
     self.assertEqual(self.by(label='Solution 12'), 'olex2.solve FLINT')
     self.assertEqual(self.by(label='Solution 1', solved=True), 'olex2.solve FLINT')
+    self.assertEqual(self.by(label='the good one', first_label='Solution 12'), 'olex2.solve FLINT')
 
   def test_not_solved_here(self):
     for k in (dict(label='Solution 1'), dict(label='Solution 2', solved=False), dict(label='From x.cif', solved=True),
