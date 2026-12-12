@@ -301,6 +301,52 @@ class FromCif(CifHistory):
     self.assertFalse(ok(self.cif))
     self.assertTrue(ok(copy))
 
+  def test_solution_entry_gets_the_model_refined_after_it(self):
+    H = History
+    res = os.path.join(FakeOV.folder, 'x.res')
+    FakeOV.ext = 'res'
+    was, H.make_history_bars = H.make_history_bars, lambda: None
+    try:
+      with open(res, 'w') as f:
+        f.write('raw peaks')
+      name, _ = quiet(H.hist.create_history, solution=True)
+      node = H.tree.active_node
+      self.assertTrue(node.solved)
+      self.assertIsNone(node.R1)
+      with open(res, 'w') as f:
+        f.write('refined')
+      self.assertTrue(H.hist.update_solution(node.name, res, 0.0678, 0.2272))
+      self.assertEqual(zlib.decompress(node.res), b'refined')
+      self.assertEqual((node.R1, node.wR2), (0.0678, 0.2272))
+      quiet(H.hist.create_history)   # refined from it: from now on the entry stays as it is
+      self.assertFalse(H.hist.update_solution(node.name, res, 0.01, 0.02))
+    finally:
+      H.make_history_bars = was
+
+  def test_unrefined_solutions_of_earlier_sessions_go(self):
+    H = History
+    FakeOV.ext = 'res'
+    res = os.path.join(FakeOV.folder, 'x.res')
+    with open(res, 'w') as f:
+      f.write('x')
+    FakeOV.params.update({'snum.solution.program': 'olex2.solve', 'snum.solution.method': 'FLINT'})
+    solve = lambda: (quiet(H.hist.create_history, solution=True), H.tree.active_node)[1]
+    refine = lambda: (quiet(H.hist.create_history), H.tree.active_node)[1]
+    first, old, kept, used = solve(), solve(), solve(), solve()
+    kept.kept = True
+    entry = refine()
+    self.assertIn(old, H.tree.link_table)   # still the same session
+    H._solved_now.clear()
+    new, chosen = solve(), solve()
+    last = refine()
+    self.assertEqual(H.tree.children, [first, kept, used, new, chosen])
+    self.assertNotIn(old.name, H.tree._full_index)
+    self.assertIs(H.tree.active_node, last)
+    self.assertIs(last.primary_parent_node, chosen)
+    self.assertIs(entry.primary_parent_node, used)
+    self.assertEqual(used.children, [entry])
+    self.assertIs(entry.link_table, H.tree.link_table)
+
   def test_a_res_history_goes_on(self):
     self.fresh()
     History.tree = t = History.HistoryTree()

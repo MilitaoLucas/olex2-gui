@@ -46,8 +46,28 @@ Every refinement is a small square, coloured by its R1 value. The squares are so
 ## Faded squares
 These were left behind: you went back to an earlier refinement and continued from there. They can still be clicked.
 
+## What else is in the model
+Hold the mouse over a square to see its R values, the program, the time, and whether the model has an extinction parameter (EXTI or SWAT), anharmonic atoms, or refined dispersion values (DISP).
+
+## Side loops: E, A, D
+When you switch on EXTI (E), anharmonic refinement (A) or DISP (D), and take it off again because it made no difference, these refinements are folded into one small mark. Hold the mouse over it to see the R1 values; click to show or fold the refinements. A + stands for more than one of them.
+
+## Colours
+**fixed** uses the same R1 limits for every structure. With **+5%**, **+1%** or **+0.2%**, green is the best R1 of the solution and red is that much above it, so that small differences show for a good structure, too.
+
+## Click: loads or shows
+With **loads**, a click on a square goes back to that refinement. With **shows**, its details appear below the lanes and the model stays as it is: R values, peaks, parameters, and the energy of the wavefunction. **load it** then goes back to it.
+
+## Compare
+With more than one NoSpherA2 level, the latest refinement of each is listed:
+- **kJ/mol** is the energy above the lowest one, for the same method, basis set and charge. A red ~ means that it was calculated for another geometry: calculate both for one model before you compare them.
+- **gap eV** is the HOMO-LUMO gap from pTB, which gives no energy. A very small gap hints at a wrong spin state.
+- **S2** shows whether the spin state is a clean one; red means that it is not.
+
 ## Solutions and data sets
-Each structure solution has its own lanes. Click its name to open or fold them. When the structure was refined against different data, each data set has its own heading.
+Each structure solution has its own lanes. The square at the top is the solution itself, with the program and method it was solved with. It is coloured when the method refines its model and gives an R1 value (FLINT), otherwise grey. The first lane appears with the first refinement. Click the name of a solution to open or fold its lanes. When the structure was refined against different data, each data set has its own heading.
+
+Solutions that were never refined are removed by themselves: when you refine, those from earlier Olex2 sessions go. The first one, the current one and those you marked with Keep stay.
 
 ## Keep
 Gives the current refinement a name and a star. Click again to take the star away.

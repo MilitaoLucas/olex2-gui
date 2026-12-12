@@ -166,6 +166,16 @@ def read_wfnlog(path):
     pass
   if m:
     info["gap"] = m.group(1)
+  # ORCA: what tells whether two energies can be compared (the size of the basis set: "3-21G" may come with another
+  # one for the metal; the nuclear repulsion: the geometry), and whether the spin state is a clean one
+  for key, pattern in (("nbf", r"Number of basis functions\s+\.\.\.\s+(\d+)"),
+                       ("atoms", r"Number of atoms\s+\.\.\.\s+(\d+)"),
+                       ("repulsion", r"Nuclear Repulsion\s*:\s+([\d.]+) Eh"),
+                       ("s2", r"Expectation value of <S\*\*2>\s*:\s+([\d.]+)"),
+                       ("s2_ideal", r"Ideal value S\*\(S\+1\) for S=[\d.]+\s*:\s+([\d.]+)")):
+    found = re.findall(pattern, text)
+    if found:
+      info[key] = found[-1]
   return info
 
 
@@ -266,6 +276,8 @@ def _make_run(folder, name, label, when):
     run["method"] = run["basis_name"] = ""
   run["energy"] = loginfo.get("energy", "")
   run["gap"] = loginfo.get("gap", "")
+  for key in ("nbf", "atoms", "repulsion", "s2", "s2_ideal"):
+    run[key] = loginfo.get(key, "")
   run["qmmm"] = header.get("ORCA_USE_CRYSTAL_QMMM", "") == "True"
   run["relativistic"] = header.get("Relativistic", "") == "True"
   # the solvent only acts in ORCA without embedding; elsewhere the header
@@ -396,10 +408,11 @@ def _signature(run):
 def _comparable(run):
   """Runs whose total energies can be compared: the same model of the same
   electrons -- everything of the signature but the multiplicity, so that the
-  spin states of one level of theory are told apart by their energies."""
+  spin states of one level of theory are told apart by their energies; and
+  the same size of the basis set, whatever its name says."""
   return (run["program"], run["method"], run["basis_name"], run["charge"],
           run["qmmm"], run["relativistic"], run["solvation"], run["parts"],
-          run.get("extra", ""))
+          run.get("extra", ""), run.get("nbf", ""), run.get("atoms", ""))
 
 
 def group(runs, gap=None):

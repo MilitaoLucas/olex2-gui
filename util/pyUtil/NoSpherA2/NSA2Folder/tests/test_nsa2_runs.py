@@ -137,6 +137,9 @@ class TestDescribe(unittest.TestCase):
     self.assertFalse(s[3]["lowest"])
 
   def test_other_charge_not_compared(self):
+    a, b = _run(energy="-3914.8"), _run(mult="3", energy="-3917.3")
+    a["nbf"], b["nbf"] = "567", "1145"   # both say 3-21G: one has another basis set on the metal
+    self.assertEqual([x["delta_kj"] for x in R.describe(R.group([a, b]))], [None, None])
     s = R.describe(R.group([_run(energy="-100.0"), _run(charge="1", energy="-99.0")]))
     self.assertEqual(s[1]["changes"], ["q=1"])
     self.assertIsNone(s[0]["delta_kj"])

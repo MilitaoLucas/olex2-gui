@@ -241,8 +241,30 @@ class RunPrg(ArgumentParser):
           tidy()
         except Exception as err:
           print("Solution tidy-up failed: %s" % err)
+        self.after_tidy()
       if caught_exception:
         raise SilentException(caught_exception)
+
+  def after_tidy(self):
+    """FLINT refines its solution after the run, when the History has the raw peaks already: the entry gets the
+    model that came out, and its R factors."""
+    if not getattr(self, 'his_file', None):
+      return
+    try:
+      r1, wr2 = OV.GetParam('snum.refinement.last_R1'), OV.GetParam('snum.refinement.last_wR2')
+      try:
+        r1, wr2 = float(r1), float(wr2)
+      except (TypeError, ValueError):
+        r1 = wr2 = None
+      from flint_levers import model_r1
+      now = model_r1()
+      if now is not None and (r1 is None or abs(now - r1) > 0.003):
+        r1, wr2 = now, None   # a later step was taken back: the last refinement is not this model's
+      hist.update_solution(self.his_file, os.path.join(self.filePath, self.fileName + '.res'), r1, wr2)
+    except Exception as err:
+      print("The History entry of the solution could not be updated: %s" % err)
+      if hasattr(sys, '_wing_debugger'):
+        raise
 
   def setup_masking(self, clean=False):
     prg =  OV.GetParam("snum.refinement.recompute_mask_before_refinement_prg")

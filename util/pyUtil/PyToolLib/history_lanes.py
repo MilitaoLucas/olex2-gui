@@ -104,6 +104,63 @@ def wavelength(res):
     return None
 
 
+def _atoms_in(res, scope):
+  """[(atom, its text)] of a block of the .res header that lists atoms: <scope <Fe1 "..."> <Br1 Cijk="...">>"""
+  m = re.search(r'<%s\b((?:[^<>]|<[^<>]*>)*)>' % scope, _extras(res))
+  return re.findall(r'<([^\s<>]+)([^<>]*)>', m.group(1)) if m else []
+
+
+def model_extras(res):
+  """What makes no lane of its own but is part of the model: 'EXTI off, anharmonic: Pr01, DISP refined: Fe05'."""
+  def names(atoms):
+    return ' '.join(a for a, _ in atoms[:4]) + (' +%d' % (len(atoms) - 4) if len(atoms) > 4 else '')
+  ext = re.search(r'^(EXTI|SWAT)\b', res, re.M | re.I) or re.search(r'^(EXTI|SWAT)(?=[\d.-])', res, re.M | re.I)
+  anh, disp = _atoms_in(res, 'anharmonics'), _atoms_in(res, 'dispersion')
+  return ', '.join(['%s on' % ext.group(1).upper() if ext else 'EXTI off',
+                    'anharmonic: ' + names(anh) if anh else 'anharmonic off',
+                    'DISP refined: ' + names(disp) if disp else 'DISP not refined'])
+
+
+def features(extras):
+  """{'EXTI', 'anharmonic', 'DISP'}: what is on, from the text of model_extras."""
+  return frozenset(name for name, off in (('EXTI', 'EXTI off'), ('anharmonic', 'anharmonic off'),
+                                          ('DISP', 'DISP not refined')) if off not in extras)
+
+
+LOOP_MAX = 5   # a longer one is work on the structure, not a trial
+
+
+def side_loops(entries):
+  """[(first, last, 'EXTI')] positions in a lane of what was tried and taken off again: up to LOOP_MAX entries with
+  EXTI, anharmonic or DISP on, then off again with R1 back where it was. In 3290 real lanes 268 times something was
+  switched on and off again; those that are longer or end at another R1 hold real work and are no side loops."""
+  on, out, i = [features(e['info']['extras']) for e in entries], [], 1
+  while i < len(entries):
+    if on[i] > on[i - 1]:
+      j = next((j for j in range(i + 1, min(i + LOOP_MAX + 1, len(entries))) if not on[j] > on[i - 1]), None)
+      if j is not None and on[j] == on[i - 1]:
+        before, after = entries[i - 1]['R1'], entries[j]['R1']
+        if before is not None and after is not None and abs(after - before) <= max(0.001, 0.02 * before) and \
+            not any(e['kept'] for e in entries[i:j]):
+          tried = frozenset().union(*on[i:j]) - on[i - 1]
+          out.append((i, j - 1, ' + '.join(n for n in ('EXTI', 'anharmonic', 'DISP') if n in tried)))
+          i = j
+    i += 1
+  return out
+
+
+def unrefined(tree, spare=()):
+  """Solutions that can go: solved here, never refined, not the current one, not kept, not named in spare. The
+  first one never goes, 'Revert to original' needs it."""
+  out = []
+  for i in tree._children[1:]:
+    n = tree.link_table[i]
+    if n.is_solution and not n._children and n is not tree.active_node and not getattr(n, 'kept', False) and \
+        n.name not in spare and solved_by(n):
+      out.append(n)
+  return out
+
+
 def space_group(res):
   """As the TITL line has it (Olex2 and SHELXT write '... in P2(1)/c'); '' when it does not."""
   m = re.search(r'^TITL\b.*\bin\s+([PABCIFRH][-\d()/a-zA-Z]*)', res, re.M)
@@ -173,7 +230,21 @@ def entry_info(node):
   hkl = re.split(r'[\\/]+', hkl.group(1))[-1] if hkl else ''
   return dict(electrons=wl is not None and wl < ELECTRON_WAVELENGTH, ed=method, beams=beams,
               mask=bool(re.search(r'^ABIN\b', res, re.M)) or phil_value(phil, 'use_solvent_mask') == 'True',
-              nsa2=nsa2, space_group=space_group(res), hkl=hkl, program=program)
+              nsa2=nsa2, space_group=space_group(res), hkl=hkl, program=program, extras=model_extras(res))
+
+
+def solved_by(node):
+  """'olex2.solve FLINT' for an entry that is a structure solution; '' for a start that was not solved here: a
+  branch, a CIF, or the model that was there when the History began."""
+  if not re.match(r'Solution \d+$', node.label or ''):
+    return ''
+  solved = getattr(node, 'solved', None)
+  if solved is None:   # made before this was noted: the first one may be a model from elsewhere
+    solved = node.label != 'Solution 1'
+  program, method = (getattr(node, a, None) or '' for a in ('program', 'method'))
+  if not solved or program in ('', 'Unknown', 'Auto'):
+    return ''
+  return (program + ' ' + ('' if method == 'Unknown' else method)).strip()
 
 
 def lane_key(info):
@@ -226,7 +297,7 @@ def build(tree, info_of=entry_info, goes_by=None):
 
     [dict(digest, name, active, solutions=
       [dict(node, label, space_group, best, active, count, lanes=
-        [dict(key, label, best, last, active, entries=
+        [dict(key, label, best, last, active, loops, entries=
           [dict(node, R1, wR2, info, faded, active, kept)])])])]
 
   info_of: entry_info, or a version of it that remembers. goes_by: from data_sets(), so that one measurement
@@ -291,14 +362,18 @@ def _reachable(tree):
 
 
 def _finish(table, lane):
-  """Fade what the lane's latest entry was not made from; best and last R1 of the others."""
+  """Fade what the lane's latest entry was not made from; find the side loops; best and last R1 of the others."""
   line, i = set(), lane['entries'][-1]['index']
   while i is not None and i not in line:
     line.add(i)
     i = table[i]._primary_parent_node
   for e in lane['entries']:
     e['faded'] = e['index'] not in line
-  r = [e['R1'] for e in lane['entries'] if e['R1'] is not None and not e['faded']]
+  lane['loops'], aside = side_loops(lane['entries']), set()
+  for a, b, _ in lane['loops']:
+    if not any(e['active'] for e in lane['entries'][a:b + 1]):
+      aside.update(range(a, b + 1))
+  r = [e['R1'] for n, e in enumerate(lane['entries']) if e['R1'] is not None and not e['faded'] and n not in aside]
   lane['best'], lane['last'] = (min(r), r[-1]) if r else (None, None)
 
 
@@ -406,6 +481,51 @@ def find_run(table, found):
     if not r['fp'] and table.get('tail') and _tail_digest(r['table']) == table['tail']:
       return r
   return None
+
+
+def res_facts(res):
+  """What olex2.refine notes at the end of a .res: {'R1_all', 'GOOF', 'Parameters', 'Reflections_all', 'Peak',
+  'Hole', 'Shift_max', 'Flack' ...} as text; SHELXL's line for the peaks as well. {} without."""
+  out = dict(re.findall(r'^\s*REM (\w+) = (\S+)\s*$', res, re.M))
+  m = re.search(r'Highest difference peak\s+([\d.-]+),\s+deepest hole\s+([\d.-]+)', res)
+  if m:
+    out.setdefault('Peak', m.group(1))
+    out.setdefault('Hole', m.group(2))
+  return {k: v for k, v in out.items() if v not in ('n/a', 'None')}
+
+
+SAME_GEOMETRY = 0.1   # Eh of nuclear repulsion
+
+
+def wavefunctions(lanes, found):
+  """The latest refinement of every lane with the wavefunction behind its table, side by side:
+  [dict(entry, lane, run, energy, delta_kj, geometry, gap, s2, s2_ideal, spin_ok)]. delta_kj: above the lowest of
+  those that can be compared (one level of theory, basis set and charge; the multiplicity may differ); geometry:
+  False when it was computed for another geometry than that lowest one, which changes an energy by far more than
+  the spin state does. spin_ok: <S**2> is near what the multiplicity asks for (None: not said)."""
+  rows, same, runs = [], {}, nsa2_runs()
+  for lane in lanes:
+    e = next((e for e in reversed(lane['entries']) if e['info']['nsa2']), None)
+    if e is None:
+      continue
+    table = getattr(e['node'], 'tsc', None)
+    run = find_run(table, found) if table else None
+    row = dict(entry=e, lane=lane, run=run, delta_kj=None, geometry=True, spin_ok=None)
+    for k in ('energy', 'gap', 's2', 's2_ideal', 'repulsion'):
+      row[k] = _float((run or {}).get(k))
+    if row['s2'] is not None and row['s2_ideal'] is not None:
+      row['spin_ok'] = abs(row['s2'] - row['s2_ideal']) <= max(0.1, 0.1 * row['s2_ideal'])
+    if row['energy'] is not None:
+      same.setdefault(runs._comparable(run), []).append(row)
+    rows.append(row)
+  for group in same.values():
+    if len(group) > 1:
+      low = min(group, key=lambda r: r['energy'])
+      for r in group:
+        r['delta_kj'] = (r['energy'] - low['energy']) * runs.HARTREE_KJ
+        r['geometry'] = None in (r['repulsion'], low['repulsion']) or \
+            abs(r['repulsion'] - low['repulsion']) <= SAME_GEOMETRY
+  return rows
 
 
 def entries_of_run(tree, run):

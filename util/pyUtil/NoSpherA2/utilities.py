@@ -6,6 +6,7 @@ import shutil
 import hashlib
 import re
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 import olx
 import olex
 import olexex
@@ -756,7 +757,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
       OV.SetVar('NoSpherA2-Error', "Wfn-Interrupted")
       raise NameError('NoSpherA2/partitioning aborted by user.')
     if p.poll() is None:
-      time.sleep(0.2)
+      patient_wait.sleep(0.2)
       if time.monotonic() - start_time >= 120:
         terminate_process_tree(p)
         olx.Echo("Failed to locate the output file", m="error")
@@ -790,7 +791,7 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
           aborted_by_user = True
           break
         else:
-          time.sleep(0.1)
+          patient_wait.sleep(0.1)
       # The last lines before an exit, often the error message itself, land
       # after the final poll
       x = stdout.read()

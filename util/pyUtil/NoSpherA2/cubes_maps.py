@@ -3,6 +3,7 @@ import re
 import struct
 import shutil
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 from cctbx import miller
 import olex
 import olx
@@ -1998,7 +1999,7 @@ def Fcalc(non_spherical:bool = False, zero_adp:bool = True,
         OV.SetVar('NoSpherA2-Error', "Wfn-Interrupted")
         raise NameError('NoSpherA2/partitioning aborted by user.')
       if p.poll() is None:
-        time.sleep(0.2)
+        patient_wait.sleep(0.2)
         if time.monotonic() - start_time >= log_startup_timeout:
           print("Failed to locate the output file")
           terminate_process_tree(p)
@@ -2025,7 +2026,7 @@ def Fcalc(non_spherical:bool = False, zero_adp:bool = True,
           aborted_by_user = True
           break
         else:
-          time.sleep(0.1)
+          patient_wait.sleep(0.1)
     return_code = p.poll()
     with open(launch_log_abs, "a") as launch_log_done:
       launch_log_done.write("returncode: %s\n" % return_code)

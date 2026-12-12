@@ -5,6 +5,7 @@ from pathlib import Path
 from olexFunctions import OlexFunctions
 from NoSpherA2.utilities import nsa2_get_param
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 OV = OlexFunctions()
 
 # TOOO: Test if linux system
@@ -137,11 +138,11 @@ class WSLAdapter(object):
         wsl_path = os.path.join("\\\\wsl.localhost",
                                 selected_distro if selected_distro else "Ubuntu",
                                 str(output_file).lstrip('/'))
-        time.sleep(1.0) #give the calculation a moment to start
+        patient_wait.sleep(1.0) #give the calculation a moment to start
         tries = 0
         # Wait for the output file to be created
         while not os.path.exists(wsl_path):
-          time.sleep(0.5)
+          patient_wait.sleep(0.5)
           tries += 1
           if tries >= 60: #lets give it 30 seconds to start
             print("Failed to locate the output file at "+str(wsl_path))
@@ -156,7 +157,7 @@ class WSLAdapter(object):
               pass
             if x:
               print(x, end='')
-            time.sleep(0.15)
+            patient_wait.sleep(0.15)
 
     except subprocess.CalledProcessError as e:
       print(f"Error executing WSL command: {command}")

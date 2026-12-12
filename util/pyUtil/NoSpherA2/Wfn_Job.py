@@ -5,6 +5,7 @@ import olx
 import gui
 import shutil
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 import textwrap
 import basis_set_api
 import olexex
@@ -994,7 +995,7 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
                              stderr=subprocess.STDOUT,
                              stdin=subprocess.PIPE)
       while m.poll() is None:
-        time.sleep(1)
+        patient_wait.sleep(1)
       n = os.path.join(self.full_dir, self.name)
       if not os.path.exists(os.path.join(self.full_dir,params_filename)):
         OV.SetVar('NoSpherA2-Error', "NoORCAMMFile")
@@ -2066,7 +2067,7 @@ ener = cf.kernel()"""
       stdout_handle.close()
   
       tries = 0
-      time.sleep(0.5)
+      patient_wait.sleep(0.5)
       while not os.path.exists(out_fn_abs):
         if OV.GetVar("stop_current_process") or is_pause_break_pressed():
           olx.Echo("Calculation aborted by INTERRUPT before log creation!", m="warning")
@@ -2083,7 +2084,7 @@ ener = cf.kernel()"""
           if stdin_handle is not None:
             stdin_handle.close()
           raise NameError('Wfn-Process failed before output log creation!')
-        time.sleep(1)
+        patient_wait.sleep(1)
         tries += 1
         if tries >= 30:
           if "python" in args[nr] and tries <=10:
@@ -2120,7 +2121,7 @@ ener = cf.kernel()"""
             consume_interrupt_request()
             break
           else:
-            time.sleep(0.5)
+            patient_wait.sleep(0.5)
       print("\nWavefunction calculation ended!")
       shutil.copy(out_fn_abs, wfnlog, follow_symlinks=False)
       if aborted_by_user:
@@ -2293,7 +2294,7 @@ ener = cf.kernel()"""
       move_args.append("rks")
     m = subprocess.Popen(move_args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE, cwd=run_cwd)
     while m.poll() is None:
-      time.sleep(1)
+      patient_wait.sleep(1)
     with open(log_fn, "r") as log:
       x = log.read()
       if x:

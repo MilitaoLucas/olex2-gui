@@ -9,6 +9,7 @@ import olx
 import gui
 import shutil
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 import subprocess
 import hashlib
 
@@ -1526,7 +1527,7 @@ def discamb(folder, name, discamb_exe):
   while not os.path.exists(log_fn):
     if p.poll() is not None:
       raise NameError(f"DISCAMB terminated early with code {p.returncode}")
-    time.sleep(1)
+    patient_wait.sleep(1)
     tries += 1
     if tries >= 20:
       raise NameError("Failed to locate DISCAMB output file")
@@ -1536,7 +1537,7 @@ def discamb(folder, name, discamb_exe):
       x = stdout.read()
       if x:
         print(x, end='')
-      time.sleep(1)
+      patient_wait.sleep(1)
 
   if p.returncode not in (0, None):
     raise NameError(f"DISCAMB failed with return code {p.returncode}")
@@ -1672,7 +1673,7 @@ class Job(object):
       if os.path.exists(self.out_fn):
         break
       tries += 1
-      time.sleep(0.5)
+      patient_wait.sleep(0.5)
     if not os.path.exists(self.out_fn):
       OV.SetVar('NoSpherA2-Error',"Tonto")
       raise NameError("Tonto Error! No output file!")
@@ -1686,7 +1687,7 @@ class Job(object):
             pass
           if x:
             print(x, end='')
-          time.sleep(0.5)
+          patient_wait.sleep(0.5)
 
     if 'Error in' in open(self.error_fn).read():
       OV.SetVar('NoSpherA2-Error',"TontoError")

@@ -141,8 +141,12 @@ class History(ArgumentParser):
       files = HistoryFiles(OV.HKLSrc(), self.filefull)
     if self.solve or not tree.children:
       tree.add_top_level_node(files, is_solution=True, label=label)
+      # without: the model that was there when the History began
+      tree.active_node.solved = bool(self.solve)
+      _solved_now.add(tree.active_node.name)
     if not self.solve:
       tree.add_node(files)
+      prune_unrefined()
     self.his_file = tree.active_node.name
     OV.SetParam('snum.history.current_node', tree.active_node.name)
     if timing:
@@ -492,6 +496,23 @@ class History(ArgumentParser):
       self.saveHistory()
     print("data_%s is back as Olex2 first found it (%s)." % (block_name, original))
     self._reload_cif(cif_path)
+
+  def update_solution(self, name, res_path, R1=None, wR2=None):
+    """The solution entry name gets the model in res_path and its R factors: for a method that goes on refining
+    after the entry was made (FLINT). Only while it is the current entry with nothing made from it."""
+    node = tree._full_index.get(name) if tree else None
+    if node is None or not node.is_solution or node is not tree.active_node or node.children:
+      return False
+    if not os.path.exists(res_path):
+      return False
+    node.res = compressFile(res_path)
+    node.R1, node.wR2 = R1, wR2
+    phil = get_snum_data()
+    if phil:
+      node.phil = zlib.compress(phil)
+    self.saveHistory()
+    make_history_bars()
+    return True
 
   def saveHistory(self):
     if tree == None: # cif is loaded or no history
@@ -859,6 +880,25 @@ class HistoryTree(Node):
         return self.link_table[ndi]
     return None
 
+  def del_leaves(self, nodes):
+    """Takes out entries nothing was made from, all at once; the current entry is not among them."""
+    doomed, active, shown = set(id(n) for n in nodes), self.active_node, self.active_child_node
+    old = self.link_table
+    new = [n for n in old if id(n) not in doomed]
+    at = {id(n): i for i, n in enumerate(new)}
+    move = lambda i: None if i is None else at.get(id(old[i]))
+    for n in new:
+      n._children = [move(c) for c in n._children if move(c) is not None]
+      n._active_child_node = move(n._active_child_node)
+      n._primary_parent_node = move(n._primary_parent_node)
+      n.link_table = new
+    self.link_table = new
+    self._active_node = at[id(active)]
+    if shown is not None and id(shown) in doomed:
+      self.active_child_node = active.solution_node
+    for n in nodes:
+      self._full_index.pop(n.name, None)
+
   def del_node(self, child):
     # store old index
     old_table = [x for x in self.link_table]
@@ -984,6 +1024,25 @@ def index_node(node, full_index):
   for child in node.children:
     index_node(child, full_index)
   return full_index
+
+_solved_now = set()   # solutions made since Olex2 was started
+
+
+def prune_unrefined():
+  """With a refinement, the solutions from earlier sessions that were never refined go (history_lanes.unrefined).
+  Those of this session stay: the user may still compare them, and AutoChem goes back to them."""
+  try:
+    import history_lanes
+    gone = history_lanes.unrefined(tree, _solved_now)
+    if gone:
+      tree.del_leaves(gone)
+      print("History: %d unrefined solution%s of earlier sessions removed (%s)"
+            % (len(gone), "s" if len(gone) > 1 else "", ", ".join(n.label for n in gone)))
+  except Exception as err:
+    print("The unrefined solutions could not be removed from the History: %s" % err)
+    if hasattr(sys, '_wing_debugger'):
+      raise
+
 
 def delete_history(node_name):
   node = tree._full_index.get(node_name)

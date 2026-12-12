@@ -126,6 +126,95 @@ class Lanes(unittest.TestCase):
     self.assertEqual(len(HL.build(self.t, goes_by={'h2': 'h1'})), 1)
 
 
+class ModelExtras(unittest.TestCase):
+  def test_off(self):
+    self.assertEqual(HL.model_extras(res()), 'EXTI off, anharmonic off, DISP not refined')
+
+  def test_on(self):
+    r = ('EXTI46129.328125\r\nREM <olex2.extras>\r\nREM <anharmonics\r\nREM  <Pr01 Cijk="3.0e-07 1.9e-07\r\n'
+         'REM  6.7e-08">\r\nREM >\r\nREM <dispersion\r\nREM  <Fe05 "-3.0063 2.6213">\r\nREM  <S1 "-0.01 2.4">\r\n'
+         'REM >\r\nREM <HklSrc "%.\\x.hkl">\r\nREM </olex2.extras>\r\n')
+    self.assertEqual(HL.model_extras(r), 'EXTI on, anharmonic: Pr01, DISP refined: Fe05 S1')
+
+
+class SideLoops(unittest.TestCase):
+  def loops(self, *steps):
+    """steps: (what is on, R1 in percent)"""
+    off = {'E': 'EXTI off', 'A': 'anharmonic off', 'D': 'DISP not refined'}
+    return HL.side_loops([dict(R1=r / 100.0, kept=False, info=dict(
+      extras=', '.join(v for k, v in off.items() if k not in on))) for on, r in steps])
+
+  def test_tried_and_taken_off(self):
+    self.assertEqual(self.loops(('', 4.21), ('E', 4.20), ('E', 4.20), ('', 4.21)), [(1, 2, 'EXTI')])
+
+  def test_still_on_is_no_loop(self):
+    self.assertEqual(self.loops(('', 4.21), ('E', 4.0), ('E', 4.0)), [])
+
+  def test_work_on_the_structure_is_no_loop(self):
+    self.assertEqual(self.loops(('', 24.1), ('E', 17.6), ('', 18.0)), [])          # R1 is not back
+    self.assertEqual(self.loops(('', 4.2), *[('E', 4.1)] * 8 + [('', 4.2)]), [])    # long
+
+  def test_two_things(self):
+    self.assertEqual(self.loops(('', 4.2), ('E', 4.2), ('EA', 4.1), ('', 4.2), ('D', 4.2), ('', 4.2)),
+                     [(1, 2, 'EXTI + anharmonic'), (4, 4, 'DISP')])
+
+  def test_a_trial_on_top_of_exti(self):
+    self.assertEqual(self.loops(('', 9.0), ('E', 4.2), ('EA', 4.1), ('E', 4.2)), [(2, 2, 'anharmonic')])
+
+  def test_its_r1_is_not_the_best_of_the_lane(self):
+    t = Tree()
+    t.add(solution=True); t.add(r1=0.0421)
+    t.add(r1=0.0419).res = zlib.compress(b'EXTI 0.001\n' + res().encode())
+    inside = t.active_node
+    t.add(r1=0.0421)
+    self.assertEqual(lanes(t)['IAM']['best'], 0.0421)
+    t.active_node = inside
+    self.assertEqual(lanes(t)['IAM']['best'], 0.0419)   # gone back to it: it is open and counts
+
+
+class Wavefunctions(unittest.TestCase):
+  def compare(self, *runs):
+    found, lanes_ = [], []
+    for n, (m, energy, nbf, rep, s2) in enumerate(runs):
+      fp = (('x.wfnlog', n, n),)
+      found.append(dict(label=str(n), fp=fp, program='ORCA', method='r2SCAN', basis_name='3-21G', charge='0',
+                        multiplicity=str(m), qmmm=False, relativistic=False, solvation='', parts=0, energy=energy,
+                        gap='', nbf=nbf, repulsion=rep, s2=s2, s2_ideal=str((m * m - 1) / 4.0)))
+      node = types.SimpleNamespace(tsc=dict(fp=fp))
+      lanes_.append(dict(entries=[dict(node=node, info=dict(nsa2={'multiplicity': m}))]))
+    return HL.wavefunctions(lanes_, found)
+
+  def test_spin_states(self):
+    r = self.compare((2, '-100.00', '567', '50.00', '1.59'), (4, '-100.01', '567', '50.01', '3.78'),
+                     (6, '-99.99', '567', '53.00', '8.76'))
+    self.assertEqual([round(x['delta_kj'], 1) for x in r], [26.3, 0.0, 52.5])
+    self.assertEqual([x['spin_ok'] for x in r], [False, True, True])
+    self.assertEqual([x['geometry'] for x in r], [True, True, False])
+
+  def test_another_basis_set_under_the_same_name(self):
+    r = self.compare((2, '-3914.8', '567', '50', '0.75'), (6, '-3917.3', '1145', '50', '8.75'))
+    self.assertEqual([x['delta_kj'] for x in r], [None, None])
+
+  def test_facts_at_the_end_of_a_res(self):
+    f = HL.res_facts('END\r\n  REM Highest difference peak 0.3608, deepest hole -0.3554\r\n  REM GOOF = 0.7214\r\n'
+                     '  REM Flack = n/a\r\n')
+    self.assertEqual(f, {'Peak': '0.3608', 'Hole': '-0.3554', 'GOOF': '0.7214'})
+
+
+class SolvedBy(unittest.TestCase):
+  def by(self, **k):
+    return HL.solved_by(types.SimpleNamespace(**dict(dict(program='olex2.solve', method='FLINT'), **k)))
+
+  def test_solved(self):
+    self.assertEqual(self.by(label='Solution 12'), 'olex2.solve FLINT')
+    self.assertEqual(self.by(label='Solution 1', solved=True), 'olex2.solve FLINT')
+
+  def test_not_solved_here(self):
+    for k in (dict(label='Solution 1'), dict(label='Solution 2', solved=False), dict(label='From x.cif', solved=True),
+              dict(label='my branch'), dict(label=None), dict(label='Solution 2', program='Unknown')):
+      self.assertEqual(self.by(**k), '')
+
+
 class DataSets(unittest.TestCase):
   ROWS = [(h, k, 1, 10.0 * h * h + 7 * k + 3) for h in range(-5, 6) for k in range(6)]
 
