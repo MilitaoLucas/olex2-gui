@@ -37,6 +37,11 @@ also uses `_core` helpers (`_section`, `_attrs`, `_visibility`) to read drawn at
 ## The .oxm format (what is used)
 
 An oxm is `b'oxm'` followed by a zip with entries `model` (Olex2 XL text) and `grid`.
+`grid` holds the map (raw floats, can be gigabytes); read only `model` (`read_model`).
+`strip_map(path)` empties `grid` and writes `<Grid empty="true">`, as Olex2 does
+without a map; the oxm saved beside every picture goes through it (2026-12-04,
+until the core leaves the map out itself: see `CORE_save_model_map.md`).
+Zip offsets are counted from the zip, not the file start (wx).
 In `model` (source: `gxlib/gxapp.cpp` SaveModel/LoadModel, github.com/pcxod/olex2):
 
 - `XFiles/0/Lattice/AUnit`: `cell` (a..gamma with esds), `symm latt="n"` with

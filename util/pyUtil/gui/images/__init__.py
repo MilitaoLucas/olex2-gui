@@ -92,6 +92,16 @@ def _save_model_beside(image_file):
     olex.m('save model "%s.oxm"' % path.replace(os.sep, '/'))
   except Exception as err:
     print("Image: the model was not saved next to it: %s" % err)
+    return
+  # the map is left out: it can be gigabytes and is quickly calculated again
+  try:
+    from gui.fromoxm._core import strip_map
+    saved = strip_map(path + '.oxm')
+    if saved > 1e6:
+      print("Image: map left out of %s.oxm (%.0f MB saved)"
+            % (os.path.basename(path), saved / 1e6))
+  except Exception as err:
+    print("Image: could not leave the map out of the saved model: %s" % err)
 
 
 def _pict(command, path, plan=None):

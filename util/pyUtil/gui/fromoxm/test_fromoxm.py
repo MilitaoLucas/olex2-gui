@@ -244,5 +244,54 @@ class CoreTest(unittest.TestCase):
     self.assertTrue(cmds[-3].startswith('matr '))
 
 
+class StripMapTest(unittest.TestCase):
+  # the Grid item as Olex2 writes it with a map and a mask (CRLF, as saved)
+  GRID = (' <Grid box_min="0" draw_mode="16" empty="false" max_x="2" max_y="2"'
+          ' max_z="2" size="10"\r\n  <mask char_count="3" max="1,1,1">\r\n >\r\n')
+  REST = ' <DBasis center="0,0,0" zoom="1">\r\n <DSphere>\r\n>\r\n'
+  HEAD = '<olex_model version="1"\r\n <3DFrame visible="false">\r\n'
+
+  def _write(self, path, grid_bytes):
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+      z.writestr('grid', grid_bytes)
+      z.writestr('model', (self.HEAD + self.GRID + self.REST).encode('utf-8'))
+    with open(path, 'wb') as f:
+      f.write(b'oxm' + buf.getvalue())
+
+  def test_map_left_out(self):
+    import tempfile
+    import zipfile
+    path = os.path.join(tempfile.mkdtemp(), 'x.oxm')
+    self._write(path, os.urandom(200000))
+    self.assertGreater(C.strip_map(path), 150000)
+    with open(path, 'rb') as f:
+      self.assertEqual(f.read(3), b'oxm')
+    with zipfile.ZipFile(path) as z:
+      self.assertEqual([i.filename for i in z.infolist()], ['grid', 'model'])
+      self.assertEqual(z.read('grid'), b'')
+    self.assertEqual(C.read_model(path),
+                     self.HEAD + ' <Grid empty="true">\r\n' + self.REST)
+    self.assertEqual(C.strip_map(path), 0)  # nothing more to do
+
+  def test_offsets_relative_to_zip(self):
+    # wx writes offsets counted from the zip, not from the file start
+    import struct
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(), 'x.oxm')
+    self._write(path, b'\0' * 1000)
+    C.strip_map(path)
+    with open(path, 'rb') as f:
+      data = f.read()
+    size, offset = struct.unpack('<II', data[-10:-2])
+    self.assertEqual(offset, len(data) - 22 - size - 3)
+
+  def test_no_children(self):
+    text = 'a\n <Grid empty="false" max_x="2">\n <DBasis>\n'
+    self.assertEqual(C._empty_grid(text), 'a\n <Grid empty="true">\n <DBasis>\n')
+
+
 if __name__ == '__main__':
   unittest.main()

@@ -29,7 +29,6 @@ sets it); user.image.labels.shift_scale corrects that if needed.  Olex2 itself
 gives new labels a small offset; drags below user.image.labels.moved_min
 pixels count as not moved.
 """
-import io
 import math
 import os
 import re
@@ -89,11 +88,9 @@ def screen_font_scale():
 
 def read_model(path):
   """The text of the 'model' entry of an .oxm file ('oxm' + a zip)."""
-  with open(path, 'rb') as f:
-    data = f.read()
-  if data[:3] == b'oxm':
-    data = data[3:]
-  with zipfile.ZipFile(io.BytesIO(data)) as z:
+  # zipfile skips the 3 signature bytes itself; only 'model' is read, the
+  # 'grid' entry (a map) can be gigabytes
+  with zipfile.ZipFile(path) as z:
     return z.read('model').decode('utf-8', errors='replace')
 
 

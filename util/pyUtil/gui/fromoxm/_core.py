@@ -32,17 +32,50 @@ class SampleError(Exception):
 
 
 def read_model(path):
-  """The model text of an .oxm file."""
-  with open(path, 'rb') as f:
-    data = f.read()
-  start = data.find(b'PK\x03\x04')
-  if start < 0:
-    raise SampleError("%s is not a saved model (.oxm)" % path)
+  """The model text of an .oxm file.  Only the 'model' entry is read: the
+  'grid' entry (a map) can be gigabytes."""
   try:
-    z = zipfile.ZipFile(io.BytesIO(data[start:]))
-    return z.read('model').decode('utf-8', 'replace')
-  except (zipfile.BadZipFile, KeyError) as err:
+    with zipfile.ZipFile(path) as z:
+      return z.read('model').decode('utf-8', 'replace')
+  except zipfile.BadZipFile:
+    raise SampleError("%s is not a saved model (.oxm)" % path)
+  except KeyError as err:
     raise SampleError("cannot read %s: %s" % (path, err))
+
+
+def _empty_grid(text):
+  """The model text with its Grid item (map settings and mask) replaced by
+  the one Olex2 writes when there is no map."""
+  m = re.search(r'\n <Grid\b', text)
+  if not m:
+    return text
+  end = re.search(r'\n <\w', text[m.end():])
+  stop = m.end() + end.start() if end else len(text)
+  eol = '\r' if text[stop - 1:stop] == '\r' else ''
+  return text[:m.start() + 1] + ' <Grid empty="true">' + eol + text[stop:]
+
+
+def strip_map(path):
+  """Leave the map out of a saved model (.oxm): an empty 'grid' entry and an
+  empty Grid item, the way Olex2 saves a model without a map.  Loading it then
+  shows no map; everything else stays.  Returns the bytes saved (0: no map)."""
+  import os
+  with zipfile.ZipFile(path) as z:
+    if z.getinfo('grid').file_size == 0:
+      return 0
+    model = z.read('model').decode('utf-8')
+  before = os.path.getsize(path)
+  buf = io.BytesIO()
+  # offsets relative to the zip, after the 3 signature bytes, as wx writes them
+  with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('grid', b'')
+    z.writestr('model', _empty_grid(model).encode('utf-8'))
+  tmp = path + '.tmp'
+  with open(tmp, 'wb') as f:
+    f.write(b'oxm')
+    f.write(buf.getvalue())
+  os.replace(tmp, path)
+  return before - os.path.getsize(path)
 
 
 def _section(text, start, end):
