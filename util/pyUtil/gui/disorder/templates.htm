@@ -12,10 +12,13 @@ t:set_pC{
   sel -u
 }
 
+# PART collections: covalent bonds only.  An H-bond (xbond.type 3) named in
+# first makes the collection 'Balls bond' (core TXBond::GetPrimitiveMask),
+# so every PART bond came out dotted and the H-bonds took the PART colour.
 t:set_pA_or_pB{
   part %(part)s %(fvar)s1
   selback
-  sel atom bonds -a
+  sel bonds where xbond.a.selected==true&&xbond.type!=3||xbond.b.selected==true&&xbond.type!=3
   sel atoms -u
   name collection %(coll)s
   sel collection %(coll)s
@@ -28,7 +31,7 @@ t:set_pA_or_pB{
 t:set_part_colour_cmds{
 sel -u
 sel part %(part)s
-sel atom bonds -a
+sel bonds where xbond.a.selected==true&&xbond.type!=3||xbond.b.selected==true&&xbond.type!=3
 sel atoms -u
 name collection %(coll)s
 sel collection %(coll)s
