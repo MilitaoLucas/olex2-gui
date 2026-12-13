@@ -1889,6 +1889,9 @@ class ImageTools(FontInstances):
     original_width = im.size[0]
     bg = Image.new(im.mode, im.size, trimcolour)
     diff = ImageChops.difference(im, bg)
+    if p and p.lower().endswith(('.jpg', '.jpeg')):
+      # compression changes the background a little: small differences are not content
+      diff = diff.point(lambda v: v if v > 8 else 0)
     bbox = diff.getbbox()
     im = im.crop(bbox)
 

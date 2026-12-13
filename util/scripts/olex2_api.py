@@ -29,8 +29,16 @@ reported: names the plugin registers itself or under its own namespaces,
 and lines marked 'api-optional'.  An api.txt without spy: lines (made before
 this check) skips the spy part with a note.
 
+Modules the build does not have: an import that is neither the plugin's own,
+nor in the core, nor from Python, the bundled packages (EXTERNAL), the C++
+core or another plugin (a 'plugin-X' folder beside this one) is reported as
+missing.  So a plugin that needs a whole core module the build lacks is not
+passed by mistake.  A package that Olex2 does bundle but that is reported
+belongs in EXTERNAL.  Needed modules of other plugins are printed as a note;
+promote.py checks that the target channel has them.
+
 Limits of 'check': it sees static uses only (imports, from-imports,
-module.attr, OV.attr).  Uses inside try/except ImportError or after a
+module.attr, package.module.attr, OV.attr).  Uses inside try/except ImportError or after a
 hasattr() test are still reported; mark such lines with '# api-optional'
 to skip them.
 """
@@ -45,6 +53,67 @@ ROOTS = ['util/pyUtil', 'util/pyUtil/PyToolLib',
 # folders under util/pyUtil that are not core code
 SKIP_DIRS = {'PluginLib', 'plugins', 'regression', '__pycache__', 'misc'}
 OV_CLASSES = ('olexFunctions', 'OlexFunctions')
+# importable in Olex2 without being a file in ROOTS: the C++ core, the module
+# folders the core adds to sys.path, cctbx, and the packages shipped with it
+EXTERNAL = {
+  'olex', 'olx', 'olexex', 'olex_core', 'olex_gui', 'olex_fs', 'olex_xgrid',
+  'OlexVFS', 'cctbx_olex_adapter', 'cctbx_controller', 'olex2_refinement',
+  'boost', 'boost_adaptbx', 'boost_adaptbx_boost', 'cctbx', 'chiltbx',
+  'cma_es', 'fable', 'fftw3tbx', 'gltbx', 'iotbx', 'libtbx', 'mmtbx', 'omptbx',
+  'rstbx', 'scitbx', 'smtbx', 'spotfinder', 'tbxx', 'wxtbx', 'fast_linalg',
+  'numpy', 'scipy', 'PIL', 'matplotlib', 'wx', 'win32api', 'win32con',
+  'win32gui', 'win32com', 'pywintypes', 'winreg', '_winreg', 'msvcrt',
+  'requests', 'six', 'pip', 'setuptools', 'pkg_resources',
+  # core files outside ROOTS that every channel has
+  'PluginTools', 'OlexPlaton', 'refinement',
+  # packages a plugin ships or installs itself
+  'pdfminer', 'docx', 'mailmerge', 'olefile', 'pandas', 'pygal', 'imageio',
+  'markitdown', 'spire', 'amd', 'pygments', 'resvg_py', 'future', 'gd', 'httplib2',
+  'RPP',   # report renderer ReportPlus can use when it is there
+  'google', 'google_auth_oauthlib', 'googleapiclient', 'apiclient', 'oauth2client',
+  # Python 2 names in old fallback branches
+  'HTMLParser', 'StringIO', 'ConfigParser', 'urllib2', 'urlparse', 'httplib',
+  'cookielib', 'cPickle', 'Queue', 'Tkinter', '__builtin__',
+}
+
+
+def _stdlib():
+  """Top-level module names of Python itself."""
+  import sysconfig
+  names = set(sys.builtin_module_names) | {'__future__'}
+  names.update(getattr(sys, 'stdlib_module_names', ()))   # Python 3.10+
+  lib = sysconfig.get_paths()['stdlib']
+  for d in (lib, os.path.join(lib, 'lib-dynload'),
+            os.path.join(os.path.dirname(lib), 'DLLs')):
+    if os.path.isdir(d):
+      names.update(fn.split('.')[0] for fn in os.listdir(d)
+                   if fn != 'site-packages')
+  return names
+
+
+def _module_files(folder):
+  """Names importable from a plugin folder."""
+  out = set()
+  for fn in os.listdir(folder):
+    if fn.endswith('.py'):
+      out.add(fn[:-3])
+    elif os.path.exists(os.path.join(folder, fn, '__init__.py')):
+      out.add(fn)
+  return out
+
+
+def sibling_modules(plugin_dir):
+  """{module: plugin folder} of the other plugins beside this one."""
+  plugin_dir = os.path.abspath(plugin_dir)
+  root, out = os.path.dirname(plugin_dir), {}
+  for d in sorted(os.listdir(root)):
+    p = os.path.join(root, d)
+    # 'plugin-X.before-promote' and the like are copies
+    if d.startswith('plugin-') and '.' not in d and os.path.isdir(p) \
+        and d != os.path.basename(plugin_dir):
+      for m in _module_files(p):
+        out.setdefault(m, d)
+  return out
 
 
 def _is_ident_path(rel):
@@ -280,10 +349,17 @@ def load_api(src):
   return rev, names
 
 
-def plugin_uses(plugin_dir, core_modules):
+def plugin_uses(plugin_dir, core_modules, others=None):
   """{required api line: [file:line, ...]} for the plugin's static uses of
-  core modules and OV."""
+  core modules and OV.  An import of unknown origin counts as a core module
+  (see EXTERNAL).  others: filled with {(plugin folder, module): [where]} for
+  modules of other plugins."""
   uses = {}
+  outside = EXTERNAL | _stdlib()
+  siblings = sibling_modules(plugin_dir)
+  core_tops = {m.split('.')[0] for m in core_modules}
+  # 'import palette' after adding gui/theme to sys.path
+  core_leaves = {m.rsplit('.', 1)[-1] for m in core_modules}
   def add(key, where):
     uses.setdefault(key, []).append(where)
   own = set()  # the plugin's own module names win over core ones
@@ -327,6 +403,17 @@ def plugin_uses(plugin_dir, core_modules):
         return 0 < ln <= len(src_lines) and '# api-optional' in src_lines[ln - 1]
       def is_core(mod):
         return (mod in core_modules and mod.split('.')[0] not in own)
+      def unknown(mod, where):
+        """An import from outside the core: note another plugin's module, and
+        report what nobody is known to provide."""
+        top = mod.split('.')[0]
+        if top in own or top in outside or top in core_leaves:
+          return
+        if top in siblings:
+          if others is not None:
+            others.setdefault((siblings[top], top), []).append(where)
+        else:
+          add('mod:' + mod, where)
       alias = {}  # local name -> core module
       # a module that makes its own OV (a stand-in) is not using the core OV
       own_ov = any(isinstance(n, ast.Assign) and any(
@@ -340,12 +427,21 @@ def plugin_uses(plugin_dir, core_modules):
           for a in node.names:
             if is_core(a.name):
               add('mod:' + a.name, where)
-              alias[a.asname or a.name] = a.name
+              # 'import gui.cif' binds 'gui'
+              name = a.asname or a.name.split('.')[0]
+              alias[name] = a.name if a.asname else name
             elif a.name.split('.')[0] in core_modules and \
                 a.name.split('.')[0] not in own:
               add('mod:' + a.name, where)  # core package, missing submodule
+            else:
+              unknown(a.name, where)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
           if not is_core(node.module):
+            top = node.module.split('.')[0]
+            if top in core_tops and top not in own:
+              add('mod:' + node.module, where)  # core package, missing submodule
+            else:
+              unknown(node.module, where)
             continue
           add('mod:' + node.module, where)
           for a in node.names:
@@ -360,6 +456,17 @@ def plugin_uses(plugin_dir, core_modules):
               if node.module == OV_CLASSES[0] and a.name == 'OV':
                 alias[a.asname or 'OV'] = '__OV__'
       for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute) \
+            and not optional(node):
+          # gui.cif.f: the modules in front, then one name
+          parts, n = [], node.value
+          while isinstance(n, ast.Attribute):
+            parts.insert(0, n.attr)
+            n = n.value
+          if isinstance(n, ast.Name) and alias.get(n.id, '__OV__') != '__OV__':
+            mod = '.'.join([alias[n.id]] + parts)
+            if mod in core_modules and mod + '.' + node.attr not in core_modules:
+              add('mod:%s:%s' % (mod, node.attr), '%s:%s' % (rel, node.lineno))
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
             and not optional(node):
           tgt = alias.get(node.value.id)
@@ -400,7 +507,8 @@ def _spy_mentions(path, text):
     for i, line in enumerate(text.splitlines(), 1):
       if 'spy.' in line:
         for m in SPY_RE.finditer(line):
-          yield i, m.group(1)
+          if not line.startswith('.*', m.end()):   # 'spy.sc.*' names a namespace
+            yield i, m.group(1)
     return
   tree = _parse(path)
   if tree is None:
@@ -416,6 +524,8 @@ def _spy_mentions(path, text):
     if (isinstance(node, ast.Constant) and isinstance(node.value, str)
         and id(node) not in docs and 'spy.' in node.value):
       for m in SPY_RE.finditer(node.value):
+        if node.value.startswith('.*', m.end()):
+          continue
         # line of the match inside a multi-line string
         yield node.lineno + node.value.count(chr(10), 0, m.start()), m.group(1)
 
@@ -477,7 +587,10 @@ def plugin_spy_uses(plugin_dir, core_spy):
 def check(plugin_dir, api_src):
   rev, api = load_api(api_src)
   core_modules = {l[4:] for l in api if l.startswith('mod:') and l.count(':') == 1}
-  uses = plugin_uses(plugin_dir, core_modules)
+  others = {}
+  uses = plugin_uses(plugin_dir, core_modules, others)
+  for (plugin, mod), where in sorted(others.items()):
+    print("note: uses %s of %s (%s)" % (mod, plugin, where[0]))
   core_spy = {l[4:] for l in api if l.startswith('spy:')}
   if core_spy:
     uses.update(plugin_spy_uses(plugin_dir, core_spy))

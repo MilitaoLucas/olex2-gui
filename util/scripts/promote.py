@@ -26,7 +26,8 @@ channel's core revision (from CHANNELS, see below) must be >= N.  Without
 
 API check: the target channel's update/api.txt (written by
 util/scripts/olex2_api.py at build time) must contain every core name the
-plugin uses; otherwise the promote is refused.  If no api.txt is published
+plugin uses; otherwise the promote is refused.  So must the channel's copy
+of another plugin whose modules it imports.  If no api.txt is published
 yet, this is a warning only.  Deploy olex2_api.py next to this script.
 
 The core revision each channel runs is read from the distro on disk
@@ -296,7 +297,16 @@ def api_check(plugins_path, module, src, dst):
   except Exception as e:
     print("WARNING: no API list for %s (%s: %s); API not checked." % (dst, url, e))
     return None
-  return olex2_api.check(src_dir, url)
+  ok = olex2_api.check(src_dir, url)
+  # modules of other plugins (StructureCheckingAddon runs on CifPlus)
+  others = {}
+  olex2_api.plugin_uses(src_dir, set(), others)
+  for plugin, mod in sorted(others):
+    there = os.path.join(plugins_path, CHANNEL_TAGS[dst], plugin, mod)
+    if not any(os.path.exists(there + e) for e in ('.py', '.pyc', os.sep)):
+      print("MISSING on %s: %s of %s; promote that plugin first" % (dst, mod, plugin))
+      ok = False
+  return ok
 
 
 def promote(plugins_path, module, src, dst, yes=False, dry=False,

@@ -144,10 +144,30 @@ def _without_map_areas(window, model):
   return areas
 
 
+def _differs_from_gradient(im, tolerance=8):
+  """Mask ('L', 255 = drawn) of the pixels that are not the background, when that runs evenly between the
+  picture's corners (plain or gradient). None when it does not: a picture as background, or something is drawn
+  in a corner."""
+  from PIL import Image, ImageChops
+  w, h = im.size
+  corners = Image.new('RGB', (2, 2))
+  for x in (0, 1):
+    for y in (0, 1):
+      corners.putpixel((x, y), im.getpixel((x * (w - 1), y * (h - 1))))
+  # bilinear between pixel centres: the middle half of the enlarged 2 x 2 picture
+  background = corners.resize((w, h), Image.BILINEAR, box=(0.5, 0.5, 1.5, 1.5))
+  bands = ImageChops.difference(im, background).split()
+  worst = ImageChops.lighter(ImageChops.lighter(bands[0], bands[1]), bands[2])
+  mask = worst.point([0 if v <= tolerance else 255 for v in range(256)])
+  box = mask.getbbox()
+  return None if box is None or box == (0, 0, w, h) else mask
+
+
 def drawn_box(window, model=None, labels_hidden=True, label_areas=()):
   """(left, top, right, bottom) in window pixels of everything Olex2 draws
   (atoms, bonds, legend, ...), from a transparent picture of the screen at
-  screen size: what is not background has alpha.  Exact for the legend,
+  screen size: what is not background has alpha (a gradient, which Olex2 leaves
+  in, is told apart by _differs_from_gradient).  Exact for the legend,
   whose size Olex2 does not tell.  labels_hidden: Olex2's own labels are
   left out (vector mode prints its own); when they are in the picture,
   label_areas (window-pixel boxes where labels are expected) count too.
@@ -171,6 +191,10 @@ def drawn_box(window, model=None, labels_hidden=True, label_areas=()):
     if im.mode != 'RGBA':
       return None
     alpha = im.split()[-1]
+    if alpha.getextrema()[0] > 0:   # a gradient is in the picture in spite of -nbg
+      alpha = _differs_from_gradient(im.convert('RGB'))
+      if alpha is None:
+        return None
     size = im.size
   finally:
     os.unlink(path)
@@ -268,9 +292,13 @@ def _make_trimmed(pict, nbg, filefull, resolution, target_width, labels_in_pictu
                 OV.GetParam('user.image.bitmap.trim_border_colour'))
   if not border_col or str(border_col) == 'None':
     border_col = '#ababab'
-  width = screenbox.render_width(box, window[0], target_width, padding, border)
-  # 'picta' takes a scale of the screen, 'pict' a width in pixels
-  size = round(width / float(window[0]), 4) if pict.strip() == 'a' else int(round(width))
+  if pict.strip() == 'a':
+    # 'png/s', the picture as on screen: 'picta' takes a scale (1), not a width;
+    # the box keeps its pixels, padding and border come on top
+    target_width = int(round((box[2] - box[0]) / max(0.1, 1 - 2 * (padding + border) / 100.0)))
+    size = 1
+  else:
+    size = int(round(screenbox.render_width(box, window[0], target_width, padding, border)))
   filefull = filefull.strip("'").strip('"')
   _pict('pict%s %s "%s" %s %s' % (pict, nbg, filefull, resolution, size), filefull, plan)
   if not os.path.exists(filefull):
@@ -315,22 +343,24 @@ def MakeBitmapImage(notify_listener=True, output_folder=None):
       pict, nbg, filefull, resolution, filesize):
     # experimental vector mode: trimmed from the geometry (works on gradients)
     pass
-  elif (OV.GetParam('user.image.bitmap.trim') and olx.xgrid.Visible() == 'true'
-        and not OV.GetParam('user.image.bitmap.trim_map_defines_box', False)
-        and _make_trimmed(pict, nbg, filefull, resolution, filesize, labels_in_picture=True)):
-    # normal mode with a map shown: the trim by colour would count the whole
-    # map, so the box comes from the atoms and the legend (drawn_box)
+  elif not vector and OV.GetParam('user.image.bitmap.trim') and _make_trimmed(
+      pict, nbg, filefull, resolution, filesize, labels_in_picture=True):
+    # normal mode: the box is what Olex2 draws (drawn_box), never a comparison
+    # with the background colour, which jpg compression changes a little.
     pass
   elif OV.GetParam('user.image.bitmap.trim'):
-    # normal mode, as Olex2 always did it: an intermediate bitmap is trimmed by
-    # the background colour (not for gradient or picture backgrounds)
+    # only when no box could be had: an intermediate bitmap is trimmed by the
+    # background colour (does nothing on a gradient)
     temp_name = '%s_temp.bmp' %(filefull.strip("'"))
     temp_name = 'temp.bmp'
     try:
       olex.m('picta "%s" 1' %(temp_name))
       new_width, old_width = IT.trim_image(im=temp_name, dry=True)
       target_size = filesize
-      filesize = filesize * (old_width/new_width)
+      if fileext == 'png/s':
+        target_size = None  # screen size: filesize is a scale, not a width
+      else:
+        filesize = filesize * (old_width/new_width)
       # _pict: plain 'pict' in normal mode; draws the labels in vector mode
       _pict('pict%s %s "%s" %s %s' %(pict, nbg, filefull, resolution, int(round(filesize,0))),
             filefull.strip("'").strip('"'))
@@ -521,6 +551,29 @@ def label_reapply(force=''):
 
 
 OV.registerFunction(label_reapply, False, 'gui.images')
+
+
+_fonts_before_ps = {}
+
+
+def panel_fonts(panel):
+  """spy.gui.images.panel_fonts(ps|bitmap), run when one of these panels is
+  opened or closed.  PostScript pictures need fonts of their own on screen:
+  'ps' sets them and remembers the ones in use; 'bitmap' brings those back.
+  Without a PostScript panel before it, 'bitmap' changes nothing: the fonts on
+  screen (theme, scene or chosen by hand) are the ones for the picture."""
+  if str(panel).strip().lower() == 'ps':
+    for kind in ('atom', 'bond', 'angle'):
+      slot = '%sLabels' % kind.capitalize()
+      _fonts_before_ps.setdefault(slot, olx.GetFont(slot))
+      olx.SetFont(slot, '%s%s' % (OV.GetParam('snum.image.ps.%s_label.font_name' % kind),
+                                  OV.GetParam('snum.image.ps.%s_label.font_size' % kind)))
+  else:
+    for slot, font in _fonts_before_ps.items():
+      olx.SetFont(slot, font)
+    _fonts_before_ps.clear()
+    label_reapply()
+OV.registerFunction(panel_fonts, False, 'gui.images')
 
 
 OV.registerFunction(label_mode, False, 'gui.images')
