@@ -134,7 +134,11 @@ def read_wfnlog(path):
   if keywords:
     basis = [k for k in keywords if _BASIS_RE.search(k) and "/" not in k]
     method = [k for k in keywords if k not in basis and _METHOD_RE.search(k)]
-    if basis:
+    # NoSpherA2 puts 3-21G on the ! line only as a placeholder and sends the real basis set as a %basis block
+    # (newgto per element, Wfn_Job): then the line does not say what ran, the table header does (14 December
+    # 2026: a def2-SVP run, 432 basis functions for sucrose, was filed as 3-21G)
+    own_block = re.search(r"^\|\s*\d+>\s*%basis\b", text, re.M | re.I)
+    if basis and not own_block:
       info["basis_name"] = basis[0]
     if method:
       info["method"] = method[0]

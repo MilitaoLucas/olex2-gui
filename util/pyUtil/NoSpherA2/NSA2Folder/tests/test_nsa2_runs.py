@@ -92,6 +92,25 @@ class TestReading(Base):
     self.assertEqual(info["multiplicity"], "2")
     self.assertEqual(info["energy"], "-12.25")
 
+  def test_own_basis_block_wins_over_the_placeholder(self):
+    """NoSpherA2's ORCA input: 3-21G on the ! line, the real basis set in a %basis block. The run is filed under
+    the header's basis set (sucrose, def2-SVP, 14 December 2026: was 3-21G)."""
+    log = ("                                 * O   R   C   A *\n"
+           "|  1> ! NoPop MiniPrint 3-21G  3-21G MOL-CRYSTAL-QMMM r2SCAN DefGrid1 LooseSCF def2/J RIJCOSX\n"
+           "|  6>         charge 0\n|  7>         mult 1\n"
+           "|1994> %basis\n|1995> newgto C\n|2015> newgto H\n"
+           "Number of basis functions                   ...    432\n"
+           "FINAL SINGLE POINT ENERGY     -1290.5\n")
+    p = os.path.join(self.dir, "b.wfnlog")
+    with open(p, "w") as f:
+      f.write(log)
+    self.assertNotIn("basis_name", R.read_wfnlog(p))
+    when = datetime.datetime(2026, 12, 14, 20, 51, 20)
+    self.add_live(when, ["source: ORCA 6.1", "method: r2SCAN", "basis_name: def2-SVP", "charge: 0",
+                         "multiplicity: 1", "ORCA_USE_CRYSTAL_QMMM: True"], log, ".gbw", b"\x00\x01data")
+    run = R._make_run(self.dir, self.name, "now", when)
+    self.assertEqual((run["method"], run["basis_name"], run["nbf"]), ("r2SCAN", "def2-SVP", "432"))
+
   def test_ptb_log(self):
     p = os.path.join(self.dir, "p.wfnlog")
     with open(p, "w") as f:
