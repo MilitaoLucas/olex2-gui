@@ -6,13 +6,31 @@ def run_with_bitmap(bitmap_text, use_timage=True,
   from olexFunctions import OV
   import olx
   if not colour: colour = OV.GetParam('gui.dark_green')
-  if OV.HasGUI() and use_timage:
+
+  def draw_bitmap():
+    # The picture lives in the virtual file system, which a skin, theme or look
+    # change clears (olx.fs.Clear): drawn when missing, else Olex2 shows its
+    # own red box in a Courier-like font (CreateBitmap without a file)
+    if not (OV.HasGUI() and use_timage):
+      return
+    import OlexVFS
+    if OlexVFS.exists(bitmap_text):
+      return
     from PilTools import timage
     timage.info_bitmaps(timage, bitmap_text, colour=colour)
+
+  draw_bitmap()
 
   def decorator(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
+      try:
+        draw_bitmap()
+      except Exception as err:  # the job runs anyway, with Olex2's own box
+        print("Could not draw the '%s' picture: %s" % (bitmap_text, err))
+        import sys
+        if hasattr(sys, '_wing_debugger'):
+          raise
       OV.CreateBitmap(bitmap_text)
       if update_html_before: OV.UpdateHtml()
       if update_model_before: olx.xf.EndUpdate()

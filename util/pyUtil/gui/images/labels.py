@@ -357,9 +357,11 @@ def font_path(name=''):
   name = name or str(OV.GetParam('gui.default_font_name', '') or '')
   if name and os.path.isabs(name) and os.path.exists(name):
     return name
-  # the theme's font folders (gui.theme.fontfiles), named here so that this
-  # also works where the theme package cannot be imported
-  dirs = [os.path.join(OV.DataDir(), 'fonts'), os.path.join(OV.BaseDir(), 'etc', 'gui', 'fonts')]
+  try:  # the one list of font folders
+    from gui.theme import fontfiles
+    dirs = fontfiles.font_dirs()
+  except ImportError:  # where the theme package cannot be imported
+    dirs = [os.path.join(OV.DataDir(), 'fonts'), os.path.join(OV.BaseDir(), 'etc', 'gui', 'fonts')]
   for d in dirs:
     for fn in (name, name + '.ttf', name + '.otf'):
       p = os.path.join(d, fn)

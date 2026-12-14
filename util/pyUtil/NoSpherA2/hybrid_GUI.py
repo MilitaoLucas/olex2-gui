@@ -8,12 +8,15 @@ def begin_new_line(help_label="NoSpherA2_Options", scope="1", grid=False):
   # the help ID is help_label (a top-level heading of NoSpherA2.help.md); no -helpTxt,
   # which make_help_box would show verbatim instead of looking the ID up
   grid_mark = ' Xgrid="1"' if grid else ''
+  # the boxes sit on the table background (lighter than the help column and
+  # the rows), as the boxes of the ED panels do
+  grid_bg = ' bgcolor="$GetVar(HtmlTableBgColour)"' if grid else ''
   return f'''<tr ALIGN='left' NAME='SNUM_REFINEMENT_NSFF' width='100%'>
   <td valign='top' width="$GetVar(HtmlTableFirstcolWidth)" align='center' bgcolor="$GetVar(HtmlTableFirstcolColour)">
   {htmlTools.MakeHoverButton(f'btn-info@{help_label}{scope}',f"spy.make_help_box -name='{help_label}' -popout='False'")}
   </td>
-  <td colspan="1">
-    <table border="0" width="100%" cellpadding="1" cellspacing="1" Xbgcolor="#ffaaaa"{grid_mark}>
+  <td colspan="1"{grid_bg}>
+    <table border="0" width="100%" cellpadding="1" cellspacing="1" Xbgcolor="#ffaaaa"{grid_mark}{grid_bg}>
       <tr Xbgcolor="#aaffaa">'''
 
 def end_line():
@@ -64,7 +67,7 @@ def checkbox(name,label,checked,oncheck,onuncheck,bgcolor="GetVar(HtmlTableRowBg
   return f'''<font size="$GetVar('HtmlFontSizeControls')">
     <input
       type="checkbox"
-      height="GetVar('HtmlInputHeight')"
+      height="GetVar('HtmlCheckboxHeight')"
       fgcolor="GetVar(HtmlFontColour)"
       bgcolor="{bgcolor}"
       name="{name}"
@@ -131,10 +134,11 @@ def labeled_spin(name,label,value,onchange,width_label=20, width_spinbox=30, min
     <b>{label} </b>
   </td>  
   <td width="{width_spinbox}%" align='left'>
+    <font size="$GetVar('HtmlFontSizeControls')">
     <input
       type='spin'
       width='100%'
-      height="GetVar('HtmlInputHeight')"
+      height="GetVar('HtmlSpinHeight')"
       max='{max_value}'
       min='{min_value}'
       bgcolor='GetVar(HtmlInputBgColour)'
@@ -142,6 +146,7 @@ def labeled_spin(name,label,value,onchange,width_label=20, width_spinbox=30, min
       value="{value}"
       onchange="{onchange}"
     >
+    </font>
   </td>'''
 
 def button(name,label,onclick,width=20,hint=""):
@@ -194,9 +199,34 @@ def button(name,label,onclick,width=20,hint=""):
 GRID_COLS = ((11, 16), (11, 15), (10, 12), (12, 13))
 # a full-width group box whose rows hold at most three columns of cells uses
 # three wider columns instead (so its combo boxes show their text)
-GRID_COLS_3 = ((11, 22), (11, 22), (11, 23))
+GRID_COLS_3 = ((13, 20), (11, 22), (11, 23))  # first label fits a tick box (Embed)
 # empty space before every column but the first, in the units of GRID_COLS
-GRID_GAP = 3
+GRID_GAP = 2
+# Rows with their own columns add up to 100 units (gaps included) and start
+# with the same 9-unit label, so the first controls (Basis, Charge, Grid) line
+# up from row to row.
+# Molecule (Charge, Mult., BrokenSym; Atoms, Spin below) | Model (two tick
+# boxes): Charge and Mult. the same width, Model only as wide as its boxes
+MOL_ROW_COLS = ((9, 14), (9, 14), (6, 10), (15, 0), (15, 0))
+# Integration (Grid) | Resources (CPUs, Mem/GB; WSL below for pySCF)
+INT_ROW_COLS = ((9, 18), (9, 15), (10, 14), (10, 9))
+# Wavefunction on one line: Basis, Adv. Basis, Method, Relativistic (the tick
+# boxes take a whole column, no label cell)
+WFN_COLS = ((9, 20), (0, 19), (10, 24), (0, 12))
+# HAR | Partitioning: Iterative, Cycles or Update .tsc, pTB pre | Scheme
+HAR_ROW_COLS = ((12, 9), (11, 10), (18, 0), (11, 19))
+# space inside the group boxes; a line around each box (header and controls),
+# in the darker colour of the help-button column; headers as in the ED panels
+GROUP_PADDING = 1
+GROUP_FRAME = True
+# headers in the normal text colour on the colour of the faint line around
+# the box (the help-button column: a shade darker in the light look, a shade
+# lighter in the dark look)
+GROUP_HEADER_COLOUR = "$GetVar(HtmlTableFirstcolColour)"
+GROUP_LINE_COLOUR = "$GetVar(HtmlTableFirstcolColour)"  # faint
+# every row of a box at least as high as an input box, so boxes side by side
+# (Molecule | Model) come out the same height
+ROW_STRUT = '<td width="0%"><zimg src="blank.png" width="1" height="$GetVar(HtmlInputHeight)"></td>'
 
 class _Frame:
   """Grid columns [first, first + n) of cols laid over a table that is 100%
@@ -257,19 +287,94 @@ def g_field(label, control, span=1):
   def render(frame, col, span):
     width_label = frame.label(col)
     return f'''
-  <td width="{width_label}%" align="left">{_bold(label)}</td>
+  <td width="{width_label}%" align="left">{_label(label)}</td>
   <td width="{frame.span(col, span) - width_label}%" align="left">{control}</td>'''
   return (span, render)
 
-def _check_inline(name, label, checked, oncheck, onuncheck, bgcolor):
+# Tooltips for the labels in the boxes, from NoSpherA2.help.md: label ->
+# (text, help section the click opens). Olex2 shows a link's target on hover;
+# no double quotes and no % in the text (the hover decodes %xx).
+_W, _M, _S, _E, _R, _P = ("NoSpherA2_Wavefunction", "NoSpherA2_Molecule_and_Resources", "NoSpherA2_SCF",
+                          "NoSpherA2_Environment", "NoSpherA2_Refinement", "NoSpherA2_Partitioning")
+TIPS = {
+  "Basis": ("Basis set of the wavefunction; small ones are fast, large ones accurate. def2- and cc- up to Kr, x2c- up to Rn", _W),
+  "Adv. Basis": ("A basis set per element instead of one for the whole molecule (Elements field)", _W),
+  "Elements": ("The basis set per element", _W),
+  "Method": ("Quantum mechanical method: Hartree-Fock or a density functional (B3LYP by default)", _W),
+  "Rel.": ("Relativistic: DKH2 Hamiltonian, for heavy elements; use with x2c- basis sets", _W),
+  "Grid": ("Integration grid of NoSpherA2: Low, Normal, High, Max. Check the number of electrons in the log", _W),
+  "Temp./K": ("Electronic temperature passed to xTB", _W),
+  "Purify": ("Runs pTB with its -purify option", _W),
+  "DF Basis": ("Auxiliary basis for the density fitting (OCC)", _W),
+  "Charge": ("Charge of the molecule or ion; must be right", _M),
+  "Mult.": ("Multiplicity 2S+1: 1 for closed shell, 2 for one unpaired electron", _M),
+  "BrokenSym": ("Broken-symmetry wavefunction (ORCA, experimental): Atoms with flipped spins, Spin of the high-spin state", _M),
+  "Atoms": ("Atoms whose spins are flipped (broken symmetry)", _M),
+  "Spin": ("Spin of the high-spin state (broken symmetry)", _M),
+  "CPUs": ("CPUs for the wavefunction calculation; leave one free for Olex2", _M),
+  "Mem/GB": ("Total memory NoSpherA2 may use, in GB; must not exceed the computer", _M),
+  "WSL": ("WSL distribution in which pySCF or XHARPy runs on Windows", _M),
+  "Thresh.": ("SCF convergence criterion of ORCA; NormalSCF for default calculations", _S),
+  "Strategy": ("How the SCF converges: step size of the wavefunction updates", _S),
+  "Damping": ("Damping of the SCF steps; can help a calculation that does not converge", _S),
+  "DIIS": ("Convergence criterion of the Tonto wavefunction; lower is faster but riskier", _E),
+  "Solvent": ("Continuum solvation model (CPCM) around the molecule; Vacuum switches it off", _E),
+  "Epsilon": ("Dielectric constant of the custom solvent", _E),
+  "Refr. n": ("Refractive index of the custom solvent", _E),
+  "Probe r": ("Probe radius of the custom solvent, in Angstrom", _E),
+  "Embed": ("Calculate the molecule inside point charges of its crystal (ORCA 5 and newer); Mol or Ion", _E),
+  "Radius": ("Molecules within this radius become point charges (default 12 Angstrom)", _E),
+  "Conv.": ("The point charges are updated until they change by less than this", _E),
+  "HF lay.": ("Nearest shells of neighbours added as a HF/3-21G layer", _E),
+  "ECP lay.": ("Effective core potentials on the boundary (Ion embedding)", _E),
+  "Cluster r": ("Radius of the cluster of charges that mimics the crystal field (Tonto)", _E),
+  "Complete Cluster": ("Complete molecular fragments for the charges (Tonto); not for network compounds", _E),
+  "Iterative": ("Alternate wavefunction and least-squares cycles until convergence; time-consuming", _R),
+  "Cycles": ("Maximum number of cycles", _R),
+  "pTB pre": ("First refinement cycles with the fast pTB method; a green tick when done, tick again to repeat", _R),
+  "H Aniso": ("Refine hydrogen atoms anisotropically (not under AFIX)", _R),
+  "No Afix": ("Remove AFIX constraints from the model; use with caution", _R),
+  "Scheme": ("How the density is divided into atoms: EMBIS (default), Hirshfeld, MBIS, RI-Fit, Becke", _P),
+  "Aux.": ("Auxiliary basis for the RI-Fit", _P),
+  "Restrain": ("Restrain the fitted atomic densities to another partitioning", _P),
+  "Max l": ("Highest multipole held to the restraint: 0 charges, 1 dipoles, 2 quadrupoles", _P),
+  ".tshb": ("olex2.refine receives the fitted densities (.tshb) instead of form factors (.tscb)", _P),
+  "Groups": ("Disorder groups: which PARTs are calculated together", "NoSpherA2_Disorder"),
+  "Rad. tol.": ("Tolerance in Angstrom added to the covalent radii when the caps are built", "NoSpherA2_Fragments"),
+  "Test Frags.": ("Test the fragments that are built", "NoSpherA2_Fragments"),
+  "H-bond": ("Include hydrogen-bonded neighbours in the caps", "NoSpherA2_Fragments"),
+  "Min. H-bond": ("Keep only the minimal set of hydrogen-bonded neighbours", "NoSpherA2_Fragments"),
+  "Model": ("SALTED model directory used to predict the density", _W),
+  "Spacing": ("Spacing of the real-space grid, in Angstrom (XHARPy)", _W),
+  "k-points": ("The k-points along a, b and c (XHARPy)", _W),
+  "Center Gamma": ("Centre the k-point grid on the Gamma point (XHARPy)", _W),
+}
+
+def _label(label, tip="", href=""):
+  """The bold label of a cell, with its tooltip from TIPS when it has one."""
+  if not tip and label in TIPS:
+    tip, section = TIPS[label]
+    href = href or f"spy.make_help_box -name='{section}' -popout='False'"
+  return _tip_label(label, tip, href) if tip else _bold(label)
+
+def _tip_label(label, tip, href):
+  """A bold label with a tooltip: Olex2 shows a link's target when the mouse is
+  over it (THtml::OnCellMouseHover); kept in the text colour, not the link's."""
+  return (f'<a target="{tip}" href="{href}">'
+          f'<font color="$GetVar(HtmlFontColour)">{_bold(label)}</font></a>')
+
+def _check_inline(name, label, checked, oncheck, onuncheck, bgcolor, mark="", tip="", tip_href=""):
+  """mark: html shown after the label (not in the control's own label); tip: a
+  tooltip on the label, whose click runs tip_href."""
+  shown = _label(label, tip, tip_href)
   return f'''<table border="0" cellpadding="0" cellspacing="0"><tr>
     <td>{checkbox(name, label, checked, oncheck, onuncheck, bgcolor)}</td>
-    <td align="left">{_bold(label)}</td>
+    <td align="left">{shown}{mark}</td>
   </tr></table>'''
 
-def g_check(name, label, checked, oncheck, onuncheck, span=1):
+def g_check(name, label, checked, oncheck, onuncheck, span=1, mark="", tip="", tip_href=""):
   return (span, lambda frame, col, span: f'''
-  <td width="{frame.span(col, span)}%" align="left">{_check_inline(name, label, checked, oncheck, onuncheck, frame.bgcolor)}</td>''')
+  <td width="{frame.span(col, span)}%" align="left">{_check_inline(name, label, checked, oncheck, onuncheck, frame.bgcolor, mark, tip, tip_href)}</td>''')
 
 def g_check_field(name, label, checked, oncheck, onuncheck, control, span=1):
   def render(frame, col, span):
@@ -300,46 +405,59 @@ def g_group(title, rows, span=4, cols=None):
   """A titled box over `span` grid columns; rows is a list of rows of cells,
   laid out on the same grid columns as the rows outside the box. A box over
   the whole grid whose rows need at most three columns gets GRID_COLS_3;
-  cols=4 keeps the four columns (boxes that should line up with each other)."""
+  cols=4 keeps the four columns (boxes that should line up with each other);
+  a tuple of (label, control) widths gives the box its own columns."""
   rows = [cells for cells in rows if cells]
   needed = max([sum(s for s, _ in cells) for cells in rows] or [0])
   def render(frame, col, span):
     bgcolor = "GetVar(HtmlTableGroupBgColour)"
-    if cols is None and frame.grid is GRID_COLS and span == len(GRID_COLS) and needed <= 3:
+    if isinstance(cols, tuple):
+      inner = _Frame(0, None, bgcolor, cols)
+    elif cols is None and frame.grid is GRID_COLS and span == len(GRID_COLS) and needed <= 3:
       inner = _Frame(0, None, bgcolor, GRID_COLS_3)
     else:
       inner = _Frame(frame.first + col, span, bgcolor, frame.grid)
     body = "".join(f'''
       <tr><td>
-        <table Xgrid="1" border="0" width="100%" cellpadding="1" cellspacing="0"><tr>{_cells_html(cells, inner, title)}
+        <table Xgrid="1" border="0" width="100%" cellpadding="{GROUP_PADDING}" cellspacing="0"><tr>{_cells_html(cells, inner, title)}{ROW_STRUT}
         </tr></table>
       </td></tr>''' for cells in rows if cells)
+    box = f'''
+    <table border="0" width="100%" cellpadding="{GROUP_PADDING}" cellspacing="0" bgcolor="$GetVar(HtmlTableGroupBgColour)">
+      <tr><td bgcolor="{GROUP_HEADER_COLOUR}">{_bold(title)}</td></tr>{body}
+    </table>'''
+    if GROUP_FRAME:  # a 1 px line around the box: the table colour shows in
+      # the cell spacing (as between the ED panel boxes), not in cell padding
+      box = f'''
+    <table border="0" width="100%" cellpadding="0" cellspacing="1" bgcolor="{GROUP_LINE_COLOUR}"><tr><td bgcolor="$GetVar(HtmlTableGroupBgColour)">{box}
+    </td></tr></table>'''
     return f'''
-  <td width="{frame.span(col, span)}%" valign="top">
-    <table border="0" width="100%" cellpadding="1" cellspacing="0" bgcolor="$GetVar(HtmlTableGroupBgColour)">
-      <tr><td bgcolor="$GetVar(HtmlTableGroupHeaderColour)">{_bold(title)}</td></tr>{body}
-    </table>
+  <td width="{frame.span(col, span)}%" valign="top">{box}
   </td>'''
   return (span, render)
 
-def grid_row(cells, help_label="NoSpherA2_Options", scope="1"):
-  """One NoSpherA2 Options row: the help button and the cells on the common grid."""
-  return begin_new_line(help_label, scope, grid=True) + _cells_html(cells, _Frame(), help_label) + end_line()
+def grid_row(cells, help_label="NoSpherA2_Options", scope="1", cols=GRID_COLS):
+  """One NoSpherA2 Options row: the help button and the cells on the common grid
+  (or on cols, for a row whose boxes need columns of their own)."""
+  return begin_new_line(help_label, scope, grid=True) + _cells_html(cells, _Frame(cols=cols), help_label) + end_line()
 
 # bare controls, for the grid cells
 
 def spinbox(name, value, onchange, min_value=0, max_value=1000):
-  return f'''<input
+  # Olex2 sizes a spin box to its font (html/htmltags.cpp: AdjustSize after
+  # creation; the height attribute is not used), so it takes the controls
+  # font like the combo boxes, as the core spin inputs do (htmlTools)
+  return f'''<font size="$GetVar('HtmlFontSizeControls')"><input
       type='spin'
       width='100%'
-      height="GetVar('HtmlInputHeight')"
+      height="GetVar('HtmlSpinHeight')"
       max='{max_value}'
       min='{min_value}'
       bgcolor='GetVar(HtmlInputBgColour)'
       name="{name}"
       value="{value}"
       onchange="{onchange}"
-    >'''
+    ></font>'''
 
 def button_input(name, label, onclick, hint=""):
   return f'''<font size="$GetVar('HtmlFontSizeControls')">
@@ -378,11 +496,11 @@ def _param_spin(name, key, min_value, max_value):
   return spinbox(name, f"spy.nsa2_get_param('{key}')",
                  f"spy.nsa2_set_param('{key}', html.GetValue('~name~'))", min_value, max_value)
 
-def _param_check(name, label, key, update=False, span=1):
+def _param_check(name, label, key, update=False, span=1, tip="", tip_href=""):
   tail = " >> html.Update()" if update else ""
   return g_check(name, label, f"spy.nsa2_get_param('{key}')",
                  f"spy.nsa2_set_param('{key}', True){tail}",
-                 f"spy.nsa2_set_param('{key}', False){tail}", span=span)
+                 f"spy.nsa2_set_param('{key}', False){tail}", span=span, tip=tip, tip_href=tip_href)
 
 # item lists
 
@@ -430,16 +548,23 @@ def iterative_cells():
   return cells
 
 def relativistics_cell():
-  return _param_check("NoSpherA2_Relativistics@refine", "Relativistic", "Relativistic")
+  # short label, the full name in its tooltip (TIPS)
+  return _param_check("NoSpherA2_Relativistics@refine", "Rel.", "Relativistic")
 
-def adv_basis_cells(update=True, adv=None):
-  """Adv. Basis checkbox and, when ticked, the per-element basis string: one row."""
+def wfn_rows(relativistic=True, update=True, adv=None):
+  """Basis, Adv. Basis, Method, Relativistic on one line (WFN_COLS); the
+  per-element basis string below when Adv. Basis is ticked."""
   if adv is None:
     adv = nsa2_get_param('basis_adv') == True
-  cells = [_param_check("NoSpherA2_baseset_adv@refine", "Adv. Basis", "basis_adv", update=True)]
+  first = [basis_cell(),
+           _param_check("NoSpherA2_baseset_adv@refine", "Adv. Basis", "basis_adv", update=True),
+           method_cell()]
+  if relativistic:
+    first.append(relativistics_cell())
+  rows = [first]
   if adv:
-    cells.append(g_field("Elements", _param_text("NoSpherA2_Basis_Set_Extra@refine", "basis_adv_string", update=update), span=2))
-  return cells
+    rows.append([g_field("Elements", _param_text("NoSpherA2_Basis_Set_Extra@refine", "basis_adv_string", update=update), span=4)])
+  return rows
 
 def ptb_prerefine_cells():
   # pTB cycles before the selected QM source; the switch-over lives in CctbxLib/aaff.py.
@@ -447,45 +572,82 @@ def ptb_prerefine_cells():
   done = bool(str(nsa2_get_param('PTB_PREREFINE_DONE') or '').strip())
   armed = bool(nsa2_get_param('PTB_PREREFINE')) and not done
   cells = [g_check("NoSpherA2_ptb_prerefine@refine",
-                   "pTB pre-refine (done)" if done else "pTB pre-refine",
+                   "pTB pre",
                    "true" if armed else "false",
                    "spy.nsa2_set_param('PTB_PREREFINE', True) >> spy.nsa2_set_param('PTB_PREREFINE_DONE', '') >> html.Update()",
                    "spy.nsa2_set_param('PTB_PREREFINE', False) >> html.Update()",
-                   span=2 if done else 1)]
+                   span=1,
+                   # done: a dark green tick after the label
+                   mark="<b><font color='$GetVar(gui.dark_green)'>\u2713</font></b>" if done else "")]
   if armed:
     cells.append(g_field("Cycles", _param_spin("NoSpherA2_ptb_prerefine_cycles@refine", "PTB_PREREFINE_CYCLES", 1, 100)))
   return cells
 
 # the common rows
 
-def wavefunction_row(rows, title="Wavefunction", integration=True):
-  """The level of theory (3 columns) and the integration grid of NoSpherA2 (last column)."""
-  if not integration:
-    return grid_row([g_group(title, rows, span=4)], "NoSpherA2_Wavefunction")
-  grid = g_field("Grid", input_combo("NoSpherA2_becke_accuracy@refine", "'Low;Normal;High;Max'",
+def wavefunction_row(rows, title="Wavefunction", cols=None):
+  """The level of theory, a line of its own. The integration grid sits in the
+  last row (integration_resources_row)."""
+  return grid_row([g_group(title, rows, span=4, cols=cols)], "NoSpherA2_Wavefunction")
+
+def integration_cell():
+  return g_field("Grid", input_combo("NoSpherA2_becke_accuracy@refine", "'Low;Normal;High;Max'",
                                      "spy.nsa2_get_param('becke_accuracy')",
                                      "spy.nsa2_set_param('becke_accuracy', html.GetValue('~name~'))"))
-  return grid_row([g_group(title, rows, span=3), g_group("Integration", [[grid]], span=1)],
-                  "NoSpherA2_Wavefunction")
 
-def molecule_resources_row(molecule_rows=None, resource_rows=None):
-  """Charge and multiplicity of the molecule | CPUs and memory of the job."""
-  if molecule_rows is None:
-    molecule_rows = [[charge_cell(), multiplicity_cell()]]
+def integration_resources_row(resource_rows=None):
+  """The last row: the integration grid of NoSpherA2 | CPUs and memory of the job."""
   if resource_rows is None:
     resource_rows = [[cpu_cell(), memory_cell()]]
-  return grid_row([g_group("Molecule", molecule_rows, span=2), g_group("Resources", resource_rows, span=2)],
-                  "NoSpherA2_Molecule_and_Resources")
+  return grid_row([g_group("Integration", [[integration_cell()]], span=1),
+                   g_group("Resources", resource_rows, span=3)],
+                  "NoSpherA2_Molecule_and_Resources", "resources", cols=INT_ROW_COLS)
+
+def model_group():
+  """H atoms of the model: anisotropic, AFIX removed (two tick boxes)."""
+  return g_group("Model", [[_param_check("NoSpherA2_H_Aniso@refine", "H Aniso", "h_aniso"),
+                            _param_check("NoSpherA2_Afix_remove@refine", "No Afix", "h_afix")]],
+                 span=2)
+
+def molecule_model_row(molecule_rows=None):
+  """Charge and multiplicity of the molecule | the model (H atoms). The HAR row
+  then comes without the model."""
+  if molecule_rows is None:
+    molecule_rows = [[charge_cell(), multiplicity_cell()]]
+  return grid_row([g_group("Molecule", molecule_rows, span=3), model_group()],
+                  "NoSpherA2_Molecule_and_Resources", cols=MOL_ROW_COLS)
+
+def har_rows(ptb=False):
+  """Iterative, then Cycles (iterative) or Update .tsc (one-off), then pTB pre;
+  pTB's own cycles below while it is armed."""
+  first = iterative_cells()
+  rows = [first]
+  if ptb:
+    cells = ptb_prerefine_cells()
+    first.append(cells[0])
+    if len(cells) > 1:
+      rows.append([g_empty(), cells[1]])
+  return rows
+
+def har_partitioning_row(ptb=False):
+  """HAR | Partitioning on one line; RI-Fit brings more partitioning settings,
+  then Partitioning gets a line of its own below HAR."""
+  har = har_rows(ptb)
+  part = partitioning_rows()
+  if len(part) == 1 and len(part[0]) == 1:
+    return grid_row([g_group("HAR", har, span=3), g_group("Partitioning", part, span=1)],
+                    "NoSpherA2_Refinement", cols=HAR_ROW_COLS)
+  return grid_row([g_group("HAR", har, span=4, cols=HAR_ROW_COLS[:3])], "NoSpherA2_Refinement") + \
+         partitioning_scheme_line()
 
 def refinement_row(iterative=True, ptb=False, model=True):
   """The HAR cycle (one-off .tsc or iterative, pTB first) | the model (H aniso, no AFIX)."""
   har = [iterative_cells() if iterative else [g_empty(), update_tsc_cell()]]
   if ptb:
     har.append(ptb_prerefine_cells())
-  cells = [g_group("HAR", har, span=2)]
+  cells = [g_group("HAR", har, span=2 if model else 4)]
   if model:
-    cells.append(g_group("Model", [[_param_check("NoSpherA2_H_Aniso@refine", "H Aniso", "h_aniso"),
-                                    _param_check("NoSpherA2_Afix_remove@refine", "No Afix", "h_afix")]], span=2))
+    cells.append(model_group())
   return grid_row(cells, "NoSpherA2_Refinement")
 
 def orca_scf_row(damping=False):
@@ -540,6 +702,9 @@ def wsl_distro_cell(span=2):
   return g_field("WSL", _param_combo("NoSpherA2_WSL_distro@refine", "spy.NoSpherA2.get_distro_list()", "distro"), span)
 
 def partitioning_scheme_line():
+  return grid_row([g_group("Partitioning", partitioning_rows())], "NoSpherA2_Partitioning")
+
+def partitioning_rows():
   # TFVC and the charge-only restraints only with show_partitioning (guru mode), or when already chosen
   guru = OV.GetParam('user.NoSpherA2.show_partitioning') == True
   part = nsa2_get_param('NoSpherA2_Partition')
@@ -562,7 +727,7 @@ def partitioning_scheme_line():
     # hand olex2.refine the fitted densities instead of a form-factor table
     restrain.append(_param_check("NoSpherA2_use_tshb@refine", ".tshb", "use_tshb"))
     rows.append(restrain)
-  return grid_row([g_group("Partitioning", rows)], "NoSpherA2_Partitioning")
+  return rows
 
 def quick_buttons_row():
   return begin_new_line("NoSpherA2_Quick_Buttons") + make_quick_button_gui() + end_line()
@@ -633,17 +798,17 @@ def make_hybrid_GUI(softwares_list_string, ptb=False):
 
 def make_xtb_GUI():
   t = wavefunction_row([[method_cell(), g_field("Temp./K", _param_text("NoSpherA2_xtb_temp@refine", "temperature"))]])
-  t += molecule_resources_row()
-  t += refinement_row()
-  t += partitioning_scheme_line()
+  t += molecule_model_row()
+  t += har_partitioning_row()
+  t += integration_resources_row()
   return t
 
 def make_ptb_GUI():
   t = wavefunction_row([[_param_check("NoSpherA2_purification@refine", "Purify", "PTB_use_purify", update=True)]])
-  t += molecule_resources_row()
-  t += refinement_row()
+  t += molecule_model_row()
   t += disorder_groups_text()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row()
+  t += integration_resources_row()
   return t
 
 def make_SALTED_GUI():
@@ -668,11 +833,12 @@ def make_Thakkar_GUI():
 
 def make_ELMOdb_GUI():
   t = wavefunction_row([[g_field("Basis", _param_combo("NoSpherA2_basis@refine", ELMO_BASIS_SETS, "basis_name"))]])
-  t += molecule_resources_row()
-  t += refinement_row()
+  t += molecule_model_row()
+  t += refinement_row(model=False)
   # ELMO specific options
   t += "<!-- #include ELMO_specific ../util/pyUtil/NoSpherA2/ELMO_specific.htm;help_ext=NoSpherA2 Extras;1; -->" + \
        partitioning_scheme_line()
+  t += integration_resources_row()
   return t
 
 def make_wfn_GUI():
@@ -690,47 +856,46 @@ def make_OCC_GUI(ptb=False):
                          [g_field("DF Basis", _param_combo("NoSpherA2_OCC_DF_Basis@refine",
                                                            "'def2_universal_jkfit;cc-pvtz-jkfit;cc-pvqz-jkfit'",
                                                            "OCC_df_basis"), span=2)]])
-  t += molecule_resources_row()
-  t += refinement_row(ptb=ptb)
+  t += molecule_model_row()
   t += disorder_groups_text()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row(ptb=ptb)
+  t += integration_resources_row()
   return t
 
 def make_ORCA_GUI(new_ORCA = True, ptb=False):
   # Wfn_Job never embeds a disordered structure, and its Embed. switch is hidden there, so it must not hide Solvation
   disordered = is_disordered()
   t = quick_buttons_row()
-  t += wavefunction_row([[basis_cell(), method_cell(), relativistics_cell()], adv_basis_cells()])
+  t += wavefunction_row(wfn_rows(), cols=WFN_COLS)
   molecule = [[charge_cell(), multiplicity_cell()]]
   if new_ORCA and not disordered and nsa2_get_param('user.NoSpherA2.show_broken_sym'):
-    molecule.append([_param_check("NoSpherA2_ORCA_use_brok_sym@refine", "Broken Symmetry", "ORCA_use_broken_sym", update=True, span=2)])
+    molecule[0].append(_param_check("NoSpherA2_ORCA_use_brok_sym@refine", "BrokenSym", "ORCA_use_broken_sym", update=True))
     if nsa2_get_param('ORCA_use_broken_sym'):
-      molecule.append([g_field("Atoms", _param_text("NoSpherA2_ORCA_brok_sym_atoms@refine", "ORCA_Broken_sym_atoms")),
+      molecule.append([g_field("Atoms", _param_text("NoSpherA2_ORCA_brok_sym_atoms@refine", "ORCA_Broken_sym_atoms"), span=2),
                        g_field("Spin", _param_text("NoSpherA2_ORCA_brok_sym_spins@refine", "ORCA_Broken_sym_spin"))])
-  t += molecule_resources_row(molecule)
+  t += molecule_model_row(molecule)
   t += orca_scf_row(damping=new_ORCA and not disordered)
   t += orca_environment_row(embedding=new_ORCA and not disordered)
-  t += refinement_row(ptb=ptb)
   t += disorder_groups_text()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row(ptb=ptb)
+  t += integration_resources_row()
   return t
 
 def make_tonto_GUI():
   t = wavefunction_row([[basis_cell(), method_cell(), relativistics_cell()]])
-  t += molecule_resources_row()
+  t += molecule_model_row()
   t += grid_row([g_group("SCF Convergence", [[g_field("DIIS", _param_combo("NoSpherA2_tonto_DIIS@refine", "'0.1;0.01;0.001;0.0001;0.00001'", "DIIS"))]], span=1),
                  g_group("Crystal Environment", [[g_field("Cluster r", _param_text("NoSpherA2_tonto_cluster_radius@refine", "cluster_radius")),
                                                   _param_check("NoSpherA2_tonto_cluster_grow@refine", "Complete Cluster", "cluster_grow", span=2)]], span=3)],
                 "NoSpherA2_Environment")
-  t += refinement_row()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row()
+  t += integration_resources_row()
   return t
 
 def make_frag_HAR_GUI():
   t = quick_buttons_row()
-  t += wavefunction_row([[basis_cell(), method_cell(), relativistics_cell()],
-                         adv_basis_cells(update=False, adv=OV.GetParam('user.NoSpherA2.basis_adv') == True)])
-  t += molecule_resources_row()
+  t += wavefunction_row(wfn_rows(update=False, adv=OV.GetParam('user.NoSpherA2.basis_adv') == True), cols=WFN_COLS)
+  t += molecule_model_row()
   t += orca_scf_row()
   t += orca_environment_row()
   t += grid_row([g_group("Fragments", [[
@@ -739,19 +904,19 @@ def make_frag_HAR_GUI():
                    _param_check("NoSpherA2_frag_HAR_H_Box_Ex@refine", "H-bond", "frag_HAR.H_box_ex"),
                    _param_check("NoSpherA2_frag_HAR_min_H_bond@refine", "Min. H-bond", "frag_HAR.min_H_bond")]])],
                 "NoSpherA2_Fragments")
-  t += refinement_row()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row()
+  t += integration_resources_row()
   return t
 
 def make_pySCF_GUI(ptb=False):
   t = wavefunction_row([[basis_cell(), method_cell()]])
-  t += molecule_resources_row(resource_rows=[[cpu_cell(), memory_cell()], [wsl_distro_cell()]])
+  t += molecule_model_row()
   t += grid_row([g_group("SCF Convergence", [[g_field("Damping", _param_combo("NoSpherA2_Hybrid_pySCF_Damping@refine", "'0.6;0.7;0.85;0.93'", "pySCF_Damping"))]], span=1),
                  g_group("Crystal Environment", [[g_field("Solvent", _param_combo("NoSpherA2_ORCA_Solvation@refine", PYSCF_SOLVENTS, "ORCA_Solvation"), span=3)]], span=3)],
                 "NoSpherA2_Environment")
-  t += refinement_row(ptb=ptb)
   t += disorder_groups_text()
-  t += partitioning_scheme_line()
+  t += har_partitioning_row(ptb=ptb)
+  t += integration_resources_row([[cpu_cell(), memory_cell()], [wsl_distro_cell()]])
   return t
 
 def make_discambMATT_GUI():
@@ -771,7 +936,7 @@ def make_xHARPY_GUI():
                                  "spy.nsa2_get_param('xharpy.k_points_centre_gamma')",
                                  "spy.nsa2_set_param('xharpy.k_points_centre_gamma', True)",
                                  "spy.nsa2_set_param('xharpy.k_points_centre_gamma', False)", span=2)]],
-                       title="Periodic Wavefunction", integration=False)
+                       title="Periodic Wavefunction")
   t += grid_row([g_group("Resources", [[wsl_distro_cell(), cpu_cell(), memory_cell()]])], "NoSpherA2_Molecule_and_Resources")
   t += refinement_row(iterative=False, model=False)
   return t

@@ -58,20 +58,21 @@ This button is used when working on a structure with NoSpherA2; with these setti
 When all settings are finalized, a final NoSpherA2 job is run by clicking this button. The final job can take a long time, since it is generally run with a large basis set and continues until everything is completely settled.
 
 # NoSpherA2 Options
-All the settings for calculating the .tsc file are found under this tool tab. They depend on the program chosen as **Source of .tsc**, and are grouped by what they belong to; each row has its own help button:
+All the settings for calculating the .tsc file are found under this tool tab. They depend on the program chosen as **Source of .tsc**, and are grouped by what they belong to; each row has its own help button, and every label shows a short explanation when the mouse is over it (a click on it opens this help):
 
-- **Wavefunction** - the level of theory (basis set, method, relativistics) and, next to it, the **Integration** grid of NoSpherA2.
-- **Molecule** and **Resources** - charge and multiplicity of the calculated molecule; CPUs and memory of the job.
+- **Wavefunction** - the level of theory: basis set, **Adv. Basis**, method, **Rel.** (relativistic).
+- **Molecule** and **Model** - charge and multiplicity of the calculated molecule; the refinement model (H atoms, AFIX).
 - **SCF Convergence** - how the wavefunction calculation converges (ORCA).
 - **Crystal Environment** - solvation model or crystal embedding, which mimic the surroundings of the molecule.
-- **HAR** and **Model** - the refinement cycle (one-off or iterative) and the refinement model (H atoms, AFIX).
+- **HAR** and **Partitioning** - the refinement cycle (one-off or iterative, pTB first) and how the density is divided into atoms.
 - **Disorder** - only for structures with PART instructions.
+- **Integration** and **Resources** - the last row: the integration grid of NoSpherA2; CPUs and memory of the job.
 
 ## Experimental features
 Some parts of the NoSpherA2 interface are hidden by default and switched on per user. Each has its own flag in the **user.NoSpherA2** scope, set from the console with **spy.SetParam('user.NoSpherA2.&lt;flag&gt;', True)** followed by **html.Update()**, or in your user phil file:
 
 - **show\_partitioning** - adds the experimental **TFVC** scheme to the **Partitioning** row, and TFVC plus the charge-only **Nuclear**, **Mulliken** and **Sanderson** to the RI-Fit **Restrain** list.
-- **show\_broken\_sym** - shows the **Broken Symmetry** switch in the **Molecule** box (ORCA).
+- **show\_broken\_sym** - shows the **BrokenSym** switch in the **Molecule** box (ORCA).
 - **show\_CE** - shows the **Energies** row (SALTED interaction energies) in NoSpherA2 Properties.
 - **show\_XCW** - shows the **NoSpherA2 XCW** block for X-ray constrained wavefunction fitting (see below).
 
@@ -92,7 +93,7 @@ It is **highly** recommended to run trial calculations using the smaller split-v
 The default quantum mechanical method for the calculation of the theoretical wavefunction/electron density is the density functional **B3LYP**; **Hartree-Fock** and, depending on the program, further functionals can be selected instead. B3LYP may be superior to Hartree-Fock in some cases (especially for the treatment of hydrogen atoms), but tends to be unstable in Tonto in some cases. Both can be used in ORCA without such problems.
 
 ## Relativistic
-Use the DKH2 relativistic Hamiltonian (important when heavy elements are present in the structure). This option should only be used with **x2c-** family of basis sets, but for them it is highly recommended.
+The **Rel.** box. Use the DKH2 relativistic Hamiltonian (important when heavy elements are present in the structure). This option should only be used with **x2c-** family of basis sets, but for them it is highly recommended.
 
 ## Adv. Basis (ORCA, fragHAR)
 Ticking this shows the **Elements** field, where a basis set can be given per element instead of one basis for the whole molecule.
@@ -124,7 +125,7 @@ The charge on the molecule or ion used in the wavefunction calculation. This **m
 The multiplicity (2*S*+1) of the wavefunction, where *S* is the total spin angular momentum quantum number of the configuration; it is important to assign it correctly, and it is at least 1. A closed-shell species (no unpaired electrons, like most organic molecules in their ground states) has *S* = 0 and a multiplicity of 1, one unpaired electron (*S* = 1/2) gives 2, two unpaired electrons (*S* = 1/2 + 1/2 = 1) give 3, and so forth.
 
 ## Broken Symmetry (ORCA, experimental)
-Calculates a broken-symmetry wavefunction. **Atoms** lists the atoms whose spins are flipped and **Spin** the spin of the high-spin state. Shown only with **show\_broken\_sym** (see **NoSpherA2 Options**).
+Calculates a broken-symmetry wavefunction (the **BrokenSym** box). **Atoms** lists the atoms whose spins are flipped and **Spin** the spin of the high-spin state. Shown only with **show\_broken\_sym** (see **NoSpherA2 Options**).
 
 ## CPUs
 This specifies the number of CPUs to use during the wavefunction calculation. It is usually a good idea *not* to use *all* of them -- unless the computer is not used for anything else while it runs NoSpherA2! One CPU is needed for copying files and other such overhead tasks, so make sure one is available for these purposes. Olex2 will be locked during the calculation to prevent file inconsistencies.
@@ -196,7 +197,7 @@ With **Iterative**, this defines a criterion for the NoSpherA2 process to halt i
 Without **Iterative**, clicking this button will only generate a new **.tsc** and **.wfn** file, without running a least squares refinement. This is useful after a converged model has been found, to get the most up-to-date wavefunction for property plotting or to test things before submitting a more time-consuming calculation.
 
 ## pTB pre-refine
-Runs the first refinement cycles (**Cycles**) with the fast pTB method before the selected program takes over, so that the expensive calculation starts from a model that has already moved most of the way. Ticked means pTB runs on the next refinement; once done the box shows **(done)** unticked, and only a new tick repeats it.
+Runs (the **pTB pre** box) the first refinement cycles (**Cycles**) with the fast pTB method before the selected program takes over, so that the expensive calculation starts from a model that has already moved most of the way. Ticked means pTB runs on the next refinement; once done, a green tick follows **pTB pre** and the box is unticked; only a new tick repeats it.
 
 ## H Aniso
 Refine hydrogen atoms anisotropically. Make sure they are not restricted by AFIX commands to obtain reasonable results.

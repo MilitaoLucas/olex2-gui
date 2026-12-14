@@ -4999,6 +4999,10 @@ class HealthOfStructure():
     font = IT.registerFontInstance(font_name, int(font_size * scale))
     font_l = IT.registerFontInstance(font_name, int(font_size * 1.3 * scale))
     font_s = IT.registerFontInstance(font_name, int(font_size * 0.65 * scale))
+    # capitals where Signika's would be, as on the other panel images
+    # (gui.theme.fontfiles): any HOS font then sits at the same height
+    y_s -= int(round(IT.font_shift_px(font_s, display)))
+    y -= int(round(IT.font_shift_px(font, value_display)))
 
 
 
