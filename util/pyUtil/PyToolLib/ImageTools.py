@@ -930,6 +930,20 @@ class ImageTools(FontInstances):
     """Pixels text in font is moved up so its capitals sit where Signika's do."""
     return self._font_measure('shift_px', font, text)
 
+  @staticmethod
+  def type_shift_px(font, item_type):
+    """Pixels up from the fine shift of an image type: gui.timage.<type>.text_shift,
+    percent of the font size.  The font is already at its drawn size (Enlarge
+    and the internal scale included), so the shift scales with them."""
+    if not item_type:
+      return 0.0
+    try:
+      percent = float(OV.GetParam('gui.timage.%s.text_shift' % item_type, 0) or 0)
+    except (TypeError, ValueError):
+      print("gui.timage.%s.text_shift must be a number (percent)" % item_type)
+      return 0.0
+    return percent / 100.0 * (getattr(font, 'size', 0) or 0)
+
   def baseline_px(self, font):
     """Drawing point to baseline, the same for every text in font."""
     return self._font_measure('baseline_px', font)
@@ -1014,12 +1028,15 @@ class ImageTools(FontInstances):
                          scale=1,
                          centre_height=None,
                          centre_top=0,
-                         extra_nudge=0):
+                         extra_nudge=0,
+                         shift_type=''):
     """centre_height: the capitals are centred in an image of this height
     (pixels, as drawn) from the font's own measures; top_left[1] and the old
     top adjustments are then not used. centre_top: that space starts this
     far down (e.g. below a tab's highlight bar). extra_nudge: screen pixels
-    up added to gui.timage.text_nudge (gui.timage.<type>.text_nudge)."""
+    up added to gui.timage.text_nudge (gui.timage.<type>.text_nudge).
+    shift_type: the image type whose fine shift (gui.timage.<type>.text_shift,
+    percent of the font size) moves the text up."""
 
     # if max_width < 100:
     #  max_width = OV.GetParam('gui.htmlpanelwidth')
@@ -1054,9 +1071,11 @@ class ImageTools(FontInstances):
       except (TypeError, ValueError):
         nudge = 0
       self.txt_top = int(round(centre_top + centre_height / 2.0
-                               - self.middle_px(font, txt) - nudge))
+                               - self.middle_px(font, txt) - nudge
+                               - self.type_shift_px(font, shift_type)))
     else:
-      self.txt_top -= int(round(self.font_shift_px(font, txt)))
+      self.txt_top -= int(round(self.font_shift_px(font, txt)
+                                + self.type_shift_px(font, shift_type)))
     line_height = self.line_px(font)
 
     if txt == "%%":

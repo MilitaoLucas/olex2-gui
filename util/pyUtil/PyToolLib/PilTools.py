@@ -2922,7 +2922,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
                             font_colour=font_colour,
                             centre_height=((centre_height or image.size[1]) - centre_top) if centre else None,
                             centre_top=centre_top,
-                            extra_nudge=(OV.GetParam('gui.timage.%s.text_nudge' % item_type, 0) or 0) if item_type else 0)
+                            extra_nudge=(OV.GetParam('gui.timage.%s.text_nudge' % item_type, 0) or 0) if item_type else 0,
+                            shift_type=item_type)
     return image
 
   def make_timage_border (self, image, weight=1, fill='#ababab'):

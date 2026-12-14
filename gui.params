@@ -363,6 +363,9 @@ gui
       .type = int
 
     snumtitle{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = None
@@ -445,6 +448,9 @@ gui
 
 
     tab{
+      text_shift = 4.0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = #aaaaaa
@@ -501,6 +507,9 @@ gui
     }
 
     cbtn{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #444444
@@ -600,6 +609,9 @@ gui
     }
 
     button{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #e1e1e1
@@ -664,6 +676,9 @@ gui
     }
 
     tinybutton{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = #e1e1e1
@@ -711,6 +726,9 @@ gui
     }
 
     hos{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       height = 22
         .type = int
       font_size = 16
@@ -724,6 +742,9 @@ gui
     }
 
     h1{
+      text_shift = 4.0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #aaaaaa
@@ -771,6 +792,9 @@ gui
     }
 
     h3{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       height = 19

@@ -13,7 +13,9 @@
   "named": {},
   "gui": {
    "timage.tab.corner_rad": 8,
-   "timage.hos.font_name": "DefaultFont"
+   "timage.hos.font_name": "DefaultFont",
+   "timage.tab.text_shift": 0,
+   "timage.h1.text_shift": 0
   }
  },
  "light": {
