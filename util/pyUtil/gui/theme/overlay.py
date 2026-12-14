@@ -11,6 +11,11 @@ skin as it was made.  The designer moves them along when it changes the skin.
 
 Keys are gui parameters without the 'gui.' prefix: 'timage.h1.font_name'.
 
+Changes not saved into a theme last for the session only (2026-12-13): the
+file also keeps the theme's values as last loaded or saved ('saved'), and the
+first read after a start puts those back, so a restart shows the theme as
+saved.  Files written before that have no 'saved' and are taken as they are.
+
 Kept free of other theme imports: it is read while Olex2 is starting.
 """
 import json
@@ -51,7 +56,27 @@ def _load():
     except (OSError, ValueError) as err:
       _data = _empty()
       _report("read %s" % path, err)
+  _drop_unsaved()
   return _data
+
+
+def _drop_unsaved():
+  """At the first read after a start: the theme as saved, not the changes of
+  the last session (see the module text)."""
+  global _data
+  saved = _data.get('saved')
+  if not isinstance(saved, dict) or _data.get('theme') is not None:
+    return
+  now = {k: v for k, v in _data.items() if k != 'saved'}
+  if now == saved:
+    return
+  changed = sorted(k for k in set(now.get('gui') or {}) | set(saved.get('gui') or {})
+                   if (now.get('gui') or {}).get(k) != (saved.get('gui') or {}).get(k))
+  _data = dict(json.loads(json.dumps(saved)), saved=saved)
+  _save()
+  print("Theme: changes of the last session that were not saved are dropped (%s); "
+        "the theme is shown as saved." % (', '.join(changed[:6]) + (' ...' if len(changed) > 6 else '')
+                                          if changed else 'background, 3D settings'))
 
 
 def _save():
@@ -173,6 +198,8 @@ def replace(skin_name, gui_values, theme_name=None, background=None, sections=No
            'background': dict(background or {})}
   for key, value in (sections or {}).items():
     _data[key] = dict(value or {})
+  # what a restart goes back to: the theme as loaded or saved now
+  _data['saved'] = json.loads(json.dumps(_data))
   _save()
 
 

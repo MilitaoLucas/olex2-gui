@@ -259,9 +259,11 @@ def _timage_key(img_txt, img_type):
     else:
       out.append(str(o)) # colour -> hex, Auto -> 'Auto'
   walk(OV.GuiParams())
-  fonts = os.path.join(OV.BaseDir(), 'etc', 'gui', 'fonts')
+  from gui.theme import fontfiles
+  fonts = [e.path for d in fontfiles.font_dirs() if os.path.isdir(d)
+           for e in os.scandir(d) if e.is_file()]
   for f in [PilTools.__file__, ImageTools.__file__, FontInstances.__file__, OlexVFS.__file__, __file__] +\
-           sorted(e.path for e in os.scandir(fonts)):
+           sorted(fonts):
     st = os.stat(f)
     out.append('%s %d %d' % (f, st.st_mtime_ns, st.st_size))
   s = '\n'.join(out)

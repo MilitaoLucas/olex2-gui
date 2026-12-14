@@ -274,28 +274,24 @@ class FontInstances(ArgumentParser):
       ##################################################### Vera Mono
       "VeraMono":{
         "font_src":(
-          r"%s/etc/gui/fonts/VeraMono.ttf" %self.basedir,
           "verdana.ttf"
           ),
         "fontInstance":{}
           },
       "VeraMono Bold":{
         "font_src":(
-          r"%s/etc/gui/fonts/VeraMoBd.ttf" %self.basedir,
           "verdanab.ttf",
           ),
         "fontInstance":{}
           },
       "VeraMono Italic":{
         "font_src":(
-          r"%s/etc/gui/fonts/VeraMoIt.ttf" %self.basedir,
           "verdana.ttf"
           ),
         "fontInstance":{}
           },
       "VeraMono Bold Italic":{
         "font_src":(
-          r"%s/etc/gui/fonts/VeraMoBI.ttf" %self.basedir,
           "verdanab.ttf",
           ),
         "fontInstance":{}
@@ -334,13 +330,16 @@ class FontInstances(ArgumentParser):
         "fontInstance":{}
           },
 
-      ##################################################### Noto (not shipped)
-      # Fallbacks for drawn text the GUI font has no glyphs for
-      # (ImageTools.deal_with_encodings_and_languages).  Not shipped: install
-      # them into the user's fonts folder or the system fonts.  Any of the
-      # file names will do (static, variable or the noto-cjk release).
+      ##################################################### Noto
+      # Noto Sans (Latin, Greek, Cyrillic) is shipped in etc/gui/fonts (fonts.zip
+      # of the build): the font of the HOS images (gui.timage.hos.font_name).
+      # The other scripts are fallbacks for drawn text the GUI font has no
+      # glyphs for (ImageTools.deal_with_encodings_and_languages), not shipped:
+      # install them into the user's fonts folder or the system fonts.  Any of
+      # the file names will do (static, variable or the noto-cjk release).
       "Noto Sans":{  # Latin, Greek, Cyrillic
         "font_src":(
+          self.font_file("NotoSans-Regular.ttf"),
           "NotoSans-Regular.ttf",
           "NotoSans-VariableFont_wdth,wght.ttf",
           ),
@@ -349,6 +348,7 @@ class FontInstances(ArgumentParser):
           },
       "Noto Sans Bold":{
         "font_src":(
+          self.font_file("NotoSans-Bold.ttf"),
           "NotoSans-Bold.ttf",
           "NotoSans-Regular.ttf",
           "NotoSans-VariableFont_wdth,wght.ttf",
@@ -402,7 +402,6 @@ class FontInstances(ArgumentParser):
       "Chinese":{
         #"font_src":"arialbd.ttf",
         "font_src":(
-          r"%s/etc/gui/fonts/HDZB_7.ttf" %self.basedir,
           r"msyh.ttc",
           r"MSYH.TTF",
           r"simsun.ttc",
@@ -553,7 +552,6 @@ class FontInstances(ArgumentParser):
       ##################################################### Various Test Fonts
       "Helvetica":{
         "font_src":(
-          r"%s/etc/gui/fonts/HelveticaMedCd.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -561,7 +559,6 @@ class FontInstances(ArgumentParser):
 
       "Helvetica Bold":{
         "font_src":(
-          r"%s/etc/gui/fonts/HelveticaMedCd.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -569,7 +566,6 @@ class FontInstances(ArgumentParser):
 
       "Optane":{
         "font_src":(
-          r"%s/etc/gui/fonts/Optane.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -577,7 +573,6 @@ class FontInstances(ArgumentParser):
 
       "Optane Bold":{
         "font_src":(
-          r"%s/etc/gui/fonts/Optane Bold.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -585,7 +580,6 @@ class FontInstances(ArgumentParser):
 
       "Potter":{
         "font_src":(
-          r"%s/etc/gui/fonts/POTTERYB.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -594,7 +588,6 @@ class FontInstances(ArgumentParser):
 
       "Crystallography":{
         "font_src":(
-          r"%s/etc/gui/fonts/Crystallography.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -602,7 +595,6 @@ class FontInstances(ArgumentParser):
 
       "Crystallography Bold":{
         "font_src":(
-          r"%s/etc/gui/fonts/Crystallography.ttf" %self.basedir,
           "trebuchet.ttf"
           ),
         "fontInstance":{}
@@ -624,9 +616,14 @@ class FontInstances(ArgumentParser):
     return (gui.default_font_name or fallback[0], gui.default_font_name_bold or fallback[1])
 
   def font_dirs(self):
-    """Fonts the user added (theme designer, Fonts tab) first, then the shipped ones."""
-    return [os.path.join(self.datadir, "fonts"),
-            os.path.join(self.basedir, "etc", "gui", "fonts")]
+    """The font folders (gui.theme.fontfiles.font_dirs: the theme's, the added
+    ones, the shipped ones); the last two where that cannot be imported."""
+    try:
+      from gui.theme import fontfiles
+      return fontfiles.font_dirs()
+    except ImportError:
+      return [os.path.join(self.datadir, "fonts"),
+              os.path.join(self.basedir, "etc", "gui", "fonts")]
 
   def font_file(self, name):
     """Full path of font file 'name' from font_dirs(), or the shipped path."""

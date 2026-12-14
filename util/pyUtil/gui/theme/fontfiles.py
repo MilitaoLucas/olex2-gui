@@ -2,8 +2,8 @@
 
 Image areas are drawn by PIL straight from a font file.  The console, the
 labels of the 3D view and the panel text are drawn by the operating system,
-which only knows installed fonts.  register() hands every font file in
-DataDir/fonts and etc/gui/fonts to Windows for this process only
+which only knows installed fonts.  register() hands every font file of the
+font folders (font_dirs) to Windows for this process only
 (AddFontResourceEx with FR_PRIVATE): nothing is installed, nothing outlives
 Olex2, and the fonts can then be named like any installed font.
 
@@ -18,9 +18,46 @@ FR_PRIVATE = 0x10
 _registered = set()
 
 
-def font_dirs():
+# The font folders, the one list every part of Olex2 asks (font_dirs); first wins:
+#   <theme>/fonts       the fonts the theme in use brings (saved with it, fontpack.py)
+#   DataDir/fonts       fonts added on this computer (ThemeBuilder), with
+#                       licences/<family>/
+#   etc/gui/fonts       the fonts every Olex2 has
+# etc/Fonts/olex2.fnt, Olex2's own bitmap font, is the core's and not listed.
+
+def theme_font_dir(name=None):
+  """The fonts/ folder of the theme in use (or of name), None if it has none:
+  a shipped theme first (an old copy in Olex2Data/themes never hides it)."""
   from olexFunctions import OV
-  return [os.path.join(OV.DataDir(), 'fonts'), os.path.join(OV.BaseDir(), 'etc', 'gui', 'fonts')]
+  name = name or OV.GetParam('user.theme.name')
+  if not name or str(name) == 'None':
+    return None
+  for root in (os.path.join(OV.BaseDir(), 'etc', 'themes'),
+               os.path.join(os.path.dirname(os.path.normpath(OV.DataDir())), 'themes')):
+    if not os.path.isdir(root):
+      continue
+    for d in os.listdir(root):
+      if d.lower() == str(name).lower():
+        fonts = os.path.join(root, d, 'fonts')
+        if os.path.isdir(fonts):
+          return fonts
+  return None
+
+
+def user_font_dir():
+  from olexFunctions import OV
+  return os.path.join(OV.DataDir(), 'fonts')
+
+
+def shipped_font_dir():
+  from olexFunctions import OV
+  return os.path.join(OV.BaseDir(), 'etc', 'gui', 'fonts')
+
+
+def font_dirs():
+  """The font folders in the order they are searched (see above)."""
+  theme = theme_font_dir()
+  return ([theme] if theme else []) + [user_font_dir(), shipped_font_dir()]
 
 
 def supported():
@@ -52,9 +89,8 @@ def register_file(path):
 # Writing systems are measured separately (capital H, Greek Eta, Cyrillic En,
 # an ideograph, alef), as a fallback font may set them differently.
 #
-# A fine adjustment, in percent of the font size, can be added per font file:
-# <stem>.font.json {"shift_percent": 2.5} (positive: up), in DataDir/fonts or
-# beside the font file.  It scales with the font size and travels with the font.
+# There is no adjustment by hand (removed 2026-12-13): a font sits the same on
+# every computer.  Old <stem>.font.json and font_offsets.json files are ignored.
 #
 # Layout must not depend on the ink of the string being drawn either (Greek
 # beta and gamma, or 'g' and 'p', reach below the baseline and made such text
@@ -71,7 +107,6 @@ SCRIPT_CHARS = (('latin', 'H'), ('greek', 'Η'), ('cyrillic', 'Н'),
 DESCENDER_CHARS = 'gpy'
 
 _metrics = {}
-_adjusts = {}
 
 
 def script_of(text):
@@ -184,81 +219,15 @@ def auto_fraction(path, text=''):
   return middle - REFERENCE_MIDDLE
 
 
-# --- fine adjustment per font file, in percent ------------------------------------
-
-def _stem(path):
-  return os.path.splitext(os.path.basename(path))[0]
-
-
-def adjust_path(stem):
-  """Where the fine adjustment of a font file is written: DataDir/fonts."""
-  from olexFunctions import OV
-  return os.path.join(OV.DataDir(), 'fonts', stem + '.font.json')
-
-
-def _read_adjust(path):
-  import json
-  try:
-    mtime = os.path.getmtime(path)
-  except OSError:
-    return None
-  hit = _adjusts.get(path)
-  if hit and hit[0] == mtime:
-    return hit[1]
-  value = None
-  try:
-    with open(path, encoding='utf-8') as f:
-      value = float(json.load(f).get('shift_percent', 0) or 0)
-  except (OSError, ValueError, TypeError, AttributeError) as err:
-    print("Cannot read %s: %s" % (path, err))
-  _adjusts[path] = (mtime, value)
-  return value
-
-
-def manual_percent(font_path):
-  """The fine adjustment of a font file (percent of the size, up)."""
-  if not font_path:
-    return 0.0
-  migrate_offsets()
-  stem = _stem(font_path)
-  for p in (adjust_path(stem), os.path.join(os.path.dirname(font_path), stem + '.font.json')):
-    v = _read_adjust(p)
-    if v is not None:
-      return v
-  return 0.0
-
-
-def set_manual_percent(stems, value):
-  """Fine adjustment of these font files (by stem), percent up; 0 or None removes it."""
-  import json
-  for stem in stems:
-    path = adjust_path(stem)
-    if value:
-      os.makedirs(os.path.dirname(path), exist_ok=True)
-      with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'shift_percent': round(float(value), 2)}, f, indent=1)
-    elif os.path.exists(path):
-      os.remove(path)
-    _adjusts.pop(path, None)
-
-
 # --- pixels for a PIL font ----------------------------------------------------------
 
 def shift_px(font, text=''):
-  """Pixels text in this PIL font is moved up: automatic plus fine adjustment."""
+  """Pixels text in this PIL font is moved up so its capitals sit where Signika's do."""
   path = _font_path(font)
   if not path:
     return 0.0
   size = getattr(font, 'size', 0) or 0
-  return (auto_fraction(path, text) + manual_percent(path) / 100.0) * size
-
-
-def fine_px(font):
-  """Pixels up from the fine adjustment alone (text centred by middle_px)."""
-  path = _font_path(font)
-  if not path:
-    return 0.0
-  return manual_percent(path) / 100.0 * (getattr(font, 'size', 0) or 0)
+  return auto_fraction(path, text) * size
 
 
 def _metric_px(font, name, fallback):
@@ -288,56 +257,6 @@ def middle_px(font, text=''):
   if box and size:
     return (box[0] + box[1]) / 2 * size
   return baseline_px(font) / 2
-
-
-# --- the pixel offsets of before (DataDir/fonts/font_offsets.json) ------------------
-# These were pixels at any font size; they become percent of MIGRATE_SIZE, the
-# usual image font size, less what is now worked out automatically.
-
-MIGRATE_SIZE = 14
-_migrated = []
-
-
-def offsets_path():
-  from olexFunctions import OV
-  return os.path.join(OV.DataDir(), 'fonts', 'font_offsets.json')
-
-
-def migrate_offsets():
-  """Turn font_offsets.json into fine adjustments once (kept as .old)."""
-  if _migrated:
-    return
-  _migrated.append(True)
-  import json
-  path = offsets_path()
-  if not os.path.exists(path):
-    return
-  try:
-    with open(path, encoding='utf-8') as f:
-      data = json.load(f)
-  except (OSError, ValueError) as err:
-    print("Cannot read %s: %s" % (path, err))
-    return
-  done = []
-  for stem, px in data.items():
-    font_path = None
-    for d in font_dirs():
-      for ext in EXTS:
-        p = os.path.join(d, stem + ext)
-        if os.path.isfile(p):
-          font_path = font_path or p
-    try:
-      px = float(px)
-    except (TypeError, ValueError):
-      continue
-    auto = auto_fraction(font_path) if font_path else 0.0
-    percent = round((px / MIGRATE_SIZE - auto) * 100, 1)
-    if abs(percent) >= 0.5 and not os.path.exists(adjust_path(stem)):
-      set_manual_percent([stem], percent)
-      done.append('%s %+g%%' % (stem, percent))
-  os.replace(path, path + '.old')
-  print("Font shifts are now worked out from the font files; what was set by hand "
-        "is kept as percent of the font size: %s" % (', '.join(done) or 'nothing left'))
 
 
 def register():

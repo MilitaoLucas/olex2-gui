@@ -4995,9 +4995,10 @@ class HealthOfStructure():
       y_s = 0 * scale
 
 
-    font = IT.registerFontInstance("DefaultFont", int(font_size * scale))
-    font_l = IT.registerFontInstance("DefaultFont", int(font_size * 1.3 * scale))
-    font_s = IT.registerFontInstance("DefaultFont", int(font_size * 0.65 * scale))
+    # the HOS font (gui.timage.hos.font_name), not the theme's All images font
+    font = IT.registerFontInstance(font_name, int(font_size * scale))
+    font_l = IT.registerFontInstance(font_name, int(font_size * 1.3 * scale))
+    font_s = IT.registerFontInstance(font_name, int(font_size * 0.65 * scale))
 
 
 

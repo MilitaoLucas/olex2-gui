@@ -1,7 +1,7 @@
 {
  "format": 1,
  "name": "Classic",
- "description": "The Olex2 look: light as it always was, dark with classic accents and the neutral colours of Modern dark",
+ "description": "The original Olex2 look, kept as it was: hand-drawn icons; Olex2 keeps evolving, Classic does not",
  "author": "OlexSys",
  "version": "1.0",
  "base": {
@@ -11,7 +11,10 @@
   "parts_palette": "contrast",
   "gl_fonts": {},
   "named": {},
-  "gui": {}
+  "gui": {
+   "timage.tab.corner_rad": 8,
+   "timage.hos.font_name": "DefaultFont"
+  }
  },
  "light": {
   "style": "default",

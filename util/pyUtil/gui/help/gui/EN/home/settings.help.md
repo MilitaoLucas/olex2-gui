@@ -46,7 +46,7 @@ The colour of the bonds. The default, *elements*, draws each half of a bond in t
 
 The look of Olex2. A theme sets the colours of the panel, the fonts, the icons and the 3D view (atom style, scene and background). Choose a theme from the drop-down; **Light** and **Dark** switch between its two looks, if it has both. Your choice is kept and is there at the next start.
 
-*Classic* is the theme that comes with Olex2. **More from the server** at the end of the list adds the themes available for download; choosing one of them downloads and installs it.
+**Olex2** is the theme that comes with Olex2 and evolves with it; **Classic** keeps the original Olex2 look, with the hand-drawn icons. Your own themes follow. Themes downloaded from the web are listed under **--- Downloaded from the web ---**. **Look for themes on the web...** at the end of the list adds the themes available for download under **--- On the web, not downloaded ---**; choosing one of them downloads and installs it. A theme's light and dark look share fonts, icons and sizes and differ only in their colours.
 
 
 # GUI Size

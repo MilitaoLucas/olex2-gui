@@ -17,7 +17,7 @@ Where themes are, the first one of a name wins:
   Olex2Data/themes/<name>/theme.json   installed (downloaded, or own)
   Olex2Data/themes/<name>.theme        saved by ThemeBuilder before 2026-11-25:
                                        one look, the flat dictionary
-  BaseDir/etc/themes/<name>/theme.json shipped with Olex2 (Classic)
+  BaseDir/etc/themes/<name>/theme.json shipped with Olex2 (Olex2, the default, and Classic)
 
 Three choices, each the user's own (user.theme in user.phil): the theme
 (name), its look (light|dark) and the size (scale, see scale.py; part of the
@@ -30,6 +30,8 @@ spy.gui.theme.size(factor), spy.gui.theme.theme_items() for the Settings row.
 import copy
 import json
 import os
+import re
+import shutil
 import sys
 
 FORMAT = 1
@@ -102,6 +104,120 @@ def looks_of(package):
   return [k for k in LOOKS if isinstance(package.get(k), dict)]
 
 
+# --- the two looks of a theme differ in colours only ----------------------------
+# Everything else (fonts, icon set, sizes, PART palette) is the theme's, in
+# 'base', the same in both looks.  The look holds its colours: the skin (a set
+# of colours), the gui values that are colours, the 3D style and scene, the
+# background, the console/label materials and the named objects.
+
+LOOK_ONLY = LOOK_KEYS + ('skin', 'extension', 'named')
+_COLOUR_WORDS = ('colour', 'color', 'appearance', 'grad_')
+_HEX = re.compile(r'^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$')
+_RGB = re.compile(r'^\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*\d+\s*)?\)$')
+
+
+def is_colour_value(key, value):
+  """True for a gui value that belongs to a look: a colour (by its name or its
+  value), the icon colours (icons.*) and the look's own marker (appearance)."""
+  k = str(key).lower()
+  if k.startswith('icons.') or any(w in k for w in _COLOUR_WORDS):
+    return True
+  v = value.strip() if isinstance(value, str) else ''
+  return bool(_HEX.match(v) or _RGB.match(v))
+
+
+def split_gui(values):
+  """(shared, colours) of a dictionary of gui values."""
+  shared, colours = {}, {}
+  for k, v in (values or {}).items():
+    (colours if is_colour_value(k, v) else shared)[k] = v
+  return shared, colours
+
+
+def split_flat(flat):
+  """(base, look) parts of a flat look: what the theme shares, what the look has."""
+  shared, colours = split_gui(flat.get('gui'))
+  base = {k: copy.deepcopy(v) for k, v in flat.items()
+          if k not in LOOK_ONLY + ('gui', 'description', 'author', 'format', 'name')}
+  base['gui'] = shared
+  part = {k: copy.deepcopy(flat[k]) for k in LOOK_ONLY if k in flat}
+  part['gui'] = colours
+  return base, part
+
+
+def only_colours(part):
+  """A look part with everything shared taken out (themes saved before the
+  split kept fonts and icons in each look)."""
+  part = {k: v for k, v in (part or {}).items() if k in LOOK_ONLY + ('gui',)}
+  part['gui'] = split_gui(part.get('gui'))[1]
+  return part
+
+
+def _classic():
+  """The shipped default theme (Olex2), {} if there is none."""
+  entry = find(scan([shipped_dir()]), BUILT_IN)
+  return (read_package(entry['path']) or {}) if entry and entry['kind'] == 'package' else {}
+
+
+# skins, styles and scenes that come in a light and a dark version: (light, dark)
+# name prefixes; an accent may follow (flexokidarkblue <-> flexokilightblue)
+PAIRED = {
+  'skin': (('flexokilight', 'flexokidark'), ('modern', 'moderndark')),
+  'style': (('flexoki_light', 'flexoki_dark'), ('modern', 'modern_dark')),
+  'scene': (('flexoki_light', 'flexoki_dark'), ('modern', 'modern_dark')),
+}
+
+
+def counterpart(kind, name, look):
+  """The version of a paired skin/style/scene for look ('light'/'dark'): the
+  name itself if it is already that version; None if name has no pair."""
+  if not name:
+    return None
+  name = str(name)
+  for light, dark in PAIRED.get(kind, ()):
+    # the longer prefix first: 'moderndark...' also starts with 'modern'
+    for prefix, other in sorted(((light, dark), (dark, light)), key=lambda p: -len(p[0])):
+      if name.lower().startswith(prefix):
+        rest = name[len(prefix):]
+        is_dark = prefix == dark
+        if (look == 'dark') == is_dark:
+          return name
+        return other + rest
+  return None
+
+
+def compose_look(package, look, classic=None):
+  """(flat, borrowed): the look composed; a theme without that look gets
+  the colours of Olex2 (the default theme) for it (borrowed True) over everything it shares, so
+  there is always a light and a dark look.  classic: the Olex2 package
+  (read from etc/themes when None)."""
+  if isinstance(package.get(look), dict):
+    return compose(package, look), False
+  other_look = next((k for k in LOOKS if isinstance(package.get(k), dict)), None)
+  other = package[other_look] if other_look else {}
+  shared, _ = split_flat(dict(other, gui=(other.get('gui') or {})))
+  classic = _classic() if classic is None else classic
+  donor = only_colours(compose(classic, look) or {}) if classic else {}
+  # a skin that comes in a light and a dark version (Modern, Flexoki): the
+  # look gets the theme's own skin in its version, with the skin's colours
+  # (not Olex2's), and the matching 3D style and scene where there is one
+  mine = compose(package, other_look) if other_look else {}
+  skin = counterpart('skin', (mine or {}).get('skin'), look)
+  if skin:
+    donor = dict(donor, skin=skin, extension=mine.get('extension', ''), gui={'appearance': look})
+    for kind in ('style', 'scene'):
+      paired = counterpart(kind, mine.get(kind), look)
+      if paired:
+        donor[kind] = paired
+  merged = {'base': copy.deepcopy(package.get('base') or {}), look: donor}
+  for k, v in shared.items():  # the other look's shared items, for themes saved before the split
+    if k == 'gui':
+      merged['base']['gui'] = dict(v, **(merged['base'].get('gui') or {}))
+    else:
+      merged['base'].setdefault(k, v)
+  return compose(merged, look), True
+
+
 def compose(package, look):
   """The flat dictionary of one look (base laid under the look; the gui
   values merged key by key), None if the theme has no such look."""
@@ -164,6 +280,9 @@ def scan(folders):
             flat = json.load(f)
         except (OSError, ValueError) as err:
           _report("read %s" % full, err)
+          continue
+        if not isinstance(flat, dict):
+          print("Themes: %s is not a theme" % full)
           continue
         name, look = flat_name_and_look(entry[:-len('.theme')])
         look = look or legacy_look(flat)
@@ -235,7 +354,9 @@ def shipped_dir():
 
 
 def available():
-  return scan([user_dir(), shipped_dir()])
+  """The themes: the shipped ones first, so a folder of the same name in
+  Olex2Data/themes (an old copy) never hides them."""
+  return scan([shipped_dir(), user_dir()])
 
 
 def current():
@@ -271,8 +392,14 @@ def apply_flat(data, name, theme_dir=None, shipped=False):
   import olex
   import olx
   from olexFunctions import OV
-  from gui.theme import overlay, icons, background, glcolours
+  from gui.theme import overlay, icons, background, glcolours, fontfiles
   skin = data.get('skin') or 'default'
+  try:  # the theme's own font files, before anything names them (user.theme.name is set)
+    fontfiles.register()
+  except Exception as err:
+    print("The fonts of the theme '%s' are not registered: %s" % (name, err))
+    if hasattr(sys, '_wing_debugger'):
+      raise
   if not _skin_exists(skin):
     print("The theme '%s' needs the skin '%s', which is not installed" % (name, skin))
     return False
@@ -316,6 +443,94 @@ def apply_flat(data, name, theme_dir=None, shipped=False):
   return True
 
 
+# --- saving a theme of one's own: a self-contained folder ---------------------
+
+GL_FONT_KEY = 'gl_fonts.%s'  # how the 3D fonts are named to fontpack
+
+
+def _own_file(path, own_dirs):
+  """True if path is in one of own_dirs (the user's folders, not Olex2's)."""
+  p = os.path.normcase(os.path.abspath(path))
+  return any(p.startswith(os.path.normcase(os.path.abspath(d)) + os.sep) for d in own_dirs if d)
+
+
+def save_package(name, look, flat, folder=None):
+  """Save the look on screen as the look 'look' of the theme 'name', a folder
+  <folder>/<name>/ (default Olex2Data/themes) that has everything it needs:
+
+    theme.json    the theme's shared settings (fonts, icon set, sizes) in base,
+                  this look's colours (skin, colour values, 3D style and scene,
+                  background) in the look; the other look keeps its colours
+    fonts/        the font files it names, with licences/<family>/ (fontpack)
+    styles/       the 3D style and scene, when they are the user's own
+    pictures/     the background picture
+
+  flat is the look as ThemeBuilder captures it (themebuilder_themes.capture;
+  'description'/'author' go to the theme).  Returns (path of theme.json,
+  [notes: font files saved, what stayed back]); raises OSError/ValueError."""
+  from olexFunctions import OV
+  from gui.theme import fontpack, shipped
+  look = look if look in LOOKS else legacy_look(flat)
+  folder = folder or user_dir()
+  d = os.path.join(folder, name)
+  path = os.path.join(d, FILE)
+  package = read_package(path) if os.path.isfile(path) else None
+  if package is None:
+    package = {'format': FORMAT, 'name': name, 'base': {}}
+    old = find(scan([folder]), name)  # old .theme files of this name: their looks come along
+    if old and old['kind'] == 'flat':
+      package.update({k: v for k, v in (load(old) or {}).items() if k in LOOKS})
+  base_part, part = split_flat(flat)
+  for key in ('description', 'author'):  # absent or empty: the theme has none
+    if flat.get(key):
+      package[key] = flat[key]
+    else:
+      package.pop(key, None)
+  left = []
+  # fonts: the gui values and the 3D fonts
+  values = dict(base_part.get('gui') or {})
+  values.update((GL_FONT_KEY % slot, font) for slot, font in (base_part.get('gl_fonts') or {}).items())
+  copied, unshippable = fontpack.pack(os.path.join(d, 'fonts'), values)
+  for key, why in sorted(unshippable.items()):
+    left.append("%s -- %s; other computers need it installed" % (key, why))
+  # the user's own 3D style and scene
+  own = [os.path.join(OV.DataDir(), 'styles'), folder]
+  for kind in ('style', 'scene'):
+    if not part.get(kind):
+      continue
+    p = _style_path(kind, part[kind], d, False)
+    if p and _own_file(p, own) and not _own_file(p, [d]):
+      os.makedirs(os.path.join(d, 'styles'), exist_ok=True)
+      shutil.copyfile(p, os.path.join(d, 'styles', os.path.basename(p)))
+  # the background picture, kept with the theme
+  bg = part.get('background') or {}
+  pic = bg.get('picture')
+  if pic and os.path.isabs(pic):
+    if os.path.isfile(pic):
+      os.makedirs(os.path.join(d, 'pictures'), exist_ok=True)
+      target = os.path.join(d, 'pictures', os.path.basename(pic))
+      if os.path.normcase(os.path.abspath(pic)) != os.path.normcase(os.path.abspath(target)):
+        shutil.copyfile(pic, target)
+      bg['picture'] = 'pictures/' + os.path.basename(pic)
+    else:
+      left.append("the background picture %s was not found" % pic)
+  # what the theme shares goes to base (both looks); this look keeps its colours;
+  # the other look loses what it kept of the shared items (saved before the split)
+  package['base'] = dict(package.get('base') or {}, **base_part)
+  package[look] = part
+  for other in LOOKS:
+    if other != look and isinstance(package.get(other), dict):
+      package[other] = only_colours(package[other])
+  os.makedirs(d, exist_ok=True)
+  # saved here it is the user's own, also if it came from the web
+  if os.path.isfile(os.path.join(d, DOWNLOADED)):
+    os.remove(os.path.join(d, DOWNLOADED))
+  shipped.write_package(path, package)
+  if copied:
+    left.insert(0, "font files saved with it: %s" % ', '.join(copied))
+  return path, left
+
+
 def use(name=None, look=None):
   """spy.gui.theme.use([name][, light|dark]): show a theme in the chosen (or
   the given) look; the choice is kept for this user.  True if applied."""
@@ -324,7 +539,11 @@ def use(name=None, look=None):
   cur_name, cur_look = current()
   name = name or cur_name
   look = look or cur_look
-  if name == SERVER_MORE:  # 'More from the server': read the list, show it
+  if name == SECTION:  # a section line of the combo
+    return False
+  if name and str(name).lower() in BUILT_IN_ALIASES:
+    name = BUILT_IN
+  if name == SERVER_MORE:  # 'Look for themes on the web': read the list, show it
     server_index(refresh=True)
     return False
   if name and name.startswith(SERVER_PREFIX):  # a theme from the server
@@ -340,16 +559,16 @@ def use(name=None, look=None):
   package = load(entry)
   if package is None:
     return False
-  shown = pick_look(look, looks_of(package))
-  if shown != look:
-    print("The theme '%s' has no %s look; it is shown %s." % (name, look, shown))
-  flat = compose(package, shown)
+  flat, borrowed = compose_look(package, look)
+  if borrowed:
+    print("The theme '%s' has no %s look of its own yet: it is shown with the %s colours "
+          "of %s; save it to keep a %s look." % (name, look, look, BUILT_IN, look))
   shipped = os.path.normcase(os.path.normpath(entry['dir'])).startswith(
     os.path.normcase(os.path.normpath(shipped_dir())))
   # set before applying: icons.sprite_path() looks for the sprite of the theme in use
   before = (OV.GetParam('user.theme.name'), OV.GetParam('user.theme.look'))
-  # the other look of the same theme keeps the icon set the user chose
-  # (Settings): only a change of theme brings the theme's own set
+  # the other look of the same theme keeps the icon set the user chose (Settings):
+  # only a change of theme brings the theme's own set
   if before[0] == name:
     flat.pop('icon_set', None)
   OV.SetParam('user.theme.name', name)
@@ -371,8 +590,8 @@ def look(which='toggle'):
   if which not in LOOKS:
     print("A look is light or dark, not '%s'" % which)
     return False
-  if not name:  # no theme chosen yet: the shipped one
-    name = 'Classic'
+  if not name:  # no theme chosen yet: the shipped default
+    name = BUILT_IN
   return use(name, which)
 
 
@@ -389,17 +608,35 @@ def size(factor):
   return True
 
 
+def is_downloaded(entry):
+  """True for an installed theme that came from the web (install() marks it)."""
+  return bool(entry and entry.get('kind') == 'package'
+              and os.path.isfile(os.path.join(entry['dir'], DOWNLOADED)))
+
+
 def theme_items():
-  """Combo items for the Settings row: installed and shipped themes, then the
-  server's themes not installed here (once the list was read this session),
-  then 'More from the server'.  No brackets in labels: Olex2 evaluates them."""
-  names = sorted(available(), key=str.lower)
-  items = list(names)
+  """Combo items for the Settings row, in sections so that it is clear what
+  comes from the web: the themes on this computer (shipped and own), then
+  the ones downloaded from the web, then the web's themes not downloaded
+  yet (once the list was read this session), last 'Look for themes on the
+  web'.  Section lines have the value SECTION, which use() ignores.  Names
+  stay as they are (the combo's value is the theme's name).  No brackets in
+  labels: Olex2 evaluates them."""
+  themes = available()
+  names = sorted(themes, key=str.lower)
+  local = [n for n in names if not is_downloaded(themes[n])]
+  web = [n for n in names if is_downloaded(themes[n])]
+  first = (BUILT_IN.lower(), CLASSIC.lower())
+  items = sorted(local, key=lambda n: (first.index(n.lower()) if n.lower() in first else 2, n.lower()))
+  if web:
+    items.append('--- Downloaded from the web ---<-%s' % SECTION)
+    items += web
   have = {n.lower() for n in names}
-  for t in (_server_cache.get('themes') or []):
-    if t['name'].lower() not in have:
-      items.append('%s - download<-%s%s' % (t['name'], SERVER_PREFIX, t['name']))
-  items.append('More from the server<-%s' % SERVER_MORE)
+  new = [t['name'] for t in (_server_cache.get('themes') or []) if t['name'].lower() not in have]
+  if new:
+    items.append('--- On the web, not downloaded ---<-%s' % SECTION)
+    items += ['%s - download<-%s%s' % (n, SERVER_PREFIX, n) for n in new]
+  items.append('Look for themes on the web...<-%s' % SERVER_MORE)
   return ';'.join(i.replace(';', ',') for i in items)
 
 
@@ -413,6 +650,17 @@ DEFAULT_SERVER = 'https://secure.opencryst.org/samples/themes'
 INDEX = 'olex2-themes.json'
 SERVER_PREFIX = 'server:'
 SERVER_MORE = 'server-list'
+# The shipped themes: Olex2, the default, which evolves with Olex2 (its light
+# look is gui.params as it is), and Classic, the original look kept as it was
+# (shipped.freeze_classic records gui.params values into it before Olex2's
+# light look changes them).  The default first in the Settings list, then Classic.
+BUILT_IN = 'Olex2'
+CLASSIC = 'Classic'
+BUILT_IN_ALIASES = ('built-in', 'builtin', 'default')
+
+
+SECTION = 'section'  # a section line of the Settings combo: nothing to apply
+DOWNLOADED = 'downloaded.json'  # in a theme folder that came from the web: where from, when
 TIMEOUT = 10
 # what a theme zip may hold; anything else is left out
 ALLOWED = ('.json', '.glds', '.glsp', '.ttf', '.otf', '.png', '.jpg', '.jpeg', '.txt', '.md', '')
@@ -546,20 +794,24 @@ def install(name):
     return None
   if not unpack(data, os.path.join(user_dir(), t['name'])):
     return None
-  print("Theme '%s' installed in %s" % (t['name'], user_dir()))
+  mark = {'url': url, 'version': t.get('version'),
+          'downloaded': __import__('time').strftime('%Y-%m-%d %H:%M')}
+  with open(os.path.join(user_dir(), t['name'], DOWNLOADED), 'w', encoding='utf-8') as f:
+    json.dump(mark, f, indent=1)
+  print("Theme '%s' downloaded from the web into %s" % (t['name'], user_dir()))
   return t['name']
 
 
 def current_name():
-  """The theme in use for the Settings combo; Classic before any was chosen."""
-  entry = find(available(), current()[0] or 'Classic')
-  return entry['name'] if entry else 'Classic'
+  """The theme in use for the Settings combo; Olex2 before any was chosen."""
+  entry = find(available(), current()[0] or BUILT_IN)
+  return entry['name'] if entry else BUILT_IN
 
 
 def has_look(which):
   """'true' if the theme in use has that look (for the Settings buttons)."""
   name, _ = current()
-  entry = find(available(), name or 'Classic')
+  entry = find(available(), name or BUILT_IN)
   return 'true' if entry and which in entry['looks'] else 'false'
 
 

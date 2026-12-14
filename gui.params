@@ -455,7 +455,7 @@ gui
         .type = colour
       height = 30
         .type = int
-      corner_rad = 8
+      corner_rad = 5
         .type = int
       grad_step = 0.3
         .type = float
@@ -715,7 +715,7 @@ gui
         .type = int
       font_size = 16
         .type = int
-      font_name = DefaultFont
+      font_name = 'Noto Sans'
         .type = str
         .help = "Font of the HOS images, kept apart from the All images font of the theme"
       gap = 4

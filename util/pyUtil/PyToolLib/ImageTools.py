@@ -923,12 +923,8 @@ class ImageTools(FontInstances):
       if hasattr(sys, '_wing_debugger'):
         raise
     ascent, descent = font.getmetrics()
-    return {'shift_px': 0, 'fine_px': 0, 'baseline_px': ascent, 'line_px': ascent + descent,
+    return {'shift_px': 0, 'baseline_px': ascent, 'line_px': ascent + descent,
             'middle_px': ascent / 2}[name]
-
-  def font_fine_px(self, font):
-    """Pixels up from the font's fine adjustment (percent in <stem>.font.json)."""
-    return self._font_measure('fine_px', font)
 
   def font_shift_px(self, font, text=''):
     """Pixels text in font is moved up so its capitals sit where Signika's do."""
@@ -1058,8 +1054,7 @@ class ImageTools(FontInstances):
       except (TypeError, ValueError):
         nudge = 0
       self.txt_top = int(round(centre_top + centre_height / 2.0
-                               - self.middle_px(font, txt)
-                               - self.font_fine_px(font) - nudge))
+                               - self.middle_px(font, txt) - nudge))
     else:
       self.txt_top -= int(round(self.font_shift_px(font, txt)))
     line_height = self.line_px(font)
