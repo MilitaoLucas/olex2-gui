@@ -200,6 +200,28 @@ def _working_html(candidate: dict, colors: dict) -> str:
         "<b>Grown structure as displayed:&nbsp;</b>"
         + grown[0]['formula'] + " " + grown[0]['note'], colors))
 
+  # What is displayed is what NoSpherA2 calculates: its charge and multiplicity
+  if _displayed is not None:
+    try:
+      from gui.moiety import displayed_text
+    except ImportError:
+      from moiety import displayed_text
+    text = "<b>Displayed:&nbsp;</b>" + displayed_text(_displayed)
+    if _displayed['charge'] is not None:
+      parts.append(_span_row(he.text_and_button(
+          text,
+          he.go_button(
+              name='moiety_nsa2',
+              label='To NoSpherA2',
+              onclick='spy.gui.moiety.use_for_nsa2()>>html.update()',
+              td_width='22%',
+          )), colors))
+    else:
+      parts.append(_span_row(text, colors))
+    for note in _displayed['notes']:
+      parts.append(_span_row(
+          "<font color='" + colors['secondary'] + "'><small>" + note + "</small></font>", colors))
+
   return '\n'.join(parts)
 
 
@@ -244,6 +266,7 @@ _cached_html = ''
 _tab_connected = ''  # connected formula when tab was last built
 _tab_grown = None    # grown structure's moiety string when tab was last built
 _user_charges = {}   # formula_string -> charge supplied by the user
+_displayed = None    # displayed_state(): charge, electrons, multiplicity of what is displayed
 
 
 def _store_candidates(candidates):
@@ -319,6 +342,22 @@ def _rebuild(raw_disconnected, raw_connected, selected_idx: int = 0, grown_raw=N
   grown_frags = _parse_with_user_charges(grown_raw) if grown_raw else None
 
   masked_frags, unknown_masked = _build_masked_frags()
+
+  global _displayed
+  try:
+    try:
+      from gui.moiety import displayed_state
+      from gui.moiety.charges import best_guess
+    except ImportError:
+      from moiety import displayed_state
+      from moiety.charges import best_guess
+    _displayed = displayed_state(best_guess(fragments))
+  except Exception as e:   # the tab is still useful without this line
+    print(f"[moiety] Could not work out the displayed atoms' charge and multiplicity: {e}")
+    _displayed = None
+    import sys
+    if hasattr(sys, '_wing_debugger'):
+      raise
 
   html = build_tab_html(
       fragments, raw_connected,

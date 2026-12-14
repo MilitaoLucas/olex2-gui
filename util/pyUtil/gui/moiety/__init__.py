@@ -765,6 +765,21 @@ def _report(force_input=False):
       print(f"   [Charge: {total_charge_text(grown)}]")
       print()
 
+  # What is displayed is what NoSpherA2 calculates
+  try:
+    displayed = displayed_state(best_fragments)
+  except Exception as e:
+    print(f"[moiety] Could not work out the displayed atoms' charge and multiplicity: {e}")
+    _reraise_in_development()
+    displayed = None
+  if displayed is not None:
+    print("  --- Displayed atoms (the NoSpherA2 fragment) ---")
+    print()
+    print("  ", displayed_text(displayed))
+    for note in displayed['notes']:
+      print("   -", note)
+    print()
+
   # Decide whether user input is needed
   needs_input = (
       force_input
@@ -815,6 +830,157 @@ def _apply(force_input=False):
 
 
 # ---------------------------------------------------------------------------
+# Charge and multiplicity of what is displayed (what NoSpherA2 calculates)
+# ---------------------------------------------------------------------------
+
+def _displayed_names():
+  import olx
+  names = []
+  for i in range(int(olx.xf.latt.GetFragmentCount())):
+    names += [n for n in str(olx.xf.latt.GetFragmentAtoms(i)).split(',') if n.strip()]
+  return names
+
+
+def displayed_state(best_fragments=None):
+  """
+  Charge, electrons and multiplicity of the displayed atoms, grown or not: the
+  atoms NoSpherA2 writes into its QM fragment. The charges are the ones the
+  moiety tool has determined (best guess), including any typed into the tab.
+  Returns the dict of spin.estimate() plus 'charge' (None when not known), or
+  None when there is no structure.
+  """
+  import olx
+  from olexFunctions import OV
+  from . import spin
+  names = _displayed_names()
+  if not names:
+    return None
+  atoms, pieces, group_ops = _read_model()
+  raw = connectivity.displayed_moiety(pieces, atoms, names, group_ops)
+  frags = _parse_with_user_charges(raw) if raw else []
+  if best_fragments is None:
+    fragments, _, _ = _load_and_infer()
+    best_fragments = best_guess(fragments)
+  copy_charges(frags, best_fragments)
+
+  charge = None
+  if frags and all(f.charge is not None for f in frags):
+    total = sum(f.count * f.charge for f in frags)
+    if as_number(total) == int(total):
+      charge = int(total)
+
+  # every displayed atom counts whole, as in the QM fragment
+  lookup = connectivity._atom_lookup(atoms)
+  counts = {}
+  for name in names:
+    import re
+    key = re.sub(r'_\$\d+$', '', name.strip()).lower()
+    if not key or key.startswith('q'):
+      continue
+    i = lookup.get(key, -1)
+    if i == -1:
+      i = lookup.get(key.split('_')[0], -1)
+    if i is None or i == -1:   # displayed_moiety has already refused such a name
+      continue
+    t = atoms[i]['type'].capitalize()
+    counts[t] = counts.get(t, 0) + 1
+  z_sum, _ = _electrons_from_formula(' '.join(f"{s}{n}" for s, n in counts.items()))
+  electrons = None if z_sum is None or charge is None else z_sum - charge
+
+  environments = spin.metal_environments(OV.GetRefinementModel(True), olx.xf.au.GetCell().split(','))
+  result = spin.estimate(frags, electrons, environments)
+  result['charge'] = charge
+  if charge is None:
+    result['notes'].insert(0, "charge of the displayed atoms not known: type the missing charges in the table")
+  parts = {int(olx.xf.au.GetAtomPart(i)) for i in range(int(olx.xf.au.GetAtomCount()))
+           if olx.xf.au.IsAtomDeleted(i).lower() != 'true'}
+  if parts - {0}:
+    result['notes'].append("disordered: NoSpherA2 takes a charge and multiplicity for each PART")
+  result['disordered'] = bool(parts - {0})
+  return result
+
+
+def displayed_text(result):
+  """'Charge +2, 505 electrons, multiplicity 4 (3 x Cu(II) d9); possible 2, 4'"""
+  from . import spin
+  if result is None:
+    return ''
+  if result['charge'] is None:
+    return "Charge ?, multiplicity ?"
+  text = f"Charge {_signed(result['charge'])}"
+  if result['electrons'] is not None:
+    text += f", {result['electrons']} electrons"
+  return text + ", " + spin.summary_text(result)
+
+
+def _nsa2_params():
+  from variableFunctions import nsa2_get_param, nsa2_set_param
+  return nsa2_get_param, nsa2_set_param
+
+
+def use_for_nsa2(quiet=False):
+  """
+  spy.gui.moiety.use_for_nsa2()
+  Put the displayed atoms' charge and likely multiplicity into NoSpherA2's settings.
+  """
+  r = displayed_state()
+  if r is None or r['charge'] is None:
+    print("[moiety] The charge of the displayed atoms is not known: nothing set for NoSpherA2")
+    return False
+  nsa2_get_param, nsa2_set_param = _nsa2_params()
+  nsa2_set_param('charge', r['charge'])
+  nsa2_set_param('multiplicity', r['multiplicity'])
+  global _nsa2_filled
+  _nsa2_filled = (str(r['charge']), str(r['multiplicity']))
+  if str(quiet).lower() not in ('true', '1'):
+    print(f"[moiety] NoSpherA2: charge {r['charge']}, multiplicity {r['multiplicity']} ({displayed_text(r)})")
+  return True
+
+
+_nsa2_filled = None   # (charge, multiplicity) as this tool last put them into NoSpherA2
+
+
+def prefill_nsa2():
+  """
+  spy.gui.moiety.prefill_nsa2()
+  Fill NoSpherA2's charge and multiplicity from the displayed atoms, but only
+  where that cannot overwrite a choice: when the multiplicity is unset (0), when
+  the values are still the ones this tool put there, or when the multiplicity is
+  impossible for the electron count (multiplicity 1 for an odd count). A disordered
+  structure is left alone (NoSpherA2 takes values per PART). Returns ''.
+  """
+  try:
+    r = displayed_state()
+    if r is None or r['charge'] is None or r.get('disordered'):
+      return ''
+    nsa2_get_param, _ = _nsa2_params()
+    charge = str(nsa2_get_param('charge') or '0').strip()
+    mult = str(nsa2_get_param('multiplicity') or '0').strip()
+    unset = mult in ('0', '', 'None')
+    ours = _nsa2_filled == (charge, mult)
+    impossible = False
+    if charge == str(r['charge']) and r['electrons'] is not None and mult.isdigit():
+      impossible = (int(mult) - 1) % 2 != r['electrons'] % 2
+    if unset or ours or impossible:
+      if (charge, mult) != (str(r['charge']), str(r['multiplicity'])):
+        use_for_nsa2(quiet=True)
+        why = "was unset" if unset else ("impossible for %s electrons" % r['electrons'] if impossible else "updated")
+        print(f"[moiety] NoSpherA2 charge {r['charge']}, multiplicity {r['multiplicity']} "
+              f"from the displayed atoms (multiplicity {why}); possible: "
+              + ", ".join(str(p) for p in r['possible']))
+  except Exception as e:
+    print(f"[moiety] Could not work out charge and multiplicity for NoSpherA2: {e}")
+    _reraise_in_development()
+  return ''
+
+
+def _reraise_in_development():
+  import sys
+  if hasattr(sys, '_wing_debugger'):
+    raise
+
+
+# ---------------------------------------------------------------------------
 # JSON fragments -- for GUI use later
 # ---------------------------------------------------------------------------
 
@@ -854,6 +1020,8 @@ if OV is not None:
   OV.registerFunction(_apply_if_needed, False, 'gui.moiety')
   OV.registerFunction(_apply,           False, 'gui.moiety')
   OV.registerFunction(_fragments,       False, 'gui.moiety')
+  OV.registerFunction(use_for_nsa2,     False, 'gui.moiety')
+  OV.registerFunction(prefill_nsa2,     False, 'gui.moiety')
   # Tab functions -- imported here to avoid circular import at module level
   from .tab import (show_tab, select_candidate, apply_candidate,
                     set_charge, clear_user_charges)

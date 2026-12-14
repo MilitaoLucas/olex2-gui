@@ -81,6 +81,18 @@ The drop-down offers:
 - **Grown structure as displayed** -- the formula of what is on the screen, when the structure is grown and this gives a different formula. It uses the charges determined for the fragments, including any you typed in; a fragment that is only partly displayed shows **?**. The total charge of the displayed structure follows the formula. Whichever entry is selected, this formula and charge are shown below the formula in the tab. They are also printed in the console below the proposed formula, again after each refinement. A structure grown after the tab was drawn appears the next time the tab is redrawn, for example on closing and opening Finishing
 - **No charges** -- the formula as it stands, without charges
 
+## Charge and multiplicity of what is displayed
+Below the formula, **Displayed** gives the charge, the number of electrons and the spin multiplicity of the atoms on the screen, grown or not. These are the atoms a NoSpherA2 calculation uses, and it needs exactly these two numbers. **To NoSpherA2** puts them into its settings.
+
+The multiplicity is worked out from the metals: their oxidation states (the charges in the table) give the d or f electrons, and simple rules give the unpaired ones -- 4d and 5d metals low spin, 3d metals high spin unless bonded to carbon (cyanide, carbonyl) or Co(III), d8 square planar (from the angles) without unpaired electrons, f elements by Hund's rule. With several metals, the spins can pair up: the guess is all spins parallel (high spin), the state a normal calculation describes; **possible** lists the others, down to the lowest one, which many bridged complexes really have. An odd number of electrons always needs an even multiplicity (2, 4, ...).
+
+[web]: <>
+
+> [!WARNING]
+> This is a guess from formal oxidation states. Spin crossover, intermediate spin, radical ligands and magnetic coupling are chemistry that the tool cannot see. Check the multiplicity whenever the metals are not closed shell.
+
+[/web]: <>
+
 **Apply to CIF** writes the selected formula to _chemical_formula_moiety. Contents of masked solvent regions (from the solvent mask or SQUEEZE) are included in the formula when they could be identified.
 
 [web]: <>

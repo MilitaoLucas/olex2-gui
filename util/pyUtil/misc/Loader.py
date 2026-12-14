@@ -278,6 +278,12 @@ def loadAll():
     enc = "%s%s%s.pyc" %(dl, os.sep, d)
     if not os.path.exists(enc):
       continue
+    if d in sys.modules:
+      # imported already from util/pyUtil/PluginLib/plugin-<d> (a developer's source checkout): the
+      # downloaded release must not load over it
+      print("Module %s: using the source in %s, not the downloaded release" %(
+        d, os.path.dirname(getattr(sys.modules[d], '__file__', '') or '?')))
+      continue
     if not os.path.exists(key):
       print("The module %s does not contain key file, skipping" %d)
       continue
