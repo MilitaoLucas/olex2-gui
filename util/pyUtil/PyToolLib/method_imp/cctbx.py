@@ -936,6 +936,14 @@ class Method_cctbx_Flint(Method_cctbx_ChargeFlip):
     os.remove(res + '.r0')
 
 
+class Method_cctbx_PhAI(Method_cctbx_Flint):
+  """ PhAI phases in P1 (server), FLINT interprets: symmetry, groups, peaks,
+  element types and tidy-up. Listed under the PhAI program only when the
+  phai_exchange plugin imports.
+  """
+  solve_mode = "phai"
+
+
 flint_phil = phil_interface.parse("""
 name = 'FLINT'
   .type=str
@@ -981,6 +989,54 @@ instructions {
       start_in_p1 = False
         .type = bool
         .caption = P1ST
+        }
+    default=True
+      .type=bool
+    }
+  }
+""")
+
+# the PhAI plugin's solve options; stored under programs.solution.phai. The method
+# keeps the name FLINT, which History nodes and the COD kits already carry
+phai_phil = phil_interface.parse("""
+name = 'FLINT'
+  .type=str
+display = 'PhAI + FLINT'
+  .type=str
+atom_sites_solution=iterative
+  .type=str
+flipping_interval=60
+  .type=int
+instructions {
+  phai {
+    values {
+      cycles = 30
+        .type = int
+        .caption = Cycles
+      model = ""
+        .type = str
+        .caption = Model
+      server = "Auto"
+        .type = str
+        .caption = Server
+      guardrails = True
+        .type = bool
+        .caption = Guardrails
+      phase_extension = False
+        .type = bool
+        .caption = Phase extension
+      reuse_phases = False
+        .type = bool
+        .caption = Use existing phases
+      symmetry_check = True
+        .type = bool
+        .caption = Symmetry check
+      assign_elements = True
+        .type = bool
+        .caption = Assign elements
+      donate_data = False
+        .type = bool
+        .caption = Donate data
         }
     default=True
       .type=bool

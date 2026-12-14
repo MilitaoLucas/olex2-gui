@@ -415,11 +415,19 @@ def xcw_run():
   name = _name()
   folder = _job_dir()
   if os.path.isdir(folder):
-    for f in glob.glob(os.path.join(folder, "NA2_*")) + glob.glob(os.path.join(folder, "*.log")):
-      try:
-        os.remove(f)
-      except OSError:
-        pass
+    # the previous run moves to backup_N, as tidy_wfn_jobs_folder does for Wfn_job
+    files = [f for f in os.listdir(folder) if not f.startswith("backup_")]
+    if files:
+      n = 1
+      while os.path.exists(os.path.join(folder, "backup_%d" % n)):
+        n += 1
+      backup = os.path.join(folder, "backup_%d" % n)
+      os.mkdir(backup)
+      for f in files:
+        try:
+          shutil.move(os.path.join(folder, f), os.path.join(backup, f))
+        except OSError as e:
+          print("XCW: could not back up %s: %s" % (f, e))
   else:
     os.makedirs(folder)
   n_params = _n_params()

@@ -333,10 +333,46 @@ def defineExternalPrograms():
 
   SPD = ExternalProgramDictionary()
   for prg in (ShelXS, ShelXS97, ShelXS86, XS, XT, ShelXT, ShelXD, ShelXD97, XM,
-              smtbx_solve, *SIRs, Superflip):
-    SPD.addProgram(prg)
+              smtbx_solve, *SIRs, Superflip, phai_program()):
+    if prg is not None:
+      SPD.addProgram(prg)
 
   return SPD, RPD
+
+
+def phai_program():
+  """PhAI phasing + FLINT interpretation, only in guru (or debug) mode and when
+  the PhAI plugin's packages and FLINT's cctbx modules import"""
+  if not (OV.IsDebugging() or OV.GetParam('user.NoSpherA2.guru_mode') == True):
+    return None
+  try:
+    import phai_exchange, cryst_types  # noqa: F401
+    import smtbx.ab_initio.multi_trial  # noqa: F401
+  except Exception:
+    return None
+  prg = Program(name='PhAI', program_type='solution',
+    author="PhAI (AI for crystallography) + FLINT",
+    references=('phai', 'olex2-dissected'))
+  prg.addMethod(Method_cctbx_PhAI(phai_phil))
+  return prg
+
+
+def add_phai_if_installed():
+  """picks the PhAI plugin up after it was installed into a running Olex2"""
+  import importlib.util, olexex
+  if not SPD or 'PhAI' in SPD:
+    return False
+  # cheap enough per Solve-tab refresh: path finders re-list a dir on mtime change
+  if importlib.util.find_spec('phai_exchange') is None:
+    return False
+  prg = phai_program()
+  if prg is None:
+    return False
+  SPD.addProgram(prg)
+  olexex.available_solution_programs = None
+  print("PhAI found: added to the solution programs")
+  return True
+OV.registerFunction(add_phai_if_installed, False, 'programs')
 
 
   #{'name':'SHEL', 'values':['dmax:', 'dmin:0']},

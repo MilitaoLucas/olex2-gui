@@ -176,7 +176,7 @@ routines requiring structure refinement
       .type = choice
     secondary_ch2_angle = idealise refine *shelxl
       .type = choice
-    sump = *constraint restraint
+    sump = constraint *restraint
       .type = choice
     }
 
@@ -187,7 +187,7 @@ routines requiring structure refinement
       .type = float
     vata = 0
       .type = float
-    program = ShelXS ShelXS-1997 ShelXS-1986 XS XT ShelXT '*olex2.solve' XM ShelXD ShelXD-1997 SIR2002 SIR2004 SIR2008 SIR2011 SIR2014 SIR2019 Superflip Unknown ShelXS-2013 ShelXS86 ShelXD-2013
+    program = ShelXS ShelXS-1997 ShelXS-1986 XS XT ShelXT '*olex2.solve' XM ShelXD ShelXD-1997 SIR2002 SIR2004 SIR2008 SIR2011 SIR2014 SIR2019 Superflip PhAI Unknown ShelXS-2013 ShelXS86 ShelXD-2013
       .type = choice
     method = 'Dual Space' '*Charge Flipping' 'FLINT' 'Direct Methods' 'Patterson Method' 'Structure Expansion' 'Intrinsic Phasing' Unknown
       .type = choice
@@ -588,7 +588,7 @@ routines requiring structure refinement
       .type = bool
     check_PDF = True
       .type = bool
-    check_corr = False
+    check_corr = True
       .type = bool
 
     ShelXL
@@ -1229,6 +1229,23 @@ routines requiring structure refinement
               that resolution the region holds ordered solvent, which really \
               does scatter there. Sweep it and judge on wR2 and GooF, never on \
               R1, which a limit raises mechanically. Unset uses all the data.
+    f_calc_algorithm = *auto direct fft
+      .type = choice
+      .help = How the spherical-atom F_calc that the solvent mask (Olex2, \
+              Flat and Flip) works from is computed. auto is fft from 30 \
+              residues, where the display switches to the cartoon, and direct \
+              below. direct is the exact sum, \
+              reflections times atoms. fft is cctbx's sampled transform, run \
+              tighter than cctbx's default so that F_calc is within about 0.1 \
+              per cent. fft paid off only for macromolecules: the whole mask \
+              was 1.24 times faster on a 1503-atom protein and 1.08 times on \
+              a 1345-atom one, but 2 to 7 per cent slower on molecules of 36 \
+              to 143 atoms, so keep direct for small molecules. With the \
+              Olex2 mask, electron counts can move by 0.1. With Flip, f_mask \
+              moves by about 10 per cent, because Flip reacts that strongly \
+              to any change in F_calc. The refinement keeps its own exact \
+              F_calc. NoSpherA2, a DispRadial correction and anharmonic \
+              models always use direct.
     use_set_completion = True
       .type = bool
     update_cif = False
@@ -1435,6 +1452,46 @@ programs
                   "treatment off and costs about 9 percentage points."
         }
       }
+    phai
+      .short_caption = PhAI
+      {
+      cycles = 30
+        .type = int
+        .short_caption = Cycles
+        .help = "Number of cycles to let PhAI run."
+      model = ""
+        .type = str
+        .short_caption = Model
+        .help = "PhAI model id. Empty takes the first model the server offers."
+      server = "Auto"
+        .type = str
+        .short_caption = Server
+        .help = "Server name from phai_servers.json, or Auto for the first one that answers."
+      guardrails = True
+        .type = bool
+        .short_caption = Guardrails
+        .help = "Send nothing when the data are outside the model's trained range."
+      phase_extension = False
+        .type = bool
+        .short_caption = Phase extension
+        .help = "Include model-predicted missing-hemisphere reflections in the initial map only."
+      reuse_phases = False
+        .type = bool
+        .short_caption = Use existing phases
+        .help = "Start PhAI from the phases of the current model."
+      symmetry_check = True
+        .type = bool
+        .short_caption = Symmetry check
+        .help = "Let FLINT suggest space groups for the PhAI solution."
+      assign_elements = True
+        .type = bool
+        .short_caption = Assign elements
+        .help = "Let FLINT propose an element for each peak of the PhAI map."
+      donate_data = False
+        .type = bool
+        .short_caption = Donate data
+        .help = "Share the anonymised diffraction data under CC0-1.0 with the PhAI/Olex2 open dataset."
+      }
     Sir2002
       .short_caption = olex2.solve
       {
@@ -1565,7 +1622,7 @@ user
   solution
     .short_caption = Structure solution
     {
-    flint = False
+    flint = True
       .type = bool
       .short_caption = Offer FLINT
       .help = "Register FLINT (FLipping, INterpretation, Typing: multi-trial charge flipping "
@@ -1696,7 +1753,7 @@ user
               change a structure already refining against a likelihood - \
               the method stays selected and stays visible, so nothing \
               silently switches target underneath it.
-    dispradial = False
+    dispradial = True
       .type = bool
       .short_caption = Offer DispRadial
       .help = Load DispRadial, the refinable radial falloff of f' and f'' \
@@ -3175,7 +3232,7 @@ user
     show_broken_sym = False
       .type = bool
       .expert_level = 2
-    show_OCC = False
+    show_OCC = True
       .type = bool
       .expert_level = 2
       .help = Offer OCC as a wavefunction calculator in the NoSpherA2 source list

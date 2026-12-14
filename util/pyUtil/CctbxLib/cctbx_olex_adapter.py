@@ -1359,7 +1359,7 @@ class OlexCctbxSolve(OlexCctbxAdapter):
         print("Twin check failed: %s" % e)
 
     params = OV.Params().programs.solution.smtbx.cf
-    if (mode != "classic" and getattr(params, 'start_in_p1', False)
+    if (mode not in ("classic", "phai") and getattr(params, 'start_in_p1', False)
         and f_obs.space_group().order_z() > 1):
       f_obs = self.startInP1(f_obs)
     extra = group_args(
@@ -1399,6 +1399,9 @@ class OlexCctbxSolve(OlexCctbxAdapter):
     # pipeline's knobs happen to say.
     if mode == "classic":
       n_trials, want_groups, want_elements = 1, False, False
+    elif mode == "phai":
+      pp = OV.Params().programs.solution.phai
+      n_trials, want_groups, want_elements = 1, bool(pp.symmetry_check), bool(pp.assign_elements)
     else:
       n_trials = max(1, int(getattr(params, 'n_trials', 8)))
       want_groups = bool(getattr(params, 'suggest_space_groups', True))
@@ -1406,7 +1409,19 @@ class OlexCctbxSolve(OlexCctbxAdapter):
     self.assign_elements_wanted = want_elements
 
     self.origin_alternates, self.chosen_f_calc = [], None
-    if n_trials > 1:
+    if mode == "phai":
+      # PhAI phases, FLINT does the rest; no retry round (solve_args unset)
+      f_calc = self.phaiSolution(f_obs)
+      if f_calc is None:
+        return False
+      self.chosen_f_calc = f_calc
+      try:
+        self.origin_alternates = self.nearTiedOrigins(f_obs, f_calc)
+      except Exception as e:
+        print("Could not look for other origins: %s" % e)
+      if want_groups:
+        self.solution_suggestions = self.suggestSpaceGroups(f_obs)
+    elif n_trials > 1:
       # kept for the retry round (`Method_cctbx_Flint._retry`)
       self.solve_args = (f_obs, params, extra, n_trials, verbose)
       f_calc = self.multiTrialSolution(f_obs, params, extra, n_trials, verbose)
@@ -1438,6 +1453,104 @@ class OlexCctbxSolve(OlexCctbxAdapter):
                 if solving.f_calc_solutions else None)
 
     return self.placeSolution(f_calc)
+
+  def phaiSolution(self, f_obs):
+    """ Phases from the PhAI server for f_obs in its current group, as the
+    PhAI plugin sends them; the P1 expansion stands in for FLINT's P1 map.
+    The server phases to its own resolution (1 A for xray-p1-maxindex40),
+    so the returned f_calc holds only the phased reflections.
+    """
+    import math, uuid
+    import numpy as np
+    import phai_exchange
+    from libtbx import group_args
+    from smtbx.ab_initio import charge_flipping
+    i_obs = f_obs.f_as_f_sq()
+    pp = OV.Params().programs.solution.phai
+    # a phai_servers.json in the base dir names the remote servers, as in the COD
+    # kits; otherwise PHAI_SERVERS_JSON or ~/.phai/servers.json
+    servers = os.path.join(olx.BaseDir(), 'phai_servers.json')
+    if not os.path.isfile(servers) or os.environ.get('PHAI_SERVERS_JSON'):
+      servers = ""
+    cfg = phai_exchange.build_server_config(servers_json_path=servers,
+      selected_server=str(pp.server or "Auto"))
+    models = phai_exchange.get_available_models(cfg)
+    if not models:
+      print("PhAI: the server offers no model")
+      return None
+    want = str(pp.model or "").strip()
+    model = next((m for k, m in models.items() if want in (k, m.get("model_id"))),
+                 None) if want else list(models.values())[0]
+    if model is None:
+      print("PhAI: the server has no model %s, it offers %s"
+            % (want, ", ".join(m.get("model_id", k) for k, m in models.items())))
+      return None
+    sg = str(i_obs.space_group_info().type().number())
+    viol = phai_exchange.check_model_guardrails(model, space_group=sg,
+      cell_volume=i_obs.unit_cell().volume(), d_min=i_obs.d_min())
+    if viol:
+      if pp.guardrails:
+        print("PhAI: outside the model's range, nothing sent: %s" % viol)
+        return None
+      print("PhAI: outside the model's range, sent anyway (guardrails off): %s" % viol)
+    phases = None
+    if pp.reuse_phases:
+      xs = self.xray_structure()
+      if xs.scatterers().size():
+        f_calc = i_obs.structure_factors_from_scatterers(xs, algorithm="direct").f_calc()
+        phases = np.ascontiguousarray(
+          np.array(f_calc.phases(deg=True).data(), dtype="<f4")[np.newaxis, ...])
+      else:
+        print("PhAI: no atoms in the model, so no phases to reuse")
+    idx = np.array(i_obs.indices(), dtype="<i4")
+    refl = phai_exchange.ReflectionData(
+      reflection_indices=np.ascontiguousarray(idx[np.newaxis, ...]),
+      intensities=np.ascontiguousarray(
+        np.array(i_obs.data(), dtype="<f4")[np.newaxis, ...]),
+      amplitudes=None, phases=phases)
+    cd = phai_exchange.CrystalData(
+      unit_cell=tuple(float(x) for x in i_obs.unit_cell().parameters()),
+      space_group=sg,
+      operators=[op.as_xyz() for op in i_obs.space_group().all_ops()],
+      reflections=refl, atoms=None)
+    task = phai_exchange.build_task("phasing", cd, model_id=model["model_id"],
+      job_id="phai_%s" % uuid.uuid4().hex[:12],
+      options={"cycles": max(1, int(pp.cycles)), "reuse_phases": phases is not None,
+               "bypass_guardrails": not pp.guardrails,
+               "phase_extension": bool(pp.phase_extension), "force_reload": False},
+      metadata={"output_stem": "phai_output", "data_donation": {
+        "opt_in": bool(pp.donate_data), "anonymous": True, "license": "CC0-1.0",
+        "agreement_version": "1"}})
+    if pp.donate_data:
+      print("PhAI: data donation on, the anonymised data are shared under CC0-1.0")
+    print("PhAI: sending %d reflections to model %s, %d cycles"
+          % (i_obs.size(), model["model_id"], max(1, int(pp.cycles))))
+    res = phai_exchange.submit_task(task, config=cfg)
+    if not res.is_success:
+      print("PhAI failed: %s" % res.error_message)
+      return None
+    hk, data, ph = res.align_phases_to(i_obs.indices(), i_obs.data(),
+                                       allow_positional_fallback=False)
+    hk = flex.miller_index([tuple(int(x) for x in h) for h in hk])
+    amps = flex.sqrt(flex.double([max(float(x), 0.0) for x in data]))
+    ph = flex.double([float(x)*math.pi/180 for x in ph])
+    f_calc = f_obs.customized_copy(indices=hk, data=flex.polar(amps, ph),
+                                   sigmas=None)
+    print("PhAI: %d of %d reflections phased, to %.2f A"
+          % (f_calc.size(), f_obs.size(), f_calc.d_min()))
+    # cc and R1 of the best symmetrisation: the yardstick nearTiedOrigins
+    # holds the other origins against
+    p1 = f_calc.expand_to_p1()
+    cc, r1 = None, None
+    for fc, _, c in charge_flipping.f_calc_symmetrisations(f_obs, p1, 0.0):
+      if cc is None or c > cc:
+        fo, f = f_obs.common_sets(fc)
+        cc, r1 = c, fo.r1_factor(f, scale_factor=fo.scale_factor(f))
+    if cc is not None:
+      print("PhAI: symmetrisation cc %.4f R1 %.3f" % (cc, r1))
+    self.multi_trial_result = group_args(f_calc_in_p1=p1, f_calc=f_calc,
+      cc_peak_height=cc, r1=r1, best_seed=None)
+    return f_calc
 
   def startInP1(self, f_obs):
     """ Solve in P1 whatever group is set: the `start_in_p1` option.
@@ -3775,6 +3888,7 @@ class OlexCctbxMasks(OlexCctbxAdapter):
       print(file=out)
       mask.show_summary(log=out)
       self.check_mask_is_solvent(mask, log=out)
+      self.check_missing_low_order(mask, log=out)
       from iotbx.cif import model
       cif_block = model.block()
       #merging = self.reflections.merging
@@ -3876,6 +3990,54 @@ class OlexCctbxMasks(OlexCctbxAdapter):
             "ordered solvent or the model's error. snum.masks.solvent_d_min "
             "limits it - check wR2 and GooF, not R1, before keeping the limit",
             file=log)
+
+  def check_missing_low_order(self, mask, log):
+    """Missing low-order reflections and how much of the count rests on them.
+
+    With set completion, unmeasured reflections get |F_model| from the previous
+    cycle, so the solvent found feeds back into the very reflections that carry
+    most of it. When low-order reflections are missing (beamstop), the count
+    then grows over many cycles and is largely that extrapolation - Platon does
+    the same in its own way and stops elsewhere, which is why the two can
+    disagree at equal void volumes. Reported, not acted on: the count from the
+    measured reflections alone is shown next to the one that is used.
+    (CE-ART-10-2026-000926 mb121_sq: 020, 01-1, 110 missing; 24 e/void
+    measured only, 128 completed, Platon 218 still rising.)
+    """
+    import copy
+    if mask.n_voids() == 0 or not mask.use_set_completion: return
+    if mask.complete_set is None: return
+    missing = mask.complete_set.lone_set(mask.fo2)
+    missing = missing.select(missing.sin_theta_over_lambda_sq().data() < 0.25**2)
+    if missing.size() == 0: return
+    print("Missing reflections below sin(theta)/lambda = 0.25: %d" % missing.size(),
+          file=log)
+    d = missing.d_spacings().data()
+    for h, d_ in sorted(zip(missing.indices(), d), key=lambda x: -x[1]):
+      print("  %4d %4d %4d   d = %.2f A" % (h + (d_,)), file=log)
+    total = sum(mask.electron_counts_per_void())
+    # the same mask, from the measured reflections only
+    m = copy.copy(mask)
+    m.use_set_completion = False
+    m.exclude_void_flags = list(mask.exclude_void_flags)
+    m._f_mask = None
+    m._masked_diff_map = None
+    m._electron_counts_per_void = None
+    m.f_000_s = None
+    m.scale_factor = None
+    try:
+      self.structure_factors(m)
+      measured = sum(m.electron_counts_per_void())
+    except Exception as e:
+      print("Could not compute the count from measured reflections: %s" % e, file=log)
+      if hasattr(sys, '_wing_debugger'): raise
+      return
+    print("Electron count / cell from measured reflections only = %.1f "
+          "(with set completion %.1f)" % (measured, total), file=log)
+    if total > 0 and measured < 0.5*total:
+      print("  ** most of the electron count comes from the missing low-order "
+            "reflections, i.e. from extrapolation: treat it with caution; another "
+            "program (e.g. SQUEEZE) can differ widely here", file=log)
 
   def structure_factors(self, mask, max_cycles=100):
     """P. van der Sluis and A. L. Spek, Acta Cryst. (1990). A46, 194-201."""
