@@ -759,6 +759,12 @@ def html():
   if not has_history():
     return ''
   history_lanes.N_DEFAULT = str(OV.GetParam('aced.user.defaults.starting.n_beams', 10) or 10)
+  if history_lanes.spin_state is None:   # 'm=3 HS': the spin state as the NoSpherA2 Mult. note gives it
+    try:
+      from hybrid_GUI import spin_state
+      history_lanes.spin_state = spin_state
+    except ImportError as err:
+      print('History lanes: no spin states (%s)' % err)
   from History import hist
   hist.note_z()   # a Z test started by its button ends without a refinement
   im, areas = draw(_tree(), _available_width(), _scale())

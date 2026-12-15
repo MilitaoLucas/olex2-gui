@@ -2067,8 +2067,32 @@ def _count_free_h_uiso():
   return n
 
 
+def _has_backbone(min_residues=3):
+  """True when at least min_residues residues carry a backbone: N, CA and C (peptide) or P, C4' and O3'/C3'
+  (nucleic acid), by atom name. The renderer traces a 'chain' through any set of RESI residues, so a small
+  molecule with its copies in residues (RESI MOL 1..n, for SAME) passes there; it must not be refined and drawn
+  as a protein."""
+  import olex_core
+  n = 0
+  for r in olex_core.GetRefinementModel(False)['aunit']['residues']:
+    if r.get('number') is None:
+      continue   # the catch-all residue, atoms outside any RESI
+    names = set()
+    for a in r['atoms']:
+      label = a['label']
+      names.add((label.split('_')[0] if '_' in label else label).upper())
+    if {"N", "CA", "C"} <= names or ({"P", "C4'"} <= names and names & {"O3'", "C3'"}):
+      n += 1
+      if n >= min_residues:
+        return True
+  return False
+
+
 def on_polymer_loaded():
   """Pick refinement settings suited to a polymer. Called from the renderer.
+  Only for a real polymer (_has_backbone): residues made for SAME on a small molecule are traced as a 'chain'
+  too, and got CGLS-J, a solvent mask and a cartoon. For those it acts as on_polymer_absent and puts the
+  atoms back on screen.
 
   Idempotent, and it never overrides a choice: each setting is moved only
   while it still holds the value it is given by default, so a user who picks
@@ -2079,6 +2103,11 @@ def on_polymer_loaded():
   no other one.
   """
   try:
+    if not _has_backbone():
+      on_polymer_absent()
+      # the renderer has drawn a cartoon already; scheduled for the same reason as apply_stored below
+      olx.Schedule(0, "cartoon off", g=True)
+      return
     OV.SetParam('snum.is_polymer', True)
     # an mmCIF/PDB import passes here first as that file; an existing .ins/.res
     # opened directly never does, and keeps its hydrogen U as they are

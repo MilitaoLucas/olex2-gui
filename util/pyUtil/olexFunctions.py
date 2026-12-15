@@ -28,6 +28,10 @@ class SilentException(Exception):
   def __init__(self, cause):
     self.cause = cause
 
+class ModelError(Exception):
+  """Model or data that cannot be refined as they are, and that the user can fix (e.g. TWIN with HKLF 5 data):
+  printed as one line with what to do, without a traceback."""
+
 class OlexFunctions(guiFunctions.GuiFunctions):
   def __init__(self):
     if HasGUI:

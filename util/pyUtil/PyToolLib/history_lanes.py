@@ -262,6 +262,11 @@ def _level(program, method='', basis_name='', charge='', multiplicity=''):
               multiplicity='' if str(multiplicity) == '0' else str(multiplicity))
 
 
+# multiplicity -> 'HS', 'LS', 'IS' or '' for the structure shown; set by the
+# History Lanes panel (needs the model), None here (and in the tests)
+spin_state = None
+
+
 def level_text(level):
   if level['program'].endswith('table'):
     return 'ready-made %s' % level['program']
@@ -270,6 +275,11 @@ def level_text(level):
     bits.append('q=' + level['charge'])
   if level['multiplicity']:
     bits.append('m=' + level['multiplicity'])
+    if spin_state is not None:
+      try:
+        bits.append(spin_state(level['multiplicity']))
+      except Exception as err:   # the label without it
+        print('History lanes: no spin state for m=%s (%s)' % (level['multiplicity'], err))
   return ' '.join(b for b in bits if b)
 
 

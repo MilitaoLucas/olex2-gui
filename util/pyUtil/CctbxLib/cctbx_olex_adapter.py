@@ -164,11 +164,13 @@ class OlexCctbxAdapter(object):
         # descriptions of the same thing. So a TWIN matrix cannot be combined
         # with it, whatever the BASF count, and saying so here is worth more
         # than the assertion deeper in cctbx that would say it otherwise.
-        assert self.hklf_code < 5, \
+        if self.hklf_code >= 5:
+          from olexFunctions import ModelError
+          raise ModelError(
           "a TWIN matrix cannot be used with HKLF %d: the file already " \
           "identifies each reflection's twin component. Either drop the TWIN " \
           "card and keep BASF, which is how HKLF %d expresses twinning, or " \
-          "keep TWIN and use HKLF 4 data." %(self.hklf_code, self.hklf_code)
+          "keep TWIN and use HKLF 4 data." %(self.hklf_code, self.hklf_code))
         # Zero batches is a model in its own right -- one TWIN law, one BASF,
         # and no batch scaling at all -- and is left with no twin fractions,
         # exactly as a refinement without a batch-scaled format would be. Fewer

@@ -614,8 +614,97 @@ def OnStructureLoaded(previous):
 
 OV.registerFunction(OnStructureLoaded)
 
+def hkl_batches(hkl):
+  """The twin components (batch numbers, as positive numbers) of an HKLF 5 file, sorted; [] for any other .hkl.
+  HKLF 5 marks a reflection's contributing components with negative batch numbers (columns 29-32), so a file
+  without a negative one is not HKLF 5."""
+  comps, negative = set(), False
+  try:
+    with open(hkl, 'r', errors='replace') as f:
+      for line in f:
+        if len(line) < 32:
+          continue
+        try:
+          h, k, l, b = int(line[0:4]), int(line[4:8]), int(line[8:12]), int(line[28:32])
+        except ValueError:  # a line of another layout (a header, text): not a reflection line
+          continue
+        if h == k == l == 0:
+          break
+        if b == 0:   # a plain batch-free file in this layout
+          continue
+        negative = negative or b < 0
+        comps.add(abs(b))
+  except OSError as e:
+    print("Reflections: cannot read %s (%s)" % (hkl, e))
+    return []
+  return sorted(comps) if negative else []
+
+
+def _basf_from_ins(ins, n):
+  """The n BASF values of a .ins (PLATON's <name>_tw.ins beside the _tw.hkl it wrote), or None."""
+  try:
+    with open(ins, 'r', errors='replace') as f:
+      for line in f:
+        if line[:4].upper() == "BASF":
+          vals = [float(v) for v in line.split()[1:]]
+          return vals if len(vals) == n else None
+  except (OSError, ValueError) as e:  # no usable BASF line: equal fractions are used
+    print("Reflections: no BASF from %s (%s)" % (os.path.basename(ins), e))
+  return None
+
+
+def fit_model_to_hkl(hkl):
+  """After choosing a reflection file: make the model's twinning fit it, and say what changed.
+  An HKLF 5 file names each reflection's twin components itself, so a TWIN card is removed (the two cannot be
+  refined together) and there must be one BASF per component after the first. The values come from a .ins of the
+  same name beside the file (PLATON's TwinRotMat writes <name>_tw.hkl and <name>_tw.ins), else from the model when
+  it has the right number, else equal fractions. A file that is not HKLF 5 sets the model back to HKLF 4."""
+  import olex_core
+  if not hkl or not os.path.isfile(hkl):
+    return
+  model = olex_core.GetRefinementModel(False)
+  current = model.get('hklf', {}).get('value', 4)
+  twin = model.get('twin')
+  comps = hkl_batches(hkl)
+  if not comps:
+    if current >= 5:
+      olex.m("HKLF 0")
+      print("Reflections: %s is not HKLF 5: the model is HKLF 4 again" % os.path.basename(hkl))
+    return
+  n = len(comps)
+  have = list(model.get('hklf', {}).get('basf', []) or (twin or {}).get('basf', []) or [])
+  basf = _basf_from_ins(os.path.splitext(hkl)[0] + ".ins", n - 1)
+  source = "from %s" % (os.path.splitext(os.path.basename(hkl))[0] + ".ins")
+  if basf is None:
+    basf, source = (have, "kept") if len(have) == n - 1 else ([round(1.0 / n, 4)] * (n - 1), "equal")
+  # the first component gets 1 - sum(BASF): values that leave it nothing make the refinement diverge at once
+  # (PLATON's estimates for components with few reflections can add up to more than 1)
+  if basf and (any(v <= 0 or v >= 1 for v in basf) or sum(basf) >= 1):
+    pos = [max(v, 0.01) for v in basf]
+    f = 0.5 / sum(pos)
+    source += ", sum %.3f >= 1 or a value out of 0..1: scaled so the first component starts at 0.5" % sum(basf)
+    basf = [round(v * f, 4) for v in pos]
+  if twin is None and current == 5 and [round(v, 4) for v in have] == [round(v, 4) for v in basf]:
+    return   # already fits
+  done = []
+  if twin is not None:
+    olex.m("DelIns TWIN")
+    done.append("TWIN removed")
+  olex.m("HKLF %d" % n)
+  olex.m("DelIns BASF")
+  olex.m("AddIns BASF %s" % " ".join("%.4f" % v for v in basf))
+  done.append("HKLF 5, %d components, BASF %s (%s)" % (n, " ".join("%.3f" % v for v in basf), source))
+  print("Reflections: %s is HKLF 5: %s" % (os.path.basename(hkl), "; ".join(done)))
+
+
 def OnHKLChange(hkl):
   olx.HKLSrc(hkl)
+  try:
+    fit_model_to_hkl(hkl)
+  except Exception as e:  # the file is chosen anyway; the refinement says what does not fit
+    print("Reflections: could not fit the model to %s (%s)" % (os.path.basename(hkl), e))
+    if hasattr(sys, '_wing_debugger'):
+      raise
   OV.SetParam('snum.current_process_diagnostics', 'data')
   olex.m("spy.make_HOS('True')")
   OV.ResetMaskHKLWarning()

@@ -149,6 +149,12 @@ def normal_equation_class(*args, **kwds):
       # store step info
       self.step_info['_refine_ls_shift/su_mean'] = self.mean_shift_esd
       self.step_info['_refine_ls_shift/su_max'] = self.max_shift_esd
+      if self.scale_factor() <= 0:   # R1 would fail on sqrt(scale) with 'math domain error'
+        from olexFunctions import ModelError
+        raise ModelError(
+          "the overall scale factor became negative in cycle %d: the model no longer fits the data. Check the "
+          "starting values, most often the twin fractions (the BASF must add up to less than 1, the first "
+          "component gets the rest) or a large EXTI." % self.n_current_cycle)
       self.step_info['_refine_ls_R_factor_all'] = self.r1_factor()[0]
       R1_4sig = self.r1_factor(cutoff_factor=2)[0]
       self.step_info['_refine_ls_R_factor_gt'] = R1_4sig

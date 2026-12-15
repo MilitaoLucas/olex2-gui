@@ -588,3 +588,5 @@ class html_Table(object):
 
 h_t = html_Table()
 OV.registerFunction(h_t.edit_restraints, False, "gui")
+
+from . import same_matching  # spy.gui.same_matching(): SAME on every copy of a molecule

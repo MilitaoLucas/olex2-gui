@@ -11,6 +11,8 @@ and PART numbers.
 | `__init__.py` | the Olex2 side: `spy.gui.restraints.make_fvar_table`, `make_restraints_table`, `spy.gui.sanitise_FVARs()` and its dialogs |
 | `fvar_sanitise.py` | free variables, on the text of a .res/.ins; imports nothing from Olex2. Also the .res helpers (`_cards`, `_tokens`, `_is_atom`, `_read`) |
 | `part_sanitise.py` | PART numbers, on the same text; imports nothing from Olex2 |
+| `same_matching.py` | `spy.gui.same_matching()` (button SAME on Matching Copies) and the macro `allmatch` / `match_all`: copies of a molecule found by bonding over the non-H atoms, SAME on all of them, restraints spread to every copy. Help: `same_matching.help.md` |
+| `tests/test_same_matching.py` | tests of the matching and the restraint copying, without Olex2 |
 | `tests/test_fvar_sanitise.py` | tests of both, without Olex2. The folder has no `__init__.py` on purpose: inside the package, the loader would import the real `gui`, which needs Olex2 |
 
 ## Sanitise

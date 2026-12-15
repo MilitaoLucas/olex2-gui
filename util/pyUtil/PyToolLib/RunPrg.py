@@ -11,7 +11,7 @@ import olex
 from ArgumentParser import ArgumentParser
 from History import hist
 from olexex import OlexRefinementModel
-from olexFunctions import OV, SilentException
+from olexFunctions import OV, SilentException, ModelError
 from variableFunctions import nsa2_get_param, nsa2_set_param
 debug = OV.IsDebugging()
 from gui.theme.live import on_skin_change
@@ -205,7 +205,9 @@ class RunPrg(ArgumentParser):
       return True
     except Exception as e:
       e_str = str(e)
-      if ("stoks.size() == scatterer" not in e_str)\
+      if isinstance(e, ModelError):   # the user can fix it: what and how, no traceback
+        print("Refinement stopped: %s" % e_str)
+      elif ("stoks.size() == scatterer" not in e_str)\
         and ("Error during building of normal equations using OpenMP" not in e_str)\
         and ("fsci != sc_map.end()" not in e_str):
         sys.stdout.formatExceptionInfo()
@@ -766,7 +768,8 @@ class RunRefinementPrg(RunPrg):
           self.method.observe(self)
         olx.stopwatch.run(RunPrg.run, self)
     except Exception as err:
-      sys.stderr.formatExceptionInfo()
+      if not (isinstance(err, SilentException) and isinstance(err.cause, ModelError)):   # that one is said already
+        sys.stderr.formatExceptionInfo()
       self.terminate = True
       crashed = True
     finally:

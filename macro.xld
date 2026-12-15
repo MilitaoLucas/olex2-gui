@@ -1556,6 +1556,44 @@
   >
 >
 
+<allmatch help="Put a restraint on the selected atoms and on the matching atoms of every copy of the molecule, shown or not, H atoms left out: e.g. allmatch flat 0.01, or allmatch dfix 1.33 0.02 C3 N5 (DFIX DANG SADI FLAT CHIV DELU SIMU RIGU ISOR EADP EXYZ)"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+      <arg6 name="a6" def="">
+      <arg7 name="a7" def="">
+      <arg8 name="a8" def="">
+      <arg9 name="a9" def="">
+    >
+    <cmd
+      <cmd1 "spy.allmatch %1 %2 %3 %4 %5 %6 %7 %8 %9">
+    >
+  >
+>
+
+<match_all help="Put a restraint on the selected atoms and on the matching atoms of every copy of the molecule, shown or not, H atoms left out: e.g. match_all flat 0.01, or match_all dfix 1.33 0.02 C3 N5 (DFIX DANG SADI FLAT CHIV DELU SIMU RIGU ISOR EADP EXYZ)"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+      <arg6 name="a6" def="">
+      <arg7 name="a7" def="">
+      <arg8 name="a8" def="">
+      <arg9 name="a9" def="">
+    >
+    <cmd
+      <cmd1 "spy.allmatch %1 %2 %3 %4 %5 %6 %7 %8 %9">
+    >
+  >
+>
+
 <py_path help="Prints Python PATH"
   <body
     <args>

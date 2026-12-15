@@ -1,4 +1,5 @@
 import htmlTools
+import olx
 
 from olexFunctions import OV
 from variableFunctions import nsa2_get_param
@@ -207,14 +208,17 @@ GRID_GAP = 2
 # up from row to row.
 # Molecule (Charge, Mult., BrokenSym; Atoms, Spin below) | Model (two tick
 # boxes): Charge and Mult. the same width, Model only as wide as its boxes
-MOL_ROW_COLS = ((9, 14), (9, 14), (6, 10), (15, 0), (15, 0))
+# (Charge and Mult. narrower than Basis: a number; the third column then holds
+# BrokenSym or the spin note, spin_note)
+MOL_ROW_COLS = ((9, 9), (9, 9), (6, 20), (15, 0), (15, 0))
 # Integration (Grid) | Resources (CPUs, Mem/GB; WSL below for pySCF)
 INT_ROW_COLS = ((9, 18), (9, 15), (10, 14), (10, 9))
 # Wavefunction on one line: Basis, Adv. Basis, Method, Relativistic (the tick
 # boxes take a whole column, no label cell)
 WFN_COLS = ((9, 20), (0, 19), (10, 24), (0, 12))
 # HAR | Partitioning: Iterative, Cycles or Update .tsc, pTB pre | Scheme
-HAR_ROW_COLS = ((12, 9), (11, 10), (18, 0), (11, 19))
+# (100 units, Partitioning from 68 on like Model in MOL_ROW_COLS)
+HAR_ROW_COLS = ((12, 9), (11, 10), (20, 0), (11, 21))
 # space inside the group boxes; a line around each box (header and controls),
 # in the darker colour of the help-button column; headers as in the ED panels
 GROUP_PADDING = 1
@@ -357,9 +361,86 @@ def _label(label, tip="", href=""):
     href = href or f"spy.make_help_box -name='{section}' -popout='False'"
   return _tip_label(label, tip, href) if tip else _bold(label)
 
+# Labels with a tooltip as small framed chips (pictures, like the chips of the
+# History Lanes panel) instead of underlined links; False: the links
+CHIP_LABELS = True
+_chips = {}   # (label, colours, scale) -> (image name, width, height)
+
+def _hex_rgb(var, default):
+  v = str(olx.GetVar(var, '') or '').lstrip('#')
+  try:
+    return tuple(int(v[i:i + 2], 16) for i in (0, 2, 4))
+  except ValueError:
+    return default
+
+def _chip(label, bold=True, slots=None):
+  """(VFS image name, width, height) of label drawn as a chip: the text in the
+  font colour, a thin frame between text and box colour, transparent inside.
+  Drawn once per label, look and GUI size; again after the VFS was cleared
+  (a theme change). slots: the d orbitals after the chip ('ud' a pair, 'u'
+  one electron, '' empty), drawn as small boxes with arrows."""
+  from PIL import Image, ImageDraw
+  import OlexVFS
+  from gui.lanes import _font, _tw
+  from gui.theme import scale
+  k = float(scale.current())
+  fg = _hex_rgb('HtmlFontColour', (0, 0, 0))
+  bg = _hex_rgb('HtmlTableGroupBgColour', (255, 255, 255))
+  frame = tuple(int(round(a * 0.45 + b * 0.55)) for a, b in zip(fg, bg))
+  key = (label, bold, fg, bg, k, tuple(slots or ()))
+  got = _chips.get(key)
+  if got and olx.fs.Exists(got[0]) == 'true':
+    return got
+  px = lambda v: int(round(v * k))
+  font = _font(px(9), bold)
+  probe = ImageDraw.Draw(Image.new('RGBA', (4, 4)))
+  cw, h = _tw(probe, label, font) + px(6), px(13)
+  bw, gap = px(14), px(2)   # orbital boxes
+  w = cw + (px(5) + len(slots) * (bw + gap) - gap if slots else 0)
+  im = Image.new('RGBA', (w, h), bg + (0,))
+  d = ImageDraw.Draw(im)
+  d.rectangle([0, 0, cw - 1, h - 1], outline=frame + (255,))
+  top = d.textbbox((0, 0), label, font=font)[1] if hasattr(d, 'textbbox') else 0
+  d.text((px(3), (h - font.size) // 2 - top // 2), label, font=font, fill=fg + (255,))
+  ink, a = fg + (255,), max(1, px(2))
+  def arrow(x, up):
+    y0, y1 = px(2), h - px(3)
+    d.line([x, y0, x, y1], fill=ink, width=max(1, px(1)))
+    tip = y0 if up else y1
+    sgn = 1 if up else -1
+    d.polygon([(x, tip - sgn), (x - a, tip + sgn * (a + 1)), (x + a, tip + sgn * (a + 1))], fill=ink)
+  x = cw + px(5)
+  for slot in slots or ():
+    d.rectangle([x, 0, x + bw - 1, h - 1], outline=frame + (255,))
+    c = x + bw // 2
+    if slot == 'ud':
+      arrow(c - px(3), True)
+      arrow(c + px(3), False)
+    elif slot == 'u':
+      arrow(c, True)
+    x += bw + gap
+  name = "nsa2chip_%d.png" % (len(_chips) + 1)
+  OlexVFS.save_image_to_olex(im, name, 0)
+  _chips[key] = (name, w, h)
+  return _chips[key]
+
+def _chip_html(label, tip, href, bold=True, slots=None):
+  """The chip of label; the mouse over it shows tip, a click runs href (an
+  image map, as the History Lanes panel uses)."""
+  name, w, h = _chip(label, bold, slots)
+  m = name[:-4] + "_map"
+  return (f'<zimg border="0" src="{name}" usemap="{m}" width="{w}" height="{h}">'
+          f'<map name="{m}"><area shape="rect" coords="0,0,{w},{h}" href="{href}" target="{tip}"></map>')
+
 def _tip_label(label, tip, href):
   """A bold label with a tooltip: Olex2 shows a link's target when the mouse is
-  over it (THtml::OnCellMouseHover); kept in the text colour, not the link's."""
+  over it (THtml::OnCellMouseHover); kept in the text colour, not the link's.
+  With CHIP_LABELS a chip instead."""
+  if CHIP_LABELS:
+    try:
+      return _chip_html(label, tip, href)
+    except Exception as err:   # no picture: the link
+      print("NoSpherA2 GUI: label chip failed (%s)" % err)
   return (f'<a target="{tip}" href="{href}">'
           f'<font color="$GetVar(HtmlFontColour)">{_bold(label)}</font></a>')
 
@@ -367,9 +448,12 @@ def _check_inline(name, label, checked, oncheck, onuncheck, bgcolor, mark="", ti
   """mark: html shown after the label (not in the control's own label); tip: a
   tooltip on the label, whose click runs tip_href."""
   shown = _label(label, tip, tip_href)
+  # the mark in a cell of its own: as text after a chip picture it would sit
+  # on the text line and push the chip up
+  mark_cell = f'\n    <td align="left" valign="middle" nowrap>{mark}</td>' if mark else ''
   return f'''<table border="0" cellpadding="0" cellspacing="0"><tr>
     <td>{checkbox(name, label, checked, oncheck, onuncheck, bgcolor)}</td>
-    <td align="left">{shown}{mark}</td>
+    <td align="left" valign="middle">{shown}</td>{mark_cell}
   </tr></table>'''
 
 def g_check(name, label, checked, oncheck, onuncheck, span=1, mark="", tip="", tip_href=""):
@@ -401,12 +485,13 @@ def g_empty(span=1):
   return (span, lambda frame, col, span: f'''
   <td width="{frame.span(col, span)}%"></td>''')
 
-def g_group(title, rows, span=4, cols=None):
+def g_group(title, rows, span=4, cols=None, compact=False):
   """A titled box over `span` grid columns; rows is a list of rows of cells,
   laid out on the same grid columns as the rows outside the box. A box over
   the whole grid whose rows need at most three columns gets GRID_COLS_3;
   cols=4 keeps the four columns (boxes that should line up with each other);
-  a tuple of (label, control) widths gives the box its own columns."""
+  a tuple of (label, control) widths gives the box its own columns.
+  compact: rows of text only (the .tsc summary): no input-high rows, no padding."""
   rows = [cells for cells in rows if cells]
   needed = max([sum(s for s, _ in cells) for cells in rows] or [0])
   def render(frame, col, span):
@@ -417,9 +502,10 @@ def g_group(title, rows, span=4, cols=None):
       inner = _Frame(0, None, bgcolor, GRID_COLS_3)
     else:
       inner = _Frame(frame.first + col, span, bgcolor, frame.grid)
+    padding, strut = (0, "") if compact else (GROUP_PADDING, ROW_STRUT)
     body = "".join(f'''
       <tr><td>
-        <table Xgrid="1" border="0" width="100%" cellpadding="{GROUP_PADDING}" cellspacing="0"><tr>{_cells_html(cells, inner, title)}{ROW_STRUT}
+        <table Xgrid="1" border="0" width="100%" cellpadding="{padding}" cellspacing="0"><tr>{_cells_html(cells, inner, title)}{strut}
         </tr></table>
       </td></tr>''' for cells in rows if cells)
     box = f'''
@@ -492,9 +578,11 @@ def _param_text(name, key, update=False):
     onchange += " >> html.Update()"
   return textbox(name, f"spy.nsa2_get_param('{key}')", onchange)
 
-def _param_spin(name, key, min_value, max_value):
-  return spinbox(name, f"spy.nsa2_get_param('{key}')",
-                 f"spy.nsa2_set_param('{key}', html.GetValue('~name~'))", min_value, max_value)
+def _param_spin(name, key, min_value, max_value, update=False):
+  onchange = f"spy.nsa2_set_param('{key}', html.GetValue('~name~'))"
+  if update:
+    onchange += " >> html.Update()"
+  return spinbox(name, f"spy.nsa2_get_param('{key}')", onchange, min_value, max_value)
 
 def _param_check(name, label, key, update=False, span=1, tip="", tip_href=""):
   tail = " >> html.Update()" if update else ""
@@ -529,7 +617,113 @@ def charge_cell():
   return g_field("Charge", _param_spin("NoSpherA2_Charge@refine", "charge", -1000, 1000))
 
 def multiplicity_cell():
-  return g_field("Mult.", _param_spin("NoSpherA2_Multiplicity@refine", "multiplicity", 1, 200))
+  return g_field("Mult.", _param_spin("NoSpherA2_Multiplicity@refine", "multiplicity", 1, 200, update=True))
+
+# Transition metals: group number (d electrons = group - oxidation state) and
+# the usual oxidation states, most common first
+_TM = {
+  "Sc": (3, (3,)), "Ti": (4, (4, 3)), "V": (5, (3, 4, 5, 2)), "Cr": (6, (3, 2, 6)), "Mn": (7, (2, 3, 4)),
+  "Fe": (8, (2, 3)), "Co": (9, (2, 3)), "Ni": (10, (2,)), "Cu": (11, (2, 1)), "Zn": (12, (2,)),
+  "Y": (3, (3,)), "Zr": (4, (4,)), "Nb": (5, (5,)), "Mo": (6, (6, 4, 3, 2)), "Tc": (7, (7, 4)),
+  "Ru": (8, (2, 3)), "Rh": (9, (3, 1)), "Pd": (10, (2, 0)), "Ag": (11, (1,)), "Cd": (12, (2,)),
+  "Hf": (4, (4,)), "Ta": (5, (5,)), "W": (6, (6, 4)), "Re": (7, (7, 1, 3)), "Os": (8, (2, 4, 8)),
+  "Ir": (9, (3, 1)), "Pt": (10, (2, 4)), "Au": (11, (1, 3)), "Hg": (12, (2,)),
+}
+_ROMAN = ("0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+_UP, _DOWN = "\u2191", "\u2193"
+
+def _note_label(label, tip, slots):
+  """The spin note with its tooltip: one picture of the chip (not bold) and
+  the d orbitals; else a link and a table of arrows."""
+  if CHIP_LABELS:
+    try:
+      return _chip_html(label, tip, "", bold=False, slots=['ud' if x == _UP + _DOWN else 'u' if x else '' for x in slots])
+    except Exception as err:
+      print("NoSpherA2 GUI: label chip failed (%s)" % err)
+  cells = "".join(f"<td align='center' width='20%' bgcolor='$GetVar(HtmlInputBgColour)'>"
+                  f"<b>{x or '&nbsp;'}</b></td>" for x in slots)
+  return (f'<table border="0" cellpadding="0" cellspacing="0" width="100%"><tr>'
+          f'<td nowrap><a target="{tip}" href=""><font size="-1" color="$GetVar(HtmlFontColour)">{label}</font></a>&nbsp;</td>'
+          f'<td><table border="0" cellpadding="0" cellspacing="1" width="100%"><tr>{cells}</tr></table></td>'
+          f'</tr></table>')
+
+def _spin_fit(n_d, unpaired):
+  """'HS', 'LS', 'IS', '' (no high/low spin choice) or None (does not fit)."""
+  most = n_d if n_d <= 5 else 10 - n_d
+  least = n_d % 2
+  if unpaired > most or (n_d - unpaired) % 2:
+    return None
+  if not 4 <= n_d <= 8 and unpaired == most:
+    return ""
+  return "HS" if unpaired == most else ("LS" if unpaired == least else "IS")
+
+def _d_slots(n_d, unpaired):
+  """The five d orbitals filled: pairs, then single (unpaired) electrons."""
+  pairs = (n_d - unpaired) // 2
+  slots = [_UP + _DOWN] * pairs + [_UP] * unpaired
+  return slots + [""] * (5 - len(slots))
+
+def _model_metals():
+  """The transition metals of the current model (one entry per atom)."""
+  n = int(olx.xf.au.GetAtomCount())
+  return [t for t in (olx.xf.au.GetAtomType(i) for i in range(n)) if t in _TM]
+
+def spin_state(mult):
+  """'HS', 'LS' or 'IS' for multiplicity mult on the one transition metal of
+  the current model, as the spin note works it out; '' when there is no such
+  choice (no metal, several, d1-d3/d9/d10, or no usual state fits)."""
+  try:
+    unpaired = int(mult) - 1
+    metals = _model_metals()
+  except (ValueError, TypeError):
+    return ""
+  if len(metals) != 1 or unpaired < 0:
+    return ""
+  group, states = _TM[metals[0]]
+  for ox in states:
+    fit = _spin_fit(group - ox, unpaired)
+    if fit is not None:
+      return fit
+  return ""
+
+def spin_note(mult=None):
+  """What Mult. means for the metal of the molecule: 'Ni(II) d8 HS' and a
+  small diagram of the five d orbitals. The oxidation state is the first usual
+  one the multiplicity fits (parity separates neighbouring states); nothing
+  from the model, so it says 'assumes' in its tooltip. Several metals or none:
+  the number of unpaired electrons only."""
+  try:
+    mult = int(nsa2_get_param('multiplicity') if mult is None else mult)
+    metals = _model_metals()
+  except (ValueError, TypeError):
+    return ""   # no structure or no multiplicity yet
+  unpaired = mult - 1
+  grey = OV.GetParam('gui.grey').hexadecimal
+  if len(metals) != 1:
+    if not unpaired:
+      text = "closed shell"
+    else:
+      text = "%d unpaired e" % unpaired
+    if len(metals) > 1:
+      text += " (%d metals)" % len(metals)
+    return f"<font size='-1' color='{grey}'>{text}</font>"
+  el = metals[0]
+  group, states = _TM[el]
+  for ox in states:
+    fit = _spin_fit(group - ox, unpaired)
+    if fit is not None:
+      break
+  else:
+    tip = "Mult. %d fits none of the usual oxidation states of %s; check Charge and Mult." % (mult, el)
+    red = OV.GetParam('gui.red').hexadecimal
+    return (f'<a target="{tip}" href=""><font size="-1" color="{red}">'
+            f'<b>{el}: Mult. ?</b></font></a>')
+  n_d = group - ox
+  names = {"HS": "high spin", "LS": "low spin", "IS": "intermediate spin", "": ""}
+  tip = "Assumes %s(%s), d%d, %s; %d unpaired electron%s" % (
+    el, _ROMAN[ox], n_d, names[fit] or "one spin state", unpaired, "" if unpaired == 1 else "s")
+  label = f"{el}({_ROMAN[ox]}) d{n_d}" + (f" {fit}" if fit else "")
+  return _note_label(label, tip, _d_slots(n_d, unpaired))
 
 def update_tsc_cell():
   return g_button("Update_TSC", "Update .tsc", "spy.NoSpherA2.launch() >> html.Update()",
@@ -614,6 +808,12 @@ def molecule_model_row(molecule_rows=None):
   then comes without the model."""
   if molecule_rows is None:
     molecule_rows = [[charge_cell(), multiplicity_cell()]]
+  note = spin_note()   # what Mult. means for the metal: beside it, else (BrokenSym there) a line below
+  if note:
+    if len(molecule_rows[0]) == 2:
+      molecule_rows[0].append(g_raw(note))
+    else:
+      molecule_rows.append([g_empty(), g_raw(note, span=2)])
   return grid_row([g_group("Molecule", molecule_rows, span=3), model_group()],
                   "NoSpherA2_Molecule_and_Resources", cols=MOL_ROW_COLS)
 
@@ -1166,6 +1366,8 @@ def make_tsc_summary_GUI(rec, file_name, repeat_source=None, why_not=""):
   and a button that sets them up again for a new calculation."""
   from utilities import nsa2_model_fingerprint
   help_label = "NoSpherA2_Extras"
+  def box(*args, **kw):   # text only: rows as high as the text
+    return g_group(*args, compact=True, **kw)
   if not rec:
     return grid_row([g_text("%s carries no record of the settings it was made with "
                             "(made outside Olex2, or by an older version)." % _esc(file_name),
@@ -1183,21 +1385,21 @@ def make_tsc_summary_GUI(rec, file_name, repeat_source=None, why_not=""):
   date = rec.get('DATE', '')
   if len(date) == 19:  # 2026-11-12_10-11-12
     date = "%s %s" % (date[:10], date[11:16].replace('-', ':'))
-  t = grid_row([g_group("Calculation", [[g_field("Program", _esc(origin), span=2),
-                                         g_field("Date", _esc(date), span=2)]])], help_label)
-
   hybrid = str(rec.get('SOURCE', '')).strip() == "Hybrid"
   grid = rec.get('BECKE_ACCURACY', '')
   wfn = [] if hybrid else _value_rows([("Basis", rec.get('BASIS_NAME', '')),
                                        ("Method", rec.get('METHOD', '')),
                                        ("Relat.", _relativistic(rec) if 'RELATIVISTIC' in rec else ''),
                                        ("Model", rec.get('SELECTED_SALTED_MODEL', ''))], 3)
-  cells = []
+  calculation = [g_field("Program", _esc(origin), span=2 if wfn or not grid else 1),
+                 g_field("Date", _esc(date), span=2)]
+  if grid and not wfn:   # no Wavefunction box for the grid to sit beside
+    calculation.append(g_field("Grid", _esc(grid)))
+  t = grid_row([box("Calculation", [calculation])], help_label)
   if wfn:
-    cells.append(g_group("Wavefunction", wfn, span=3))
-  if grid:
-    cells.append(g_group("Integration", [[g_field("Grid", _esc(grid))]], span=1))
-  if cells:
+    cells = [box("Wavefunction", wfn, span=3 if grid else 4)]
+    if grid:
+      cells.append(box("Integration", [[g_field("Grid", _esc(grid))]], span=1))
     t += grid_row(cells, help_label)
 
   if hybrid:
@@ -1210,19 +1412,32 @@ def make_tsc_summary_GUI(rec, file_name, repeat_source=None, why_not=""):
                           ("Charge", p('CHARGE')), ("Mult.", p('MULTIPLICITY')),
                           ("Relat.", _relativistic(rec, '_PART%d' % part) if p('RELATIVISTIC') else '')], 3)
       if rows:
-        t += grid_row([g_group("PART %d" % part, rows)], "NoSpherA2_Hybrid")
+        t += grid_row([box("PART %d" % part, rows)], "NoSpherA2_Hybrid")
 
   molecule = [] if hybrid else _value_rows([("Charge", rec.get('CHARGE', '')),
                                             ("Mult.", rec.get('MULTIPLICITY', ''))], 2)
+  if molecule and str(rec.get('MULTIPLICITY', '')).strip():
+    note = spin_note(rec['MULTIPLICITY'])   # the metal in the current model
+    if note:
+      molecule.append([g_raw(note, span=2)])
   scf = _value_rows([("Thresh.", rec.get('ORCA_SCF_CONV', '')),
                      ("Strategy", rec.get('ORCA_SCF_STRATEGY', '')),
                      ("Damping", rec.get('PYSCF_DAMPING', '')),
                      ("DIIS", rec.get('DIIS', ''))], 2)
+  partitioning = _value_rows([("Scheme", rec.get('NOSPHERA2_PARTITION', '')),
+                              ("Restrain", '' if rec.get('RI_RESTRAINT') == 'Off' else rec.get('RI_RESTRAINT', '')),
+                              ("XCW", rec.get('XCW.PARTITION', '')),
+                              ("XCW tshb", _yes_no(rec['XCW.TSHB']) if rec.get('XCW.TSHB') else '')], 2)
+  if rec.get('PTB_PREREFINE_DONE'):
+    partitioning.append([g_text("pTB pre-refinement was run before this table", span=2, bold=False)])
   cells = []
   if molecule:
-    cells.append(g_group("Molecule", molecule, span=2))
+    cells.append(box("Molecule", molecule, span=2))
   if scf:
-    cells.append(g_group("SCF Convergence", scf, span=2))
+    cells.append(box("SCF Convergence", scf, span=2))
+  elif partitioning:   # no SCF box: Partitioning takes its place
+    cells.append(box("Partitioning", partitioning, span=2 if molecule else 4))
+    partitioning = []
   if cells:
     t += grid_row(cells, help_label)
 
@@ -1238,16 +1453,10 @@ def make_tsc_summary_GUI(rec, file_name, repeat_source=None, why_not=""):
   env += [("Cations", rec.get('THAKKAR_CATIONS', '')), ("Anions", rec.get('THAKKAR_ANIONS', ''))]
   env = _value_rows(env)
   if env:
-    t += grid_row([g_group("Crystal Environment", env)], help_label)
+    t += grid_row([box("Crystal Environment", env)], help_label)
 
-  partitioning = _value_rows([("Scheme", rec.get('NOSPHERA2_PARTITION', '')),
-                              ("Restrain", '' if rec.get('RI_RESTRAINT') == 'Off' else rec.get('RI_RESTRAINT', '')),
-                              ("XCW", rec.get('XCW.PARTITION', '')),
-                              ("XCW tshb", _yes_no(rec['XCW.TSHB']) if rec.get('XCW.TSHB') else '')])
-  if rec.get('PTB_PREREFINE_DONE'):
-    partitioning.append([g_text("pTB pre-refinement was run before this table", span=4, bold=False)])
   if partitioning:
-    t += grid_row([g_group("Partitioning", partitioning)], help_label)
+    t += grid_row([box("Partitioning", partitioning)], help_label)
 
   model = []
   if rec.get('CELL'):
@@ -1265,7 +1474,7 @@ def make_tsc_summary_GUI(rec, file_name, repeat_source=None, why_not=""):
       status = "Matches the current model."
     model.append([g_raw(status, span=4)])
   if model:
-    t += grid_row([g_group("Computed For", model)], help_label)
+    t += grid_row([box("Computed For", model)], help_label)
 
   if repeat_source:
     t += grid_row([g_button("NoSpherA2_setup_repeat@refine", "Setup Repeat Run",

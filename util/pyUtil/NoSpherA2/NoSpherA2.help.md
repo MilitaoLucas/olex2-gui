@@ -124,6 +124,8 @@ The charge on the molecule or ion used in the wavefunction calculation. This **m
 ## Mult.
 The multiplicity (2*S*+1) of the wavefunction, where *S* is the total spin angular momentum quantum number of the configuration; it is important to assign it correctly, and it is at least 1. A closed-shell species (no unpaired electrons, like most organic molecules in their ground states) has *S* = 0 and a multiplicity of 1, one unpaired electron (*S* = 1/2) gives 2, two unpaired electrons (*S* = 1/2 + 1/2 = 1) give 3, and so forth.
 
+Beside **Mult.** Olex2 says what the multiplicity means for a structure with one transition metal, e.g. *Ni(II) d8 HS*, with the five d orbitals filled as small arrows. The oxidation state is not taken from the model: it is the first usual one of the metal that the multiplicity fits (hover for the assumption). A red *Mult. ?* means it fits none of them, so check **Charge** and **Mult.**. With no metal or several, it gives the number of unpaired electrons.
+
 ## Broken Symmetry (ORCA, experimental)
 Calculates a broken-symmetry wavefunction (the **BrokenSym** box). **Atoms** lists the atoms whose spins are flipped and **Spin** the spin of the high-spin state. Shown only with **show\_broken\_sym** (see **NoSpherA2 Options**).
 
