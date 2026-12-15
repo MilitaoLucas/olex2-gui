@@ -4674,7 +4674,9 @@ def element_list():
   r = ""
   for e in elements:
     r += "{};".format(e)
-  OV.SetVar('anom_disp_el', r.split(";")[0])
+  # keep the user's pick; this runs on every redraw of the combo
+  if OV.GetVar('anom_disp_el', '') not in elements:
+    OV.SetVar('anom_disp_el', r.split(";")[0])
   return r
 OV.registerFunction(element_list, False, "disp")
 

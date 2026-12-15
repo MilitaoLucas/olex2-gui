@@ -409,8 +409,10 @@ class FullMatrixRefine(OlexCctbxAdapter):
     # reparametrisation as a parameter and to f_calc_modulus_squared as an
     # argument, and both have to get it or it silently does nothing.
     self.dispersion_radial = None
-    if OV.GetParam('user.refinement.dispradial', False) and\
-       OV.GetParam('snum.DispRadial.enabled', False):
+    # DISPTAB (Kleemiss angular tables) is on whatever the params say
+    if (OV.GetParam('user.refinement.dispradial', False) and
+        OV.GetParam('snum.DispRadial.enabled', False)) or\
+       olx.Ins('DISPTAB') != 'n/a':
       try:
         from DispRadial.disp_radial import build_correction
         self.dispersion_radial = build_correction(self.xray_structure())
@@ -2023,6 +2025,13 @@ class FullMatrixRefine(OlexCctbxAdapter):
       aaff.get_refinement_details(cif_block, acta_stuff)
     elif OV.IsEDRefinement():
       OV.GetACI().EDI.get_refinement_details(cif_block, acta_stuff)
+    dr = getattr(self, 'dispersion_radial', None)
+    if getattr(dr, 'table_info', None) is not None:
+      try:
+        from DispRadial.disp_radial import add_cif_items
+        add_cif_items(cif_block, dr)
+      except Exception as e:
+        print('DispRadial: the angular table is not in the CIF, %s' % e)
     def sort_key(key, *args):
       if key.startswith('_space_group_symop') or key.startswith('_symmetry_equiv'):
         return "a"

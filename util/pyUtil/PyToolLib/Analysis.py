@@ -3151,7 +3151,33 @@ class AnomDispPlot(Analysis):
     max_y = 0
     colours = []
     colours_mark = []
+    import disp_radial
+    kc = None
+    if disp_radial.anom_source() == 'Kleemiss':
+      kc = disp_radial.kleemiss_curves(elements)
+      plot_src = "Kleemiss %s, 2theta %g" % (disp_radial._model(),
+        OV.GetParam('snum.DispRadial.anom_tth', 0))
+    exafs = {}
     for n, e in enumerate(elements):
+      col = IT.decimalColorToRGB(int(olx.GetMaterial("{}.Sphere".format(e)).split(";")[1]))
+      c = kc.get(disp_radial._symbol(e)) if kc is not None else None
+      if c is not None:
+        xk = flex.double(c[0])
+        self.data.setdefault(e + "fp", Dataset(xk, flex.double(c[1])))
+        data2.setdefault(e + "fdp", Dataset(xk, flex.double(c[2])))
+        colours.append(col)
+        keys.append({'type': 'function', 'number': n + 1, 'label': e, 'colour': col})
+        min_y = min(min_y, min(c[1]))
+        max_y = max(max_y, max(c[2]))
+        # the structure's EXAFS rides on the element's curve
+        for site, (lx, dfp, dfdp) in sorted(
+            disp_radial.exafs_curves().get(disp_radial._symbol(e), {}).items()):
+          bp = np.interp(lx, c[0], c[1])
+          bdp = np.interp(lx, c[0], c[2])
+          exafs[site] = (flex.double(lx), flex.double((bp + np.array(dfp)).tolist()),
+                         flex.double((bdp + np.array(dfdp)).tolist()),
+                         tuple(int(v*0.6) for v in col))
+        continue
       y = flex.double(steps)
       y2 = flex.double(steps)
       t = br.table(e)
@@ -3173,7 +3199,6 @@ class AnomDispPlot(Analysis):
         max_y = max(max_y, y2[i])
       data = Dataset(self.x, y)
       data_ = Dataset(self.x, y2)
-      col = IT.decimalColorToRGB(int(olx.GetMaterial("{}.Sphere".format(e)).split(";")[1]))
       colours.append(col)
       self.data.setdefault(e + "fp", data)
       data2.setdefault(e + "fdp", data_)
@@ -3181,6 +3206,9 @@ class AnomDispPlot(Analysis):
                    'number': n + 1,
                    'label': e,
                    'colour': col})
+    for n, (site, ex) in enumerate(sorted(exafs.items())):
+      keys.append({'type': 'function', 'number': len(elements) + n + 1,
+                   'label': site + ' EXAFS', 'colour': ex[3]})
     self.min_y = min_y * 1.1
     self.max_y = max_y * 1.1
     for n, ref in enumerate(refined_disp):
@@ -3238,10 +3266,98 @@ class AnomDispPlot(Analysis):
     self.function_counter = 0
     for i,data in enumerate(data2.values()):
       self.plot_data_points(data.xy_pairs(), width=2, colour=colours[i])
+    for site, (lx, yp, ydp, col) in sorted(exafs.items()):
+      self.plot_data_points(Dataset(lx, yp).xy_pairs(), width=2, colour=col)
+      self.plot_data_points(Dataset(lx, ydp).xy_pairs(), width=2, colour=col)
     for i,data in enumerate(refined_data.values()):
       self.draw_data_points(data.xy_pairs(), colour=colours_mark[i], force_draw=True)
 
 OV.registerFunction(AnomDispPlot)
+
+class ExafsPlot(Analysis):
+  """The EXAFS window of one element on its own: the Kleemiss f'/f'' and each
+  site's EXAFS, on the wavelength range the EXAFS was calculated for."""
+  def __init__(self, element=None):
+    Analysis.__init__(self, scale=4)
+    self.item = "ExafsPlot"
+    self.graphInfo["pop_html"] = self.item
+    self.graphInfo["pop_name"] = self.item
+    self.graphInfo["TopRightTitle"] = self.TopRightTitle
+    self.scale = 4
+    self.auto_axes = True
+    self.params.n_divisions = 10
+    self.reverse_x = True
+    self.extend_x = False
+    self.draw_origin = True
+    if self.make_exafs_plot(element):
+      self.popout()
+
+  def make_exafs_plot(self, element):
+    import numpy as np
+    import disp_radial
+    from cctbx.array_family import flex
+    el = disp_radial._symbol(element or OV.GetVar('anom_disp_el', ''))
+    sites = disp_radial.exafs_curves().get(el)
+    if not sites:
+      print("DispRadial: no EXAFS for %s yet, press EXAFS first" % el)
+      return False
+    c = disp_radial.kleemiss_curves([el]).get(el)
+    if c is None:
+      print("DispRadial: no Kleemiss curve for %s" % el)
+      return False
+    # the pre-edge stays; above the edge, crop to where |df'|+|df''| is above 3 % of its maximum
+    lo, hi = None, None
+    for lx, dfp, dfdp in sites.values():
+      lx, d = np.array(lx), np.abs(dfp) + np.abs(dfdp)
+      on = lx[d > 0.03 * d.max()] if d.max() > 0 else lx
+      lo = min(on.min(), lo) if lo is not None else on.min()
+      hi = max(lx.max(), hi) if hi is not None else lx.max()
+    lo = max(lo - 0.1 * (hi - lo), min(min(s[0]) for s in sites.values()))
+    x0, fp0, fdp0 = (np.array(v) for v in c)
+    m = (x0 >= lo) & (x0 <= hi)
+    col = IT.decimalColorToRGB(int(olx.GetMaterial("{}.Sphere".format(el)).split(";")[1]))
+    curves = [(x0[m], fp0[m], fdp0[m], col)]
+    keys = [{'type': 'function', 'number': 1, 'label': el, 'colour': col}]
+    shades = [(0, 0, 0), (200, 40, 40), (40, 90, 200), (40, 150, 60), (150, 60, 160)]
+    for n, (site, (lx, dfp, dfdp)) in enumerate(sorted(sites.items())):
+      lx = np.array(lx)
+      k = (lx >= lo) & (lx <= hi)
+      sc = shades[n % len(shades)]
+      curves.append((lx[k], np.interp(lx[k], x0, fp0) + np.array(dfp)[k],
+                     np.interp(lx[k], x0, fdp0) + np.array(dfdp)[k], sc))
+      keys.append({'type': 'function', 'number': n + 2, 'label': site + ' EXAFS', 'colour': sc})
+    ys = np.concatenate([np.concatenate((cv[1], cv[2])) for cv in curves])
+    pad = 0.05 * (ys.max() - ys.min() or 1.0)
+    self.min_x, self.max_x = lo, hi
+    self.min_y, self.max_y = ys.min() - pad, ys.max() + pad
+    for i, (x, yp, ydp, sc) in enumerate(curves):
+      self.data.setdefault("%dfp" % i, Dataset(flex.double(x.tolist()), flex.double(yp.tolist())))
+    self.metadata.setdefault("x_label", IT.get_unicode_characters("Wavelength (Angstrom)"))
+    self.metadata.setdefault("y_label", "f' / f'' (electrons)")
+    self.graphInfo["Title"] = OV.TranslatePhrase("EXAFS") + " %s [Kleemiss %s, 2theta %g]" % (
+      el, disp_radial._model(), OV.GetParam('snum.DispRadial.anom_tth', 0))
+    self.make_empty_graph(axis_x=True, square=False)
+    self.ax_marker_length = int(self.imX * 0.006)
+    self.get_division_spacings_and_scale()
+    self.draw_x_axis()
+    self.draw_y_axis()
+    wavelength = float(olx.xf.exptl.Radiation())
+    if lo <= wavelength <= hi:
+      self.draw_fit_line(slope=0, y_intercept=0, x_intercept=wavelength, write_equation=False,
+                         write_text="data", rotate_text="top_linemiddle", width=1, colour=self.red)
+    key = self.draw_key(tuple(keys))
+    self.im.paste(key, (int(self.graph_right - (key.size[0] + 10 * self.scale)),
+                        int(self.graph_top + 12 * self.scale)))
+    for x, yp, ydp, sc in curves:
+      self.plot_data_points(Dataset(flex.double(x.tolist()), flex.double(yp.tolist())).xy_pairs(),
+                            width=2, colour=sc)
+    self.function_counter = 0
+    for x, yp, ydp, sc in curves:
+      self.plot_data_points(Dataset(flex.double(x.tolist()), flex.double(ydp.tolist())).xy_pairs(),
+                            width=2, colour=sc)
+    return True
+
+OV.registerFunction(ExafsPlot)
 
 class Xobs_Xcalc_plot(Analysis):
   def __init__(self, F_or_I, batch_number=None):

@@ -3,9 +3,51 @@ snum {
     enabled = False
       .type = bool
       .help = "Refine a radial falloff shared by f' and f''."
-    mode = *element atom
+    mode = *element atom table
       .type = choice
-      .help = "One set of coefficients per element, or one per atom."
+      .help = "One set of coefficients per element, or one per atom; or \
+table: f' and f'' held at an angle-dependent table (table_file), nothing \
+refined."
+    table_file = ""
+      .type = str
+      .help = "The .dispang table of f' + i f'' against 2theta, made by \
+V2/disp_table.py for the data's wavelength. Relative paths are relative to \
+the structure's folder; empty means <structure>.dispang."
+    table_cache = False
+      .type = bool
+      .help = "Take the table from the DataDir cache (dispang/<model>), \
+computing missing elements or wavelengths on demand, instead of table_file."
+    model = *v4 v41 v5
+      .type = choice
+      .help = "Kleemiss tables: the f'/f'' model. v4; v41 = V4 + damping; \
+v5 = V5-crystal (damping, core-hole lines, Gamma_x = 2 eV). Delta_lambda and \
+the total correction apply to all three. Set by DISPTAB Kleemiss <model> \
+<mode>."
+    total_cor = True
+      .type = bool
+      .help = "Kleemiss tables: add the relativistic total correction \
+(kpcor - relcor) to f'. Brennan, Sasaki and Henke stay as tabulated."
+    total_cor_angular = False
+      .type = bool
+      .help = "Kleemiss tables: scale the total correction with the angular \
+shape of f instead of adding it as a constant."
+    dirac_sea = False
+      .type = bool
+      .help = "Kleemiss tables: add the Dirac-sea (negative-energy) angular \
+term of V6 to f'. It is zero in the forward direction, leaves f'' alone and \
+exists for Z 1-92."
+    anom_source = *Brennan Kleemiss
+      .type = choice
+      .help = "What the anomalous dispersion plot draws. Kleemiss uses the model, \
+total correction and Dirac sea settings above."
+    anom_tth = 0
+      .type = float
+      .help = "Kleemiss plot: the scattering angle 2theta (deg) of the curves. \
+The Dirac-sea term only shows away from 0."
+    anom_delta = True
+      .type = bool
+      .help = "Kleemiss plot: add Delta_lambda, the on-shell correction of the \
+forward f' (always on in the refinement tables)."
     selection = ""
       .type = str
       .help = "Comma or space separated element symbols (mode=element) or \

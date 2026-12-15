@@ -129,7 +129,12 @@ class MapUtil:
       if map_source == "fcf":
         olex.m(cf_cmd + " -fcf")
       elif map_source == "olex":
-        if NoSpherA2 == True:
+        # xlib Fc would use Henke f'/f'' and not the DISPTAB table
+        if olx.Ins('DISPTAB') != 'n/a':
+          print("DISPTAB: map from cctbx, the olex map cannot use the table")
+          OV.SetVar('olex2.map_cctbx', True)
+          olex.m("spy.NoSpherA2.show_fft_map(%s,%s)" % (map_resolution, map_type))
+        elif NoSpherA2 == True:
           print("NoSpherA2 maps only possible with .fcf or cctbx")
           print("WARNING: Switching to cctbx maps!")
           OV.SetParam("snum.map.source", "cctbx")

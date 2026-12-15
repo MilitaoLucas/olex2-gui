@@ -342,6 +342,9 @@ class FontInstances(ArgumentParser):
           self.font_file("NotoSans-Regular.ttf"),
           "NotoSans-Regular.ttf",
           "NotoSans-VariableFont_wdth,wght.ttf",
+          # system fonts with Greek and Cyrillic, when Noto is not installed:
+          # Windows, Linux, macOS
+          "segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "Arial.ttf",
           ),
         "install":"Noto Sans (Greek, Cyrillic), " + NOTO_HINT,
         "fontInstance":{}
@@ -352,6 +355,7 @@ class FontInstances(ArgumentParser):
           "NotoSans-Bold.ttf",
           "NotoSans-Regular.ttf",
           "NotoSans-VariableFont_wdth,wght.ttf",
+          "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf",
           ),
         "install":"Noto Sans (Greek, Cyrillic), " + NOTO_HINT,
         "fontInstance":{}

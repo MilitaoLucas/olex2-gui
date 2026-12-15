@@ -72,6 +72,17 @@ def make_plot():
   if not details:
     print('DispRadial: no group has f\' or f\'\', nothing to plot')
     return
+  # in table mode fp, fdp are iso and the shape is the table's, which C++ was
+  # given on a grid and R_at does not see
+  info = getattr(dc, 'table_info', None)
+  s_max = info['s_max'] if info is not None else dc.s_max
+
+  def at(n, name, fp, fdp, s):
+    if info is None:
+      r = dc.R_at(4*s*s, n)  # R is a function of d*^2, and s = sqrt(d*^2)/2
+      return fp*r, fdp*r
+    f = complex(fp, fdp)*disp_radial.table_R(info, name, 4*s*s)
+    return f.real, f.imag
 
   class DispRadialPlot(Analysis):
     def __init__(self):
@@ -85,7 +96,7 @@ def make_plot():
       self.auto_axes = True
       # the measured range, which is the only place the curves mean anything
       self.min_x = 0.
-      self.max_x = dc.s_max if dc.s_max > 0 else 1.
+      self.max_x = s_max if s_max > 0 else 1.
       self.delta_x = 0.1
       self.params.n_divisions = 10
       self.draw_origin = True
@@ -112,10 +123,7 @@ def make_plot():
         y_fp = flex.double(STEPS)
         y_fdp = flex.double(STEPS)
         for i, s in enumerate(xs_values):
-          # R is a function of d*^2, and s = sqrt(d*^2)/2
-          r = dc.R_at(4*s*s, n)
-          y_fp[i] = fp*r
-          y_fdp[i] = fdp*r
+          y_fp[i], y_fdp[i] = at(n, name, fp, fdp, s)
           min_y = min(min_y, y_fp[i], y_fdp[i])
           max_y = max(max_y, y_fp[i], y_fdp[i])
         min_y = min(min_y, fp, fdp)
@@ -132,7 +140,8 @@ def make_plot():
       self.max_y = max_y + 0.1*span
 
       self.graphInfo["Title"] = OV.TranslatePhrase(
-        "Refined radial dependence of f' and f''")
+        "Refined radial dependence of f' and f''" if info is None else
+        "f' and f'' from the angular table")
       self.make_empty_graph(axis_x=True, square=False)
       self.ax_marker_length = int(self.imX * 0.006)
 

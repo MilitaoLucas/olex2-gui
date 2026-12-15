@@ -249,15 +249,334 @@ def _hash(xray_structure, mode, selection, n_terms, basis, wavelength):
   return h.hexdigest()
 
 
+"""Table mode: f' + i f'' as a fixed function of the scattering angle.
+
+A .dispang file (V2/disp_table.py) holds, per element, the polarisation-folded
+effective value f_eff(2theta) of a calculation that resolves the two channels,
+and its forward value iso. f' and f'' of every scatterer of a tabulated element
+are set to iso and the correction multiplies them by the complex ratio
+R(u) = f_eff/iso, u = 1 - cos(2theta), so that Fc carries f0 + f_eff(2theta).
+Nothing is refined: the table is a model held fixed, and refining f' or f'' of
+an atom under it is refused.
+"""
+TABLE_POINTS = 2001  # u in [0, 2], du = 0.001: linear interpolation error < 1e-7
+
+
+def table_path():
+  """table_file, or <structure>.dispang beside the .ins; relative to it."""
+  if OV.GetParam('snum.DispRadial.table_cache', False):
+    return cache_path(_wavelength(), _tc_mode())
+  name = str(OV.GetParam('snum.DispRadial.table_file', '') or '')
+  if not name:
+    name = OV.FileName() + '.dispang'
+  if not os.path.isabs(name):
+    name = os.path.join(OV.FilePath(), name)
+  return name
+
+
+def read_table(path):
+  with open(path, 'r', encoding='utf-8') as f:
+    table = json.load(f)
+  if table.get('format') != 'dispang 1':
+    raise ValueError("%s is not a 'dispang 1' table" % path)
+  return table
+
+
+def table_wavelength(table):
+  """The weighted mean over the lines the table was made for (Ka1:Ka2 2:1)."""
+  wl = [float(w) for w in table['wavelength_A']]
+  weights = [float(w) for w in (table.get('line_weights') or [1.]*len(wl))]
+  return sum(w*x for w, x in zip(weights, wl))/sum(weights[:len(wl)])
+
+
+"""Kleemiss tables from the DataDir cache: one file per wavelength and
+total_cor mode, elements added as structures need them."""
+DISPANG_SCRIPT = os.environ.get('OLEX2_DISPANG_SCRIPT',
+  r'E:\Dropbox\Disp_Exchange\NewCode\V2\disp_table.py')
+# the f'/f'' tree each model reads: V4, V4 + damping (V4.1), V5-crystal;
+# OLEX2_DISPANG_V4 etc. point elsewhere on machines without these drives
+TREES = dict((m, os.environ.get('OLEX2_DISPANG_' + m.upper(), p)) for m, p in
+             (('v4', r'D:\V4r_v4'), ('v41', r'C:\V41r_v41'), ('v5', r'C:\V5r_v5')))
+LINES = {'CuKa': (1.540593, 1.544414), 'MoKa': (0.709317, 0.713607),
+         'AgKa': (0.559422, 0.563813), 'GaKa': (1.340083, 1.343990),
+         'InKa': (0.512113, 0.516544)}
+_declined = set()
+
+
+def _tc_mode():
+  if not OV.GetParam('snum.DispRadial.total_cor', True):
+    return 'none'
+  if OV.GetParam('snum.DispRadial.total_cor_angular', False):
+    return 'angular'
+  return 'const'
+
+
+def _dirac():
+  return bool(OV.GetParam('snum.DispRadial.dirac_sea', False))
+
+
+def _model():
+  m = str(OV.GetParam('snum.DispRadial.model', 'v4'))
+  return m if m in TREES else 'v4'
+
+
+def _line(wl):
+  """The Ka line whose 2:1 mean is wl, or None."""
+  for name, (a1, a2) in LINES.items():
+    if abs(wl - (2*a1 + a2)/3) < 1e-4:
+      return name
+  return None
+
+
+def cache_path(wl, tc_mode):
+  key = _line(wl) or 'wl%.5f' % wl
+  # one directory per model: _compute merges into an existing file and keeps
+  # its model string, so a shared directory would mix models silently
+  return os.path.join(olx.DataDir(), 'dispang', _model(),
+                      '%s_%s%s.dispang' % (key, tc_mode,
+                                           '_dirac' if _dirac() else ''))
+
+
+def _compute(elements, wl, tc_mode, path, doc):
+  """Run V2/disp_table.py for elements and merge them into the cache file."""
+  import subprocess
+  line = _line(wl)
+  tmp = path + '.tmp'
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  cmd = ['py', '-3', DISPANG_SCRIPT] + list(elements)
+  cmd += ['--line', line] if line else ['--wl', '%.6f' % wl]
+  cmd += ['--total-cor', tc_mode, '--data', TREES[_model()], '-o', tmp]
+  cmd += ['--dirac'] if _dirac() else []
+  # Olex2's embedded python must not leak into the system one
+  env = dict((k, v) for k, v in os.environ.items()
+             if k not in ('PYTHONHOME', 'PYTHONPATH'))
+  print('DispRadial: calculating %s at %.5f A ...' % (', '.join(elements), wl))
+  try:
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                       encoding='utf-8', errors='replace',
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+  except Exception as e:
+    print('DispRadial: could not run %s: %s' % (DISPANG_SCRIPT, e))
+    return None
+  if r.stderr.strip():
+    print(r.stderr.strip())
+  if r.returncode != 0 or not os.path.exists(tmp):
+    print('DispRadial: the calculation failed (exit %s)' % r.returncode)
+    return None
+  new = read_table(tmp)
+  os.remove(tmp)
+  if doc:
+    doc['elements'].update(new['elements'])
+    doc['warnings'] = doc.get('warnings', []) + new.get('warnings', [])
+  else:
+    doc = new
+  with open(path, 'w', encoding='utf-8') as f:
+    json.dump(doc, f, separators=(',', ':'))
+  return doc
+
+
+def cached_table(elements, wl, tc_mode, ask=True):
+  """The cache file for wl and tc_mode, after computing missing elements.
+
+  Asks first when there is a GUI; ask=False (Fc for maps and statistics)
+  takes what is there. None if there is no file.
+  """
+  path = cache_path(wl, tc_mode)
+  doc = read_table(path) if os.path.exists(path) else None
+  have = set(doc['elements']) if doc else set()
+  missing = sorted(set(elements) - have - set(('H', 'D')))
+  key = (path, tuple(missing))
+  if missing and ask and key not in _declined:
+    msg = ("Angular f'/f'' (Kleemiss) are not cached yet for %s at %.5f A"
+           " (total_cor %s%s).\nCalculate them now? It takes a few seconds per"
+           " element; the result is kept in %s"
+           % (', '.join(missing), wl, tc_mode, ', Dirac sea' if _dirac() else '',
+              os.path.dirname(path)))
+    if OV.HasGUI() and olx.Alert('Kleemiss dispersion', msg, 'YN', False) != 'Y':
+      _declined.add(key)
+    else:
+      doc = _compute(missing, wl, tc_mode, path, doc) or doc
+  return path if doc else None
+
+
+# replaces DISP in the .ins under Kleemiss; not a SHELXL instruction
+KEYWORD = 'DISPTAB'
+
+
+def _drop_disp():
+  """Removes every DISP line, the table gives f' and f''."""
+  els = sorted(set(_element(p.split(':')[0])
+                   for p in str(olx.xf.GetFormula('list')).split(',') if p))
+  if els:
+    olx.Fix('DISP', *['$' + e for e in els], c=True)
+
+
+def _kleemiss_disp():
+  olx.DelIns(KEYWORD)
+  OV.AddIns('%s Kleemiss %s %s%s' % (KEYWORD, _model(), _tc_mode(),
+                                      ' dirac' if _dirac() else ''), quiet=True)
+  _drop_disp()
+
+
+def _keyword_args():
+  try:
+    args = str(olx.Ins(KEYWORD)).split()
+  except Exception:
+    return []
+  return [] if args == ['n/a'] else args
+
+
+def has_keyword():
+  return bool(_keyword_args())
+
+
+def _from_keyword():
+  """DISPTAB selects Kleemiss whatever snum says, e.g. on another machine."""
+  args = _keyword_args()
+  if not args:
+    return
+  tc = ([a for a in args if a in ('none', 'const', 'angular')] + ['const'])[0]
+  OV.SetParam('snum.DispRadial.dirac_sea', 'dirac' in args)
+  OV.SetParam('snum.DispRadial.model', ([a for a in args if a in TREES] + ['v4'])[0])
+  OV.SetParam('snum.DispRadial.total_cor', tc != 'none')
+  OV.SetParam('snum.DispRadial.total_cor_angular', tc == 'angular')
+  OV.SetParam('snum.DispRadial.mode', 'table')
+  OV.SetParam('snum.DispRadial.table_cache', True)
+  OV.SetParam('snum.DispRadial.enabled', True)
+  # the F(calc) hook for maps and statistics checks the user switch
+  OV.SetParam('user.refinement.dispradial', True)
+
+
+def _element(scattering_type):
+  """'Te', 'Fe3+', 'O2-' -> 'Te', 'Fe', 'O'."""
+  return ''.join(c for c in scattering_type if c.isalpha()).capitalize()
+
+
+def _table_ratio(entry):
+  """(iso, R on the uniform u grid) for one element of the table."""
+  import numpy as np
+  iso = complex(*entry['iso'])
+  re, im = entry['fp_fdp']['eff']
+  r = (np.asarray(re, float) + 1j*np.asarray(im, float))/iso
+  u_src = 1 - np.cos(np.radians(np.asarray(entry['two_theta'], float)))
+  u = np.linspace(0., 2., TABLE_POINTS)
+  return iso, np.interp(u, u_src, r.real) + 1j*np.interp(u, u_src, r.imag)
+
+
+def table_R(info, name, d_star_sq):
+  """R of group `name` at d*^2, from the Python copy of what C++ was given.
+
+  dc.R_at is the polynomial and says 1 for a table, so the report and the plot
+  read it from here.
+  """
+  import numpy as np
+  u = info['wavelength']**2*d_star_sq/2
+  r = info['ratio'][name]
+  return complex(np.interp(u, info['u'], r.real),
+                 np.interp(u, info['u'], r.imag))
+
+
+def _build_table(xray_structure, log=True):
+  """The correction for table mode, or None. Sets f' and f'' to iso in place."""
+  import numpy as np
+  if OV.GetParam('snum.DispRadial.table_cache', False):
+    wl = _wavelength()
+    els = set(_element(sc.scattering_type)
+              for sc in xray_structure.scatterers() if sc.flags.use_fp_fdp())
+    path = cached_table(els, wl, _tc_mode(), ask=log) if wl > 0 else None
+    if path is None:
+      if log:
+        print("DispRadial: WARNING no Kleemiss table, Brennan f' and f''"
+              " are used")
+      return None
+    if log:
+      _drop_disp()  # GenDisp -source=auto may have put them back
+  else:
+    path = table_path()
+  if not os.path.exists(path):
+    if log:
+      print('DispRadial: no angular table at %s; make one with'
+            ' V2/disp_table.py' % path)
+    return None
+  table = read_table(path)
+  wl_table = table_wavelength(table)
+  wavelength = _wavelength()
+  if wavelength <= 0:
+    wavelength = wl_table
+  elif abs(wavelength - wl_table) > 1e-4:
+    print('DispRadial: WARNING the table is for %.5f A but the data are'
+          ' %.5f A; make a table for this wavelength' % (wl_table, wavelength))
+
+  scatterers = xray_structure.scatterers()
+  groups = flex.int(scatterers.size(), -1)
+  names, ratios, isos, missing, refined = [], {}, {}, set(), []
+  for i, sc in enumerate(scatterers):
+    if not sc.flags.use_fp_fdp():
+      continue
+    el = _element(sc.scattering_type)
+    if el not in ratios:
+      entry = table['elements'].get(el)
+      if entry is None or complex(*entry['iso']) == 0:
+        if _has_anomalous_scattering(sc):
+          missing.add(el)
+        continue
+      isos[el], ratios[el] = _table_ratio(entry)
+      names.append(el)
+    if sc.flags.grad_fp() or sc.flags.grad_fdp():
+      refined.append(sc.label)
+    groups[i] = names.index(el)
+  # refused before anything is touched, so a failed build leaves f', f'' as is
+  if refined:
+    raise ValueError("f' and f'' cannot be refined under the angular table,"
+                     " fix them on %s" % ', '.join(refined[:12]))
+  if missing and log:
+    print("DispRadial: %s not in the table, left with constant f' and f''"
+          % ', '.join(sorted(missing)))
+  if not names:
+    if log:
+      print('DispRadial: no element of the structure is in %s' % path)
+    return None
+  for i, sc in enumerate(scatterers):
+    if groups[i] >= 0:
+      sc.fp, sc.fdp = isos[names[groups[i]]].real, isos[names[groups[i]]].imag
+
+  values = flex.complex_double()
+  for el in names:
+    values.extend(flex.complex_double(list(ratios[el])))
+  dc = xray.dispersion_radial_correction(groups, len(names), 1, False, 0., 0.1,
+                                         True, wavelength)
+  dc.set_table(values, 2./(TABLE_POINTS - 1))
+  dc.group_names = names
+  s_max = 0.
+  try:
+    d_star_sq = xray_structure.unit_cell().d_star_sq
+    s_max = max(d_star_sq(h) for h in olex_hkl_indices())**0.5/2
+  except Exception:
+    pass
+  dc.table_info = {
+    'path': path, 'model': table.get('model', '?'), 'K': table.get('K', 1),
+    'line': table.get('line'), 'wavelength': wavelength,
+    'wavelength_table': wl_table, 'u': np.linspace(0., 2., TABLE_POINTS),
+    'ratio': ratios, 'iso': isos, 's_max': s_max}
+  if log:
+    print("DispRadial: angular f'/f'' table %s (%s, K = %s) for %s"
+          % (os.path.basename(path), dc.table_info['model'],
+             dc.table_info['K'], ', '.join(names)))
+  return dc
+
+
 def build_correction(xray_structure, log=True):
   """The correction to hand to the reparametrisation, or None.
 
   None whenever there is nothing sensible to refine, which is the normal way of
   saying so: the caller carries on without it.
   """
+  _from_keyword()
   if not OV.GetParam('snum.DispRadial.enabled', False):
     return None
   mode = str(OV.GetParam('snum.DispRadial.mode', 'element'))
+  if mode == 'table':
+    return _build_table(xray_structure, log)
   selection = _split(OV.GetParam('snum.DispRadial.selection', ''))
   n_terms = int(OV.GetParam('snum.DispRadial.n_terms', 2))
   basis = str(OV.GetParam('snum.DispRadial.basis', 'cos_2theta'))
@@ -362,6 +681,10 @@ def report(xray_structure, dc, esds=None, out=None):
   import sys
   if out is None:
     out = sys.stdout
+  info = getattr(dc, 'table_info', None)
+  if info is not None:
+    _report_table(info, out)
+    return
   names = getattr(dc, 'group_names', None) or \
     ['group %i' % g for g in range(dc.n_groups)]
   d_star_sq = [xray_structure.unit_cell().d_star_sq(h)
@@ -394,6 +717,95 @@ def report(xray_structure, dc, esds=None, out=None):
     if worst <= 0:
       print("  %-6s WARNING: R falls to %.4f inside the data range, so f' and"
             " f'' change sign there" % ('', worst), file=out)
+
+
+def _report_table(info, out):
+  """iso and f_eff at the data's limit, per element of the table."""
+  import math
+  print("Angular f'/f'' table %s -- %s, K = %s, made for %.5f A, data %.5f A"
+        "   [FIXED, not refined]"
+        % (info['path'], info['model'], info['K'], info['wavelength_table'],
+           info['wavelength']), file=out)
+  s = info['s_max']
+  if s > 0:
+    two_theta = 2*math.degrees(math.asin(min(1., info['wavelength']*s)))
+    print("  %-4s %19s   %s" % ('', "f'  f'' at 2theta 0",
+          "at the data's limit, 2theta %.1f, sin(theta)/lambda %.3f"
+          % (two_theta, s)), file=out)
+  for name, iso in info['iso'].items():
+    line = '  %-4s %9.4f %9.4f' % (name, iso.real, iso.imag)
+    if s > 0:
+      f = iso*table_R(info, name, 4*s*s)
+      line += '   %9.4f %9.4f' % (f.real, f.imag)
+    print(line, file=out)
+
+
+def add_cif_items(cif_block, dc):
+  """The angular table in the CIF, in 1 degree steps up to the data's limit.
+
+  _atom_type_scat_dispersion_real/imag are '.' (table based), the loop holds
+  the f' and f'' each reflection was given; par/orth let the values be rebuilt
+  for another polarisation ratio.
+  """
+  import hashlib, math
+  import numpy as np
+  from iotbx.cif import model
+  info = getattr(dc, 'table_info', None)
+  if info is None:
+    return
+  table = read_table(info['path'])
+  with open(info['path'], 'rb') as f:
+    md5 = hashlib.md5(f.read()).hexdigest()
+  names = list(info['iso'])
+  source = "table based, %s, K = %s, see _olex2_atom_type_scat_dispersion_angular" \
+    % (info['model'], info['K'])
+  if '_atom_type_symbol' in cif_block:
+    symbols = cif_block['_atom_type_symbol']
+    for i in range(symbols.size()):
+      if _element(symbols[i]) not in names:
+        continue
+      for key, value in (('_atom_type_scat_dispersion_real', '.'),
+                         ('_atom_type_scat_dispersion_imag', '.'),
+                         ('_atom_type_scat_dispersion_source', source)):
+        if key in cif_block:
+          cif_block[key][i] = value
+
+  s = info['s_max']
+  tt_max = 2*math.degrees(math.asin(min(1., info['wavelength']*s))) if s > 0 \
+    else 180.
+  tt = np.arange(0., min(180., math.ceil(tt_max)) + 0.5)
+  prefix = '_olex2_atom_type_scat_dispersion_angular_'
+  loop = model.loop(header=[prefix + k for k in (
+    'type_symbol', '2theta', 'real', 'imag', 'real_par', 'imag_par',
+    'real_orth', 'imag_orth')])
+  for el in names:
+    entry = table['elements'][el]
+    src = np.asarray(entry['two_theta'], float)
+    cols = [np.interp(tt, src, np.asarray(entry['fp_fdp'][ch][k], float))
+            for ch in ('eff', 'par', 'orth') for k in (0, 1)]
+    for j, t in enumerate(tt):
+      loop.add_row([el, '%.0f' % t] + ['%.4f' % c[j] for c in cols])
+  cif_block.add_loop(loop)
+  cif_block['_olex2_dispersion_angular_model'] = info['model']
+  cif_block['_olex2_dispersion_angular_line'] = str(info.get('line') or '?')
+  cif_block['_olex2_dispersion_angular_wavelength'] = \
+    '%.6f' % info['wavelength_table']
+  cif_block['_olex2_dispersion_angular_polarisation_K'] = str(info['K'])
+  cif_block['_olex2_dispersion_angular_table_md5'] = md5
+  cif_block['_olex2_dispersion_angular_generator_md5'] = \
+    str(table.get('md5', '?'))
+
+  special = ("f' and f'' of %s depend on the scattering angle and were taken"
+             " from the %s angular table (polarisation ratio K = %s), held"
+             " fixed (table based, no constant DISP). The values used are in"
+             " _olex2_atom_type_scat_dispersion_angular."
+             % (', '.join(names), info['model'], info['K']))
+  try:
+    previous = cif_block['_refine_special_details']
+  except (KeyError, TypeError):
+    previous = None
+  cif_block['_refine_special_details'] = (
+    special if not previous else "%s\n%s" % (previous, special))
 
 
 def _indices(xray_structure):
@@ -516,6 +928,291 @@ def set_refine(state):
   return ''
 
 
+def pick_table():
+  """The file picker of the panel's Table link."""
+  path = olx.FileOpen("Angular f'/f'' table", '*.dispang', OV.FilePath(), '')
+  if path:
+    disp_radial_instance.table(file=path)
+  return ''
+
+
+SOURCES = ('Brennan', 'Sasaki', 'Henke', 'Kleemiss')
+
+
+def _on(state):
+  return str(state).lower() in ('true', '1', 'yes')
+
+
+def current_source():
+  """What the source combo shows: Kleemiss is table mode on the cache."""
+  if has_keyword():
+    return 'Kleemiss'
+  if OV.GetParam('snum.DispRadial.enabled', False) and \
+     OV.GetParam('snum.DispRadial.table_cache', False) and \
+     str(OV.GetParam('snum.DispRadial.mode', 'element')) == 'table':
+    return 'Kleemiss'
+  name = str(OV.GetParam('snum.smtbx.resonant_form_factor_table', 'brennan'))
+  return 'Brennan' if name in ('auto', 'brennan') else name.capitalize()
+
+
+def set_source(name):
+  """The source combo: a constant DISP table, or Kleemiss angular v4 tables.
+
+  Kleemiss replaces the DISP lines by DISPTAB; the other sources remove it.
+  """
+  name = str(name)
+  if name not in SOURCES:
+    print('DispRadial: unknown source %s' % name)
+    return ''
+  table = 'brennan' if name == 'Kleemiss' else name.lower()
+  OV.SetParam('snum.smtbx.resonant_form_factor_table', table)
+  if name == 'Kleemiss':
+    OV.SetParam('snum.DispRadial.mode', 'table')
+    OV.SetParam('snum.DispRadial.table_cache', True)
+    OV.SetParam('snum.DispRadial.coefficients', '')
+    OV.SetParam('snum.DispRadial.coefficients_hash', '')
+    OV.SetParam('snum.DispRadial.esds', '')
+    OV.SetParam('snum.DispRadial.enabled', True)
+    OV.SetParam('user.refinement.dispradial', True)
+    _kleemiss_disp()
+    return ''
+  olx.DelIns(KEYWORD)
+  olx.GenDisp(source=table, force=True)
+  if OV.GetParam('snum.DispRadial.table_cache', False):
+    OV.SetParam('snum.DispRadial.table_cache', False)
+    if str(OV.GetParam('snum.DispRadial.mode', 'element')) == 'table':
+      OV.SetParam('snum.DispRadial.enabled', False)
+  return ''
+
+
+def set_total_cor(state):
+  """Kleemiss only: the total correction in f'. Constant tables are untouched."""
+  OV.SetParam('snum.DispRadial.total_cor', _on(state))
+  if current_source() == 'Kleemiss':
+    _kleemiss_disp()
+  return ''
+
+
+def set_model(model):
+  """Kleemiss only: v4 (default), v41 (V4 + damping) or v5 (V5-crystal)."""
+  model = str(model).lower().replace('.', '')
+  if model not in TREES:
+    print('DispRadial: model must be one of %s' % ', '.join(TREES))
+    return ''
+  OV.SetParam('snum.DispRadial.model', model)
+  if current_source() == 'Kleemiss':
+    _kleemiss_disp()
+  return ''
+
+
+def set_total_cor_angular(state):
+  OV.SetParam('snum.DispRadial.total_cor_angular', _on(state))
+  if current_source() == 'Kleemiss':
+    _kleemiss_disp()
+  return ''
+
+
+def set_dirac_sea(state):
+  """Kleemiss only: V6's Dirac-sea angular term on f' (Z 1-92)."""
+  OV.SetParam('snum.DispRadial.dirac_sea', _on(state))
+  if current_source() == 'Kleemiss':
+    _kleemiss_disp()
+  return ''
+
+
+"""The anomalous dispersion plot (Analysis.AnomDispPlot) with Kleemiss curves:
+V2/kleemiss_curves.py, cached per setting in DataDir/dispang/curves, and the
+structure's own EXAFS next to the structure."""
+CURVES_SCRIPT = os.path.join(os.path.dirname(DISPANG_SCRIPT), 'kleemiss_curves.py')
+
+
+def models():
+  """The Kleemiss models whose f'/f'' tree is on this machine, ';'-joined."""
+  return ';'.join(m for m in TREES if os.path.isdir(TREES[m]))
+
+
+def _guru():
+  return bool(OV.IsDebugging() or OV.GetParam('user.NoSpherA2.guru_mode') == True)
+
+
+def kleemiss_table_ui():
+  """Kleemiss as the refinement's f'/f'' source: guru or debug mode, the py
+  launcher, disp_table.py and a model tree present."""
+  import shutil
+  return bool(_guru() and shutil.which('py') and os.path.isfile(DISPANG_SCRIPT)
+              and models())
+
+
+def kleemiss_ui():
+  """The Kleemiss plot controls: guru or debug mode, and what they run present -
+  the py launcher, kleemiss_curves.py and exafs_lf.py, and a model tree."""
+  import shutil
+  if not _guru():
+    return False
+  here = os.path.dirname(CURVES_SCRIPT)
+  return bool(shutil.which('py') and os.path.isfile(CURVES_SCRIPT)
+              and os.path.isfile(os.path.join(here, 'exafs_lf.py')) and models())
+
+
+def anom_source():
+  if not kleemiss_ui():
+    return 'Brennan'
+  return str(OV.GetParam('snum.DispRadial.anom_source', 'Brennan'))
+
+
+def set_anom(name, value):
+  """The plot's own knobs: source, tth, delta."""
+  if name == 'delta':
+    value = _on(value)
+  elif name == 'tth':
+    value = min(180.0, max(0.0, float(value or 0)))
+  OV.SetParam('snum.DispRadial.anom_' + name, value)
+  return ''
+
+
+def _symbol(t):
+  import re
+  m = re.match('[A-Z][a-z]?', str(t))
+  return m.group(0) if m else str(t)
+
+
+def _run_curves(args):
+  import subprocess
+  env = dict((k, v) for k, v in os.environ.items()
+             if k not in ('PYTHONHOME', 'PYTHONPATH'))
+  r = subprocess.run(['py', '-3', '-W', 'ignore', CURVES_SCRIPT] + args, env=env,
+                     capture_output=True, text=True, encoding='utf-8',
+                     errors='replace',
+                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+  if r.returncode != 0:
+    print('DispRadial: %s failed:\n%s' % (CURVES_SCRIPT, (r.stdout + r.stderr)[-2000:]))
+  return r.returncode == 0
+
+
+def _merge(path, new_args, missing):
+  """Run kleemiss_curves.py for missing elements and merge into path."""
+  doc = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else None
+  tmp = path + '.tmp'
+  if missing and _run_curves(new_args + sorted(missing) + ['-o', tmp]):
+    new = json.load(open(tmp, encoding='utf-8'))
+    os.remove(tmp)
+    if doc:
+      doc['elements'].update(new['elements'])
+    else:
+      doc = new
+    with open(path, 'w', encoding='utf-8') as f:
+      json.dump(doc, f, separators=(',', ':'))
+  return doc['elements'] if doc else {}
+
+
+def kleemiss_curves(elements):
+  """{symbol: (lam, fp, fdp)} at the current settings, computing what is missing.
+  From the console: spy.disprad.kleemiss_curves('Au C N O')."""
+  if isinstance(elements, str):
+    elements = elements.replace(',', ' ').split()
+  tth = float(OV.GetParam('snum.DispRadial.anom_tth', 0))
+  tc = _tc_mode() != 'none'
+  delta = bool(OV.GetParam('snum.DispRadial.anom_delta', True))
+  args = ['curves', '--data', TREES[_model()], '--tth', '%g' % tth]
+  args += [] if tc else ['--no-tc']
+  args += [] if delta else ['--no-delta']
+  args += ['--dirac'] if _dirac() else []
+  key = '%s_t%g%s%s%s' % (_model(), tth, '' if tc else '_notc',
+                          '' if delta else '_nodelta', '_dirac' if _dirac() else '')
+  path = os.path.join(olx.DataDir(), 'dispang', 'curves', key + '.json')
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  els = set(_symbol(e) for e in elements)
+  have = set(json.load(open(path, encoding='utf-8'))['elements']) \
+    if os.path.exists(path) else set()
+  if els - have:
+    print('DispRadial: Kleemiss curves for %s ...' % ', '.join(sorted(els - have)))
+  got = _merge(path, args, els - have)
+  return dict((e, got[e]) for e in els if e in got)
+
+
+def _exafs_path():
+  return os.path.join(OV.FilePath(), '%s_exafs_%s.json' % (OV.FileName(), _model()))
+
+
+def _write_cif(xs, path):
+  """The minimum exafs_lf.read_cif needs: cell, symmetry operators, sites."""
+  a, b, c, al, be, ga = xs.unit_cell().parameters()
+  with open(path, 'w') as f:
+    f.write('data_x\n')
+    for k, v in zip(('length_a', 'length_b', 'length_c', 'angle_alpha',
+                     'angle_beta', 'angle_gamma'), (a, b, c, al, be, ga)):
+      f.write('_cell_%s %.6f\n' % (k, v))
+    f.write('loop_\n_space_group_symop_operation_xyz\n')
+    for op in xs.space_group().all_ops():
+      f.write("'%s'\n" % op.as_xyz())
+    f.write('loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n'
+            '_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\n')
+    for sc in xs.scatterers():
+      f.write('%s %s %.6f %.6f %.6f %.4f\n' % ((sc.label, _symbol(sc.scattering_type))
+                                              + tuple(sc.site) + (sc.occupancy,)))
+
+
+def structure_exafs(element=None):
+  """EXAFS of every site of element (default: the plot's element) in the
+  current structure, on the Kleemiss model base. Kept in <name>_exafs_<model>.json
+  next to the structure; press again after the geometry changed."""
+  import tempfile
+  from cctbx_olex_adapter import OlexCctbxAdapter
+  el = _symbol(element or OV.GetVar('anom_disp_el', ''))
+  if not el or el in ('H', 'D'):
+    print('DispRadial: pick an element for the EXAFS')
+    return ''
+  xs = OlexCctbxAdapter().xray_structure()
+  cif = os.path.join(tempfile.gettempdir(), 'olex2_exafs_%s.cif' % OV.FileName())
+  _write_cif(xs, cif)
+  path = _exafs_path()
+  doc = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else None
+  if doc:
+    doc['elements'].pop(el, None)
+    with open(path, 'w', encoding='utf-8') as f:
+      json.dump(doc, f, separators=(',', ':'))
+  print('DispRadial: EXAFS of the %s sites (%s base), about a minute per site ...'
+        % (el, _model()))
+  got = _merge(path, ['exafs', '--cif', cif, '--data', TREES[_model()]], set([el]))
+  if not got.get(el):
+    print('DispRadial: no %s edge between 0.3 and 2.5 A, no EXAFS' % el)
+  else:
+    print('DispRadial: EXAFS for %s, kept in %s' % (', '.join(got[el]), path))
+  return ''
+
+
+def exafs_curves():
+  """{element: {site: (lam, dfp, dfdp)}} for the current structure and model."""
+  path = _exafs_path()
+  return json.load(open(path, encoding='utf-8'))['elements'] \
+    if os.path.exists(path) else {}
+
+
+def _table_rows():
+  """The panel's status lines in table mode: which table, made for what."""
+  path = table_path()
+  if not os.path.exists(path):
+    if OV.GetParam('snum.DispRadial.table_cache', False):
+      return ("<tr><td>Kleemiss f'/f'' are calculated for this wavelength"
+              " when you refine</td></tr>")
+    return ('<tr><td>Table mode, but there is no %s. Make one with'
+            ' V2/disp_table.py, or pick one with Table.</td></tr>' % path)
+  try:
+    table = read_table(path)
+  except Exception as e:
+    return '<tr><td>Table %s unreadable: %s</td></tr>' % (path, e)
+  wl, data = table_wavelength(table), _wavelength()
+  rows = ['<tr><td>Table <b>%s</b>: %s, K = %s, %.5f &Aring;, %s</td></tr>'
+          % (os.path.basename(path), table.get('model', '?'),
+             table.get('K', 1), wl, ', '.join(sorted(table['elements'])))]
+  if data > 0 and abs(data - wl) > 1e-4:
+    rows.append('<tr><td><font color="red">The data are %.5f &Aring;: make a'
+                ' table for that wavelength</font></td></tr>' % data)
+  rows.append("<tr><td><i>f' and f'' follow the table and are not"
+              " refined</i></td></tr>")
+  return '\n'.join(rows)
+
+
 def coefficient_table():
   """The rows of the GUI panel's table: a group per row, a term per column.
 
@@ -524,6 +1221,9 @@ def coefficient_table():
   coefficients are not there yet -- set up but not yet refined -- gets dashes
   rather than a table that is not shown at all.
   """
+  if OV.GetParam('snum.DispRadial.enabled', False) and \
+     str(OV.GetParam('snum.DispRadial.mode', 'element')) == 'table':
+    return _table_rows()
   n = int(OV.GetParam('snum.DispRadial.n_terms', 2))
   names = _selected()
   if not names:
@@ -602,10 +1302,16 @@ class DispRadial(PT):
     olex.registerMacro(self.print_current, "", False, "disprad")
     olex.registerMacro(self.plot, "", False, "disprad")
     olex.registerMacro(self.remove, "", False, "disprad")
+    olex.registerMacro(self.table,
+      "file-the .dispang table, relative to the structure's folder (default"
+      " <structure>.dispang)", False, "disprad")
     # what the GUI panel calls; functions rather than macros because the html
     # wants their return value
     for f in (element_list, is_on, toggle, set_terms, set_refine,
-              coefficient_table):
+              coefficient_table, pick_table, current_source, set_source,
+              set_total_cor, set_total_cor_angular, set_model, set_dirac_sea,
+              anom_source, set_anom, structure_exafs, kleemiss_curves, kleemiss_ui,
+              models, kleemiss_table_ui):
       OV.registerFunction(f, False, "disprad")
 
   def setup(self, *args, **kwds):
@@ -726,6 +1432,9 @@ class DispRadial(PT):
       print('DispRadial: not enabled; run disprad.setup first so there are'
             ' groups to set')
       return
+    if str(OV.GetParam('snum.DispRadial.mode', 'element')) == 'table':
+      print('DispRadial: the angular table has no coefficients to set')
+      return
 
     from cctbx_olex_adapter import OlexCctbxAdapter
     xs = OlexCctbxAdapter().xray_structure()
@@ -777,7 +1486,47 @@ class DispRadial(PT):
 
   def refine(self):
     """Let the coefficients refine again, starting from where they are."""
+    if str(OV.GetParam('snum.DispRadial.mode', 'element')) == 'table':
+      print("DispRadial: the angular table is held fixed; leave table mode"
+            " with disprad.setup to refine a correction instead")
+      return
     OV.SetParam('snum.DispRadial.refine', True)
+    self.print_current()
+
+  def table(self, *args, **kwds):
+    """Hold f' and f'' at an angle-dependent table made by V2/disp_table.py.
+
+    disprad.table                   <structure>.dispang beside the .ins
+    disprad.table file=Te_MoKa.dispang
+    """
+    try:
+      kwds = _named(args, kwds, lambda token: 'file')
+    except ValueError as e:
+      print(e)
+      return
+    name = kwds.pop('file', None)
+    if kwds:
+      print('DispRadial: no such option: %s' % ', '.join(sorted(kwds)))
+      return
+    if name is not None:
+      OV.SetParam('snum.DispRadial.table_file', str(name))
+    olx.DelIns(KEYWORD)  # an explicit file wins over DISPTAB
+    OV.SetParam('snum.DispRadial.table_cache', False)
+    path = table_path()
+    try:
+      read_table(path)
+    except Exception as e:
+      print('DispRadial: no usable table at %s (%s); make one with'
+            ' V2/disp_table.py' % (path, e))
+      return
+    OV.SetParam('snum.DispRadial.mode', 'table')
+    OV.SetParam('snum.DispRadial.coefficients', '')
+    OV.SetParam('snum.DispRadial.coefficients_hash', '')
+    OV.SetParam('snum.DispRadial.esds', '')
+    OV.SetParam('snum.DispRadial.enabled', True)
+    if not OV.GetParam('user.refinement.dispradial', False):
+      print('DispRadial: set user.refinement.dispradial to True, or the'
+            ' refinement will not apply the table')
     self.print_current()
 
   def plot(self):
