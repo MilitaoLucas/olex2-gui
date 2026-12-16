@@ -969,7 +969,21 @@ def _write_part_xyz(fn, group):
     olx.File(fn, p=8)
     olex.m("showp")
     return
-  # ponytail: the asymmetric unit only - a grown model is exported by the GUI path alone
+  # a grown model (a dimer on an inversion centre): the displayed atoms, each kept when the asymmetric-unit atom it is
+  # an image of belongs to the group - as the GUI's showp does
+  if olx.xf.latt.IsGrown() == 'true':
+    from Wfn_Job import _xyz_site_labels
+    olx.Kill("$Q")
+    olx.File(fn, p=10)
+    part_of = {}
+    for i in range(int(olx.xf.au.GetAtomCount())):
+      part_of[olx.xf.au.GetAtomlabel(i)] = str(olx.xf.au.GetAtomPart(i))
+    lines = open(fn).read().splitlines()
+    atoms = lines[2:2 + int(lines[0])]
+    keep = [a for a, l in zip(atoms, _xyz_site_labels(fn)) if l is not None and part_of.get(l) in group]
+    with open(fn, "w") as f:
+      f.write("%d\nExported from Olex2\n%s\n" % (len(keep), "\n".join(keep)))
+    return
   rows = []
   for i in range(int(olx.xf.au.GetAtomCount())):
     if olx.xf.au.IsAtomDeleted(i).lower() == "true" or olx.xf.au.GetAtomType(i) == "Q":

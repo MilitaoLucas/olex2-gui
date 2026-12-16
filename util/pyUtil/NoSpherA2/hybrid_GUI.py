@@ -1068,7 +1068,8 @@ def make_ORCA_GUI(new_ORCA = True, ptb=False):
   t = quick_buttons_row()
   t += wavefunction_row(wfn_rows(), cols=WFN_COLS)
   molecule = [[charge_cell(), multiplicity_cell()]]
-  if new_ORCA and not disordered and nsa2_get_param('user.NoSpherA2.show_broken_sym'):
+  # every disorder part gets its own wavefunction, each with the same spin flip
+  if new_ORCA and nsa2_get_param('user.NoSpherA2.show_broken_sym'):
     molecule[0].append(_param_check("NoSpherA2_ORCA_use_brok_sym@refine", "BrokenSym", "ORCA_use_broken_sym", update=True))
     if nsa2_get_param('ORCA_use_broken_sym'):
       molecule.append([g_field("Atoms", _param_text("NoSpherA2_ORCA_brok_sym_atoms@refine", "ORCA_Broken_sym_atoms"), span=2),

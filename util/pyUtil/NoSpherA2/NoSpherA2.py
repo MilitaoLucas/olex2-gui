@@ -330,7 +330,8 @@ export PREFIX_LOCATION="${HOME}/.micromamba" &&"""
               if "restricted" not in f:
                 shutil.move(f_work, f_dest)
             elif self.wfn_code == "ORCA" or is_orca_new(self.wfn_code):
-              if ".gbw" not in f:
+              # only the .gbw itself is the next guess: a broken-symmetry run also leaves .gbw_hs, the high-spin orbitals
+              if not f.endswith(".gbw"):
                 shutil.move(f_work, f_dest)
               else:
                 shutil.move(os.path.join(wfn_job_dir, f), os.path.join(wfn_job_dir, self.name + "2.gbw"))

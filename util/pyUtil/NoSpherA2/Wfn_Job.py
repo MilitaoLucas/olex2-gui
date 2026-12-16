@@ -208,7 +208,9 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
     warnings.append("%d model atoms have no symmetry image in the fragment: %s" % (len(missing), " ".join(missing[:12])))
   rx = np.array([_radius(e) for e in el])
   rp = np.array([_radius(typ[j]) for j in src])
-  cut = (D > 0.3) & (D < rx[:, None] + rp[None, :] + 0.4) & ~present[None, :]
+  # an atom of another disorder part is left out on purpose: no bond to it is cut
+  other_part = np.array([part[j] != 0 and part[j] not in shown_parts for j in src])
+  cut = (D > 0.3) & (D < rx[:, None] + rp[None, :] + 0.4) & ~present[None, :] & ~other_part[None, :]
   if cut.any():
     pairs = ["%s(%d)-%s" % (el[i], i + 1, lab[src[k]]) for i, k in zip(*np.nonzero(cut))]
     warnings.append("%d bonds lead out of the fragment (grow it, or accept for a polymer): %s" % (len(pairs), " ".join(pairs[:8])))
@@ -247,6 +249,70 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
     OV.SetVar('NoSpherA2-Error', "Multiplicity")
     raise NameError(msg)
   return not warnings
+
+def _xyz_site_labels(xyz_fn, n_max=None):
+  """Asymmetric-unit label of every atom of a written .xyz, in file (= ORCA) order: the atom is found among the
+  symmetry images of the model, so both iron atoms of a dimer on an inversion centre come back as "Fe1".
+  None where no image lies within 0.05 A."""
+  import numpy as np
+  import olex_core
+  from crystal_energies import _cell_matrix, _floats
+  lines = open(xyz_fn).read().splitlines()
+  n = int(lines[0]) if n_max is None else min(int(lines[0]), n_max)
+  X = np.array([[float(v) for v in l.split()[1:4]] for l in lines[2:2 + n]])
+  M = _cell_matrix(_floats(olx.xf.au.GetCell()))
+  Minv = np.linalg.inv(M)
+  ops = [np.array(m, dtype=float) for m in olex_core.SGInfo()["MatricesAll"]]
+  if not any(np.allclose(op, np.eye(3, 4)) for op in ops):
+    ops.insert(0, np.eye(3, 4))
+  lab, A = [], []
+  for i in range(int(olx.xf.au.GetAtomCount())):
+    if olx.xf.au.IsAtomDeleted(i).lower() == "true" or olx.xf.au.GetAtomType(i) == "Q":
+      continue
+    lab.append(olx.xf.au.GetAtomlabel(i))
+    A.append(_floats(olx.xf.au.GetAtomCrd(i)))
+  A = np.array(A)
+  F = X @ Minv.T
+  out = []
+  for f, x in zip(F, X):
+    best, who = 0.05, None
+    for op in ops:
+      d = f[None, :] - (A @ op[:, :3].T + op[:, 3])
+      d -= np.round(d)
+      r = np.linalg.norm(d @ M.T, axis=1)
+      j = int(r.argmin())
+      if r[j] < best:
+        best, who = r[j], lab[j]
+    out.append(who)
+  return out
+
+def _broken_sym_atoms(xyz_fn, spec, n_qm=None):
+  """ORCA FlipSpin indices (0-based, in the order of the .xyz) for the comma list of the Broken Symmetry box.
+  An entry is a label ("Fe1"), a label with the number of its symmetry copy in the cluster ("Fe1#2"), or "#n",
+  the n-th atom of the .xyz counted from 1. A label with several copies flips the first one only: for a dimer whose
+  two metals are symmetry images of one atom that is the antiferromagnetic determinant, and the total density
+  stays symmetric, so the HAR of the asymmetric unit is unaffected by which copy was chosen."""
+  sites = _xyz_site_labels(xyz_fn, n_qm)
+  idx = []
+  for entry in [e.strip() for e in spec.replace(";", ",").split(",") if e.strip()]:
+    label, _, copy = entry.partition("#")
+    if label == "":
+      k = int(copy) - 1
+      if not 0 <= k < len(sites):
+        olx.Echo("Broken Symmetry: %s is not an atom of the %d-atom fragment" % (entry, len(sites)), m="error")
+        continue
+      idx.append(k)
+      continue
+    hits = [i for i, l in enumerate(sites) if l is not None and l.lower() == label.lower()]
+    k = int(copy) - 1 if copy else 0
+    if not hits or not 0 <= k < len(hits):
+      olx.Echo("Broken Symmetry: %s is not in the QM fragment (%d copies of %s)! Check the atom list in the ORCA settings" % (entry, len(hits), label), m="error")
+      continue
+    if len(hits) > 1 and not copy:
+      print("Broken Symmetry: %s occurs %d times in the fragment (symmetry copies, ORCA atoms %s); flipping ORCA atom %d only, use %s#2 etc. for another copy"
+            % (label, len(hits), ",".join(str(h) for h in hits), hits[0], label))
+    idx.append(hits[k])
+  return sorted(set(idx))
 
 def _numbers_in(text):
   """Every token of text that parses as a float, in order."""
@@ -828,6 +894,29 @@ class wfn_Job(object):
       res += " NoFinalGridX "
       return res
 
+  def _broken_sym(self, xyz_fn, mult, n_qm=None):
+    """Broken-symmetry setup shared by the molecular and the CRYSTAL-QMMM writer: (multiplicity to write, restart,
+    %scf lines). First cycle: ORCA converges the high-spin determinant of the given multiplicity (11 for two Fe(III)
+    d5), flips the spin density on the FlipSpin atoms and converges to FinalMs (0 for +5/2, -5/2). From the second
+    HAR cycle on the broken-symmetry orbitals of the last cycle are read and kept at Ms = FinalMs: FlipSpin again
+    would first push them back to the high-spin state (hundreds of SCF cycles instead of ~15). n_qm: only the first
+    n_qm atoms of xyz_fn are QM atoms (the CRYSTAL-QMMM cluster)."""
+    final_ms = str(nsa2_get_param("ORCA_Broken_sym_spin") or "").strip() or "0"
+    restart = nsa2_get_param('full_HAR') and software() != "Hybrid" \
+      and int(OV.GetVar('Run_number') or 0) > 1 and os.path.exists(os.path.join(self.full_dir, self.name + "2.gbw"))
+    if restart:
+      mult = int(round(2 * abs(float(final_ms)))) + 1
+      print("Broken Symmetry: continuing from the broken-symmetry orbitals of the last cycle at multiplicity %d (Ms = FinalMs)" % mult)
+      return mult, True, ""
+    flip = _broken_sym_atoms(xyz_fn, str(nsa2_get_param("ORCA_Broken_sym_atoms") or ""), n_qm)
+    if not flip:
+      OV.SetVar('NoSpherA2-Error', "BrokenSym")
+      raise NameError("Broken Symmetry: no atom to flip, check the atom list in the ORCA settings")
+    if int(mult) == 1:
+      olx.Echo("Broken Symmetry: multiplicity 1 - give the high-spin multiplicity (11 for two high-spin Fe(III)), ORCA flips from that state", m="warning")
+    print("Broken Symmetry: high-spin multiplicity %s, FlipSpin %s (ORCA atom numbers, from 0), FinalMs %s" % (mult, ",".join(map(str, flip)), final_ms))
+    return mult, False, "   FlipSpin %s\n   FinalMs %s" % (",".join(map(str, flip)), final_ms)
+
   def write_orca_crystal_input(self,xyz):
     known_charges = {
       "Ca": 2.0,
@@ -889,12 +978,15 @@ class wfn_Job(object):
     method = nsa2_get_param('method')
     grid = nsa2_get_param('becke_accuracy')
     mp2_block = ""
+    brok_sym = nsa2_get_param('ORCA_use_broken_sym')
     if method == "HF":
-      control += "rhf "
+      control += "uhf " if brok_sym else "rhf "
       grids = ""
     else:
-      if mult != 1 and nsa2_get_param("ORCA_FORCE_ROKS"):
+      if mult != 1 and nsa2_get_param("ORCA_FORCE_ROKS") and not brok_sym:
         control += " ROKS "
+      if brok_sym:
+        control += " UKS "
       SCNL = nsa2_get_param('ORCA_SCNL')
       if SCNL:
         if method != "wB97X":
@@ -923,10 +1015,18 @@ class wfn_Job(object):
       control += " DKH2 SARC/J RIJCOSX"
     else:
       control += " def2/J RIJCOSX"
-    inp.write(control + '\n' + "%pal\n" + cpu + '\n' + "end\n" + mem + '\n' + "%coords\n        CTyp xyz\n        charge " + charge + "\n        mult " + mult + "\n        units angs\n        coords\n")
+    scf_block = ""
+    if brok_sym:
+      # the QM subunit is the first natoms of the cluster; the MM copies keep their point charges
+      mult, restart, scf_block = self._broken_sym(coordinates_fn2, mult, natoms)
+      if restart:
+        scf_block = "   Guess MORead\n   MOInp \"%s2.gbw\"" % self.name
+    inp.write(control + '\n' + "%pal\n" + cpu + '\n' + "end\n" + mem + '\n' + "%coords\n        CTyp xyz\n        charge " + str(charge) + "\n        mult " + str(mult) + "\n        units angs\n        coords\n")
     inp.writelines(xyz2.readlines()[2:])
     xyz2.close()
     inp.write("   end\nend\n")
+    if scf_block:
+      inp.write("%%scf\n%s\nend\n" % scf_block)
     if mp2_block != "":
       inp.write(mp2_block+"\n")
     # start charges per element only fit monatomic salts (NaCl); molecular ions like UF6- / PPh4+ get F -1, U 0, P 0,
@@ -1140,6 +1240,9 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
       mult = nsa2_get_param('multiplicity')
     if mult == 0:
       mult = 1
+    bs_scf = ""
+    if brok_sym:
+      mult, _, bs_scf = self._broken_sym(coordinates_fn, mult)
     inp.write(textwrap.dedent(f"""\
       {control}
       %pal
@@ -1211,21 +1314,8 @@ end"""%(float(conv),ecplayer,hflayer,params_filename))
     else:
       if convergence == "NoSpherA2SCF":
         scf_block += "   TolE 3E-5\n   TolErr 1E-4\n   TolRMSP 1E-6\n   TolMAXP 1E-5\n   Thresh 1E-9\n   TolG 3E-4\n   TolX 3E-4"
-    if brok_sym:
-        atom_flip_list_in = nsa2_get_param("ORCA_Broken_sym_atoms")
-        atom_flip_list_out = ""
-        #from cctbx import uctbx, adptbx
-        for atom in atom_flip_list_in.split(","):
-            # Use the improved helper function to find atom index
-            index = self._find_atom_index_by_label(atom)
-            if index == -1:
-              olx.Echo("Could not find atom %s in the structure! Check the atom labels and the list of atoms to flip in the ORCA settings!" % atom, m="error")
-              continue
-            if atom_flip_list_out != "":
-              atom_flip_list_out += ","
-            atom_flip_list_out += "%d"%index
-        atom_spin_list = nsa2_get_param("ORCA_Broken_sym_spin")
-        scf_block += f"\nFlipSpin {atom_flip_list_out}\nFinalMs {atom_spin_list}"
+    if bs_scf:
+      scf_block += "\n" + bs_scf
     if scf_block != "":
       inp.write(f"%scf\n{scf_block}\nend\n")
     if OV.GetParam("snum.NoSpherA2.ORCA_screen_libxc"):
