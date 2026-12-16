@@ -16,12 +16,11 @@ Restraints that lie inside one copy (FLAT, DFIX, DANG, SADI, CHIV, DELU, SIMU, R
 The console gives one line: how many copies, which atoms start each copy, and what was replaced or copied.
 
 ## allmatch
-Type the restraint after `allmatch`, with the atoms selected or named:
+Type the restraint after **allmatch**, with the atoms selected or named. The restraint goes on those atoms and on the matching atoms of every other copy, shown or not. A restraint that is already there is not added again. **match_all** does the same.
 
-- `allmatch flat 0.01` with the atoms of one amide group selected
-- `allmatch dfix 1.33 0.02 C3 N5`
+**allmatch flat 0.01**, with the atoms of one amide group selected: FLAT on them and on the same atoms of every other copy.
 
-The restraint goes on those atoms and on the matching atoms of every other copy, shown or not. A restraint that is already there is not added again. `match_all` does the same.
+**allmatch dfix 1.33 0.02 C3 N5**: DFIX 1.33 between C3 and N5, and between the matching atoms of every other copy.
 
 ## Hydrogen atoms
 H atoms are left out of the matching: HADD before or after makes no difference. SAME ignores H atoms anyway. *allmatch* leaves selected H atoms out of the restraint. When the button copies a restraint that includes an H atom, it goes only to copies whose atom carries the same number of H atoms. The console counts the copies left out.

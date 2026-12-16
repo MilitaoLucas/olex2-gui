@@ -73,7 +73,7 @@ LEGACY_HELP_FILES = (
   'PluginLib/plugin-SISYPHOS/sisyphos.md',
 )
 INDEX_NAME = 'help_index.json'
-INDEX_VERSION = 3   # 2: 'draft'; 3: 'fp' / 'en_fp' (translation up to date?)
+INDEX_VERSION = 4   # 2: 'draft'; 3: 'fp' / 'en_fp' (translation up to date?); 4: paragraph breaks kept
 SKIP_DIRS = {'.git', '.svn', '__pycache__'}
 
 _here = os.path.dirname(os.path.abspath(__file__))
@@ -269,7 +269,10 @@ def parse_help_entries(path, base_dir):
       html = md.markdown(body, extras=['wiki-tables', 'fenced-code-blocks'])
       html = _image_markers(html, md_dir, base_dir)
       html = html.replace('\\$', '$').replace('$', '\\$').replace('\\$spy', '$spy')
-    html = html.strip().replace('<p>', '').replace('</p>', '')
+    # a paragraph break as <br><br>: format_html drops the newlines, so
+    # without it every paragraph after the first ran into the one before
+    html = re.sub(r'</p>\s*<p>', '<br><br>', html.strip())
+    html = html.replace('<p>', '').replace('</p>', '')
     html = html.replace('<table><tbody><tr><td>',
                         "<table width='100%%'><tbody><tr><td width='25%%'>")
     out.append((hid, html, meta))
