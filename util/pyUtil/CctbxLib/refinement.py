@@ -2597,7 +2597,8 @@ class FullMatrixRefine(OlexCctbxAdapter):
         if not output_afix:
           output_afix.append("Skipping conflicting AFIX for: ")
         output_afix.append(f"{scatterers[pivot].label} ")
-        #print("Skipping conflicting AFIX for %s (refinement.py)" %scatterers[pivot].label)
+        for d in dependent:
+          scatterers[d].flags.set_grad_site(False)
         continue
 
       info = rigid_body.get(m)  # this is needed for idealisation of the geometry
@@ -2702,7 +2703,8 @@ class FullMatrixRefine(OlexCctbxAdapter):
           if not output_afix:
             output_afix.append("Skipping conflicting AFIX for: ")
           output_afix.append(f"{scatterers[pivot].label} ")
-          #print("Skipping conflicting AFIX for %s" %scatterers[pivot].label)
+          for d in dependent:
+            scatterers[d].flags.set_grad_site(False)
           continue
         if bond_length == 0:
           bond_length = None
