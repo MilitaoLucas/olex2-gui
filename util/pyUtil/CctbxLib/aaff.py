@@ -295,8 +295,15 @@ Please select one of the generators from the drop-down menu.""", "O", False)
       else:
         print("Setting all AFIX H Atoms to Neutron distances")
         olex.m("NeutronHDist")
+    # a grown fragment (a molecule on a symmetry element, a dimer of symmetry-equivalent metals) is the QM unit; the
+    # refinement between cycles reloads the asymmetric unit, so it is grown again before each further wavefunction
+    was_grown = olx.xf.latt.IsGrown() == 'true'
     while not converged:
       run += 1
+      if was_grown and olx.xf.latt.IsGrown() != 'true':
+        olx.Kill("$Q")
+        olx.Grow()
+        print("HAR cycle %d: the structure was grown for the wavefunction, grown again" % run)
       calc_log.cycle_start(run <= n_pre)
       HAR_log.write("{:3d}".format(run))
       old_model = OlexRefinementModel()
