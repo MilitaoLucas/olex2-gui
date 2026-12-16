@@ -676,36 +676,38 @@ def actaGuiDisplay(val=None):
   if OV.IsControl("REFINEMENT_ACTA"):
     OV.SetControlItems('REFINEMENT_ACTA', 'No ACTA;ACTA NOHKL;ACTA', check=False)
     OV.SetControlValue('REFINEMENT_ACTA', val, check=False)
-    OV.SetControlBG('REFINEMENT_ACTA', refinement_acta_bg_colour(), check=False)
+    OV.SetControlFG('REFINEMENT_ACTA', refinement_acta_colour(), check=False)
   olx.SetVar('refinement_acta', val)
 
 OV.registerFunction(actaGuiDisplay)
 
-def refinement_acta_bg_colour():
+def refinement_acta_colour():
+  """The ACTA box's text colour, by status: green for ACTA, orange for NOHKL,
+  red for none. Only the text is coloured: a coloured box gets a frame tinted
+  from its background, which shows round the dark arrow part. The colours are
+  read here, so a change of look is followed."""
   ctrl_name = "REFINEMENT_ACTA"
-  retval = ""
+  green = OV.GetParam('gui.green_text').hexadecimal
+  retVal = OV.GetParam('gui.red').hexadecimal
   if OV.IsControl(ctrl_name):
-    OV.SetControlFG(ctrl_name, '#000000', check=False)
-    retVal = gui_red.hexadecimal
     if OV.IsFileType('cif'):
       return retVal
     val = olx.Ins('acta')
     if not val:
-      retVal = gui_green.hexadecimal
+      retVal = green
       OV.SetControlValue(ctrl_name, 'ACTA', check=False)
     elif val == "n/a":
       OV.SetControlValue(ctrl_name, 'No ACTA', check=False)
-      OV.SetControlFG(ctrl_name, '#ffffff', check=False)
     elif val == "NOHKL":
       OV.SetControlValue(ctrl_name , 'ACTA NOHKL', check=False)
-      retVal = gui_orange.hexadecimal
+      retVal = OV.GetParam('gui.orange').hexadecimal
     else:
       try:
         float(val)
-        retVal = gui_green.hexadecimal
+        retVal = green
         OV.SetControlValue(ctrl_name, 'ACTA %s' % val, check=False)
-      except:
+      except ValueError:
         pass
   return retVal
 
-OV.registerFunction(refinement_acta_bg_colour)
+OV.registerFunction(refinement_acta_colour)

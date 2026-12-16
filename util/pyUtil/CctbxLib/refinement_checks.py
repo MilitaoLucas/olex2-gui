@@ -209,7 +209,7 @@ class RefinementChecks(object):
         groups=riding_groups(self.cctbx.constraints,
           self.cctbx.reparametrisation.structure.scatterers(), annotations))
 
-      print(f"List of correlations > 0.75 (riding H and proxy U pairs left out):\nThere are {strong_corr_count} strong correlations")
+      print(f"List of correlations > 0.75 (riding H, proxy U and free-variable occupancy pairs left out):\nThere are {strong_corr_count} strong correlations")
       print("==================================")
       for corr, i, j in sorted(found, key=lambda t: (t[1], t[2])):
           print(f" {annotations[i]:<10} v {annotations[j]:<10}: {corr:>6.3f}")

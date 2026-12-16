@@ -130,7 +130,8 @@ class MapUtil:
         olex.m(cf_cmd + " -fcf")
       elif map_source == "olex":
         # xlib Fc would use Henke f'/f'' and not the DISPTAB table
-        if olx.Ins('DISPTAB') != 'n/a':
+        # Ins() needs a .ins/.res: with a CIF loaded there is no DISPTAB
+        if olx.IsFileType('ires') == 'true' and olx.Ins('DISPTAB') != 'n/a':
           print("DISPTAB: map from cctbx, the olex map cannot use the table")
           OV.SetVar('olex2.map_cctbx', True)
           olex.m("spy.NoSpherA2.show_fft_map(%s,%s)" % (map_resolution, map_type))

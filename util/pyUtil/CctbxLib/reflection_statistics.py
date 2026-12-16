@@ -319,6 +319,26 @@ class scale_factor_vs_resolution(OlexCctbxAdapter):
     return r
 
 
+def _mask_omitted(adapter, f_mask, obs_omitted, f_calc_omitted):
+  """(obs_omitted, f_calc_omitted + mask) for the omitted reflections of a plot, both
+  in the order of obs_omitted. f_mask is the whole mask, not the part mask_match
+  kept for the included reflections (that part has none of the omitted ones). Only
+  reflections the mask really lacks are left out, and then it says how many."""
+  if f_calc_omitted is None or obs_omitted is None or obs_omitted.size() == 0:
+    return obs_omitted, f_calc_omitted
+  f_mask_omit = adapter.mask_match(f_mask, obs_omitted, None)[0]
+  if f_mask_omit.size() < obs_omitted.size():
+    print("Plot: %d of %d omitted reflections have no solvent mask value and are left out."
+          % (obs_omitted.size() - f_mask_omit.size(), obs_omitted.size()))
+    obs_omitted = obs_omitted.common_set(f_mask_omit)
+  f_calc_omitted = f_calc_omitted.common_set(obs_omitted)
+  f_mask_omit = f_mask_omit.common_set(obs_omitted)
+  if f_calc_omitted.size() != obs_omitted.size():   # F_calc missing for some: keep the pairs that have both
+    obs_omitted = obs_omitted.common_set(f_calc_omitted)
+    f_mask_omit = f_mask_omit.common_set(obs_omitted)
+  return obs_omitted, f_calc_omitted.array(data=f_calc_omitted.data() + f_mask_omit.data())
+
+
 class f_obs_vs_f_calc(OlexCctbxAdapter):
   def __init__(self, batch_number=None):
     import os
@@ -403,17 +423,12 @@ class f_obs_vs_f_calc(OlexCctbxAdapter):
     if OV.GetParam("snum.refinement.use_solvent_mask"):
       f_mask = self.load_mask()
       if f_mask:
-        f_mask, f_calc_filtered = self.mask_match(f_mask, f_obs_filtered, f_calc_filtered)
+        # mask_match cuts the mask down to the included reflections: the omitted ones
+        # are matched against the whole mask
+        f_mask_all = f_mask
+        f_mask, f_calc_filtered = self.mask_match(f_mask_all, f_obs_filtered, f_calc_filtered)
         f_obs_filtered = f_sq_obs_filtered.f_sq_as_f()
-        if f_calc_omitted != None and f_obs_omitted.size() > 0:
-          f_mask_omit = f_mask.common_set(f_obs_omitted)
-          if f_mask_omit.data().size() < f_obs_omitted.data().size():
-            print("WARNING!\nMissing Information in the Mask about omitted reflections,\nomitted reflections will only display those where information\nabout the map is available!")
-            f_calc_omitted = f_calc_omitted.common_set(f_mask_omit)
-            f_calc_omitted = f_calc_omitted.array(f_calc_omitted.data()+f_mask_omit.data())
-            f_obs_omitted = f_obs_omitted.common_set(f_mask_omit)
-          else:
-            f_calc_omitted = f_calc_omitted.array(f_calc_omitted.data()+f_mask_omit.data())
+        f_obs_omitted, f_calc_omitted = _mask_omitted(self, f_mask_all, f_obs_omitted, f_calc_omitted)
     fo = flex.abs(f_obs_filtered.data())
     fc = flex.abs(f_calc_filtered.data())
     fo /= k
@@ -530,15 +545,9 @@ class I_obs_vs_I_calc(OlexCctbxAdapter):
       if OV.GetParam("snum.refinement.use_solvent_mask"):
         f_mask = self.load_mask()
         if f_mask:
-          f_mask, f_calc = self.mask_match(f_mask, I_obs_filtered, f_calc)
-          if f_calc_omitted != None and I_obs_omitted.size() > 0:
-            f_mask_omit = f_mask.common_set(I_obs_omitted)
-            if f_mask_omit.data().size() < I_obs_omitted.data().size():
-              print("WARNING!\nMissing Information in the Mask about omitted reflections,\nomitted reflections will only display those where information\nabout the map is available!")
-              f_calc_omitted = f_calc_omitted.common_set(f_mask_omit)
-              f_calc_omitted = I_calc_omitted.array(f_calc_omitted.data() + f_mask_omit.data())
-              I_obs_omitted = I_obs_omitted.common_set(f_calc_omitted)
-            f_calc_omitted = f_calc_omitted.array(f_calc_omitted.data() + f_mask_omit.data())
+          f_mask_all = f_mask   # the omitted reflections against the whole mask, as in f_obs_vs_f_calc
+          f_mask, f_calc = self.mask_match(f_mask_all, I_obs_filtered, f_calc)
+          I_obs_omitted, f_calc_omitted = _mask_omitted(self, f_mask_all, I_obs_omitted, f_calc_omitted)
       I_calc_filtered = f_calc.as_amplitude_array().f_as_f_sq()
       if f_calc_omitted != None and I_obs_omitted.size() > 0:
         I_calc_omitted = f_calc_omitted.as_amplitude_array().f_as_f_sq()

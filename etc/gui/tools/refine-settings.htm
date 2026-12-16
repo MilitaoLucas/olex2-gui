@@ -148,7 +148,7 @@ $-
         "onchange=spy.actaGuiDisplay(html.GetValue('~name~'))",
         "readonly=False",
         "onchangealways=True",
-        "bgcolor=spy.refinement_acta_bg_colour()",
+        "fgcolor=spy.refinement_acta_colour()",
         )
       $-
     </td>
@@ -160,7 +160,9 @@ $-
      Every cell has an explicit width and the labels are kept short, the sum stays
      below 100%: unsized cells once pushed the truncation input off the panel.
      Each <ignore> holds complete cells only and the row is closed exactly once,
-     by the row_table_off after the last </ignore>. -->
+     by the row_table_off after the last </ignore>.
+     A dynamical ED refinement ignores the mask, so the whole row is left out then. -->
+<!-- #ignoreif spy.gui.IsEDRefinement()
 <tr ALIGN='left' width='100%'>
 <!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Refinement-Masks;1 -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
@@ -185,11 +187,6 @@ Use a solvent mask (smtbx.mask or SQUEEZE)
 </ignore>
 </ignore>
 
-<ignore test="strcmp(spy.gui.IsEDRefinement(), True)">
-<td>
-Solvent masking is currently ignored for ED Dynamical Refinement
-</td>
-</ignore>
 
 
 <ignore test="strcmp(spy.gui.IsEDRefinement(), False)">
@@ -310,6 +307,7 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
 #ignoreif -->
 </ignore>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+#ignoreif -->
 
 <!-- the Masking Info row, shown whenever the mask is on -->
 <!-- #ignoreif not spy.GetParam('snum.refinement.use_solvent_mask')

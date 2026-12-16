@@ -412,7 +412,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
     # DISPTAB (Kleemiss angular tables) is on whatever the params say
     if (OV.GetParam('user.refinement.dispradial', False) and
         OV.GetParam('snum.DispRadial.enabled', False)) or\
-       olx.Ins('DISPTAB') != 'n/a':
+       (olx.IsFileType('ires') == 'true' and olx.Ins('DISPTAB') != 'n/a'):
       try:
         from DispRadial.disp_radial import build_correction
         self.dispersion_radial = build_correction(self.xray_structure())
@@ -3564,10 +3564,13 @@ def riding_groups(constraints, scatterers, annotations):
   """ A group and an atom number per parameter, for strong_correlations: a
   riding H's site is a function of its pivot's and a proxy U_iso one of the
   pivot's U, so |r| of such a pair is ~1 by construction and says nothing
-  about the data. Pivot and its riders share a group, everything else is -1.
+  about the data. The same holds for occupancies tied to one free variable
+  (|r| exactly 1, -1 for the 1-fv partners). Pivot and its riders, and the
+  atoms of one free variable, share a group; everything else is -1.
   """
   from smtbx.refinement.constraints.geometrical.hydrogens import hydrogens
   from smtbx.refinement.constraints.adp import u_iso_proportional_to_pivot_u_eq
+  from smtbx.refinement.constraints.occupancy import dependent_occupancy
   pivot = {}
   for c in constraints or ():
     if isinstance(c, hydrogens):
@@ -3576,15 +3579,20 @@ def riding_groups(constraints, scatterers, annotations):
     elif isinstance(c, u_iso_proportional_to_pivot_u_eq):
       for i in (c.u_iso_scatterer_idx, c.u_eq_scatterer_idx):
         pivot[(i, 'u')] = c.u_eq_scatterer_idx
+    elif isinstance(c, dependent_occupancy):
+      ids = [r[0] for r in tuple(c.as_var) + tuple(c.as_one_minus_var)]
+      for i in ids:
+        pivot[(i, 'occ')] = ids[0]
   index = dict((sc.label, i) for i, sc in enumerate(scatterers))
   group = numpy.full(len(annotations), -1)
   atom = numpy.full(len(annotations), -1)
   for k, a in enumerate(annotations):
     label, comp = a.rsplit('.', 1)
-    kind = 'site' if comp in ('x', 'y', 'z') else 'u' if comp[:1] == 'u' else None
+    kind = 'site' if comp in ('x', 'y', 'z') else 'u' if comp[:1] == 'u' \
+      else 'occ' if comp == 'occ' else None
     p = pivot.get((index.get(label), kind))
     if p is not None:
-      group[k] = 2*p + (kind == 'u')
+      group[k] = 3*p + ('site', 'u', 'occ').index(kind)
       atom[k] = index[label]
   return group, atom
 
@@ -3602,6 +3610,9 @@ def strong_correlations(packed_covariance, threshold, max_items=None,
   and 72 MB instead of 512 MB at 4000 parameters.
   """
   p = packed_covariance.as_numpy_array()
+  if p.size == 0:
+    # nothing but non-structure parameters refined (e.g. EDT only)
+    return [], 0, 0.
   # p holds n(n+1)/2 values
   n = int(round((math.sqrt(8*p.size + 1) - 1)/2))
   starts = numpy.concatenate(([0], numpy.cumsum(numpy.arange(n, 1, -1))))
@@ -3635,7 +3646,7 @@ def correlation_table(packed_covariance, names, threshold=0.5, max_items=500,
     packed_covariance, threshold, max_items, groups)
   lines = ["|r| >= %.2f, %i pairs (largest |r| %.3f)%s%s" % (threshold, total,
     r_max, ", the largest %i shown" % max_items if total > max_items else "",
-    ", riding H and proxy U pairs left out" if groups is not None
+    ", riding H, proxy U and free-variable occupancy pairs left out" if groups is not None
       and (groups[0] >= 0).any() else "")]
   for r, i, j in found:
     lines.append("%8.3f  %s  /  %s" % (r, names[i], names[j]))
