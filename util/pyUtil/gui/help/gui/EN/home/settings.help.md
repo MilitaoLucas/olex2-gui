@@ -53,7 +53,7 @@ The look of Olex2. A theme sets the colours of the panel, the fonts, the icons a
 [location]: < Home / Settings >
 *Draft by Claude, written from the code - not yet reviewed.*
 
-Makes the whole Olex2 panel larger, for high-resolution screens: **1x** is the normal size, **2x** twice as large. Everything grows together -- the panel width, the text, the images and the controls -- and nothing gets blurred, because the images are drawn anew at the new size. The size belongs to your screen, not to a theme: it stays when you change the theme.
+Makes the whole Olex2 panel larger, for high-resolution screens: **1x** is the normal size, **2x** twice as large. Everything grows together -- the panel width, the text, the images and the controls -- and nothing gets blurred, because the images are drawn anew at the new size. The size belongs to your screen, not to a theme: it stays when you change the theme. **0.85x** is for small screens (laptops and projectors 1366 or 1280 pixels wide). On the first start Olex2 picks the size for the screen itself, from its resolution and Windows display scaling, and never larger than needed; after that it is yours to change.
 
 
 # Background

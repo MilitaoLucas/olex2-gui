@@ -597,7 +597,7 @@ def look(which='toggle'):
 
 def size(factor):
   """spy.gui.theme.size(factor): the size of the whole GUI for this user
-  (1.0 to 2.0 in steps), shown at once."""
+  (0.85 to 2.0 in steps), shown at once."""
   import olex
   from olexFunctions import OV
   from gui.theme import scale

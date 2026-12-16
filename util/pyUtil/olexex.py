@@ -491,6 +491,15 @@ class OlexRefinementModel(object):
             esd_val = restraint['esd1']*180/math.pi
           else:
             esd_val = restraint['esd1']
+          if esd_val <= 0:
+            # the weight is 1/esd^2: an esd of 0 used to stop the refinement
+            # with a bare ZeroDivisionError
+            from olexFunctions import ModelError
+            raise ModelError("%s %s %s: the esd is %s - give it an esd, e.g. %s %s 0.02 %s" % (
+              shelxl_restraint.upper(), restraint['value'],
+              " ".join(self._atoms[i[0]]['label'] for i in restraint['atoms']),
+              restraint['esd1'], shelxl_restraint.upper(), restraint['value'],
+              " ".join(self._atoms[i[0]]['label'] for i in restraint['atoms'])))
           kwds['weight'] = 1/math.pow(esd_val,2)
         elif redundant_adp: # filter out shared ADP
           i_seqs = [redundant_adp.get(i, i) for i in i_seqs]

@@ -24,7 +24,14 @@ import math
 import re
 import sys
 
-STEPS = (1.0, 1.25, 1.5, 1.75, 2.0)
+# 0.85 for small screens (1366 or 1280 wide laptops and projectors), where the
+# 500 px panel of 1.0 takes nearly 40 % of the width
+STEPS = (0.85, 1.0, 1.25, 1.5, 1.75, 2.0)
+
+# the panel at 1.0 (gui.htmlpanelwidth of the default skin) and the most of the
+# screen's width it should take when Olex2 picks the size itself
+BASE_PANEL_WIDTH = 500
+MAX_PANEL_SHARE = 1/3.
 
 # gui parameters multiplied by the scale (fnmatch patterns on the full name)
 SIZE_PATTERNS = (
@@ -205,16 +212,84 @@ def scaled_values(pairs, factor):
   return out
 
 
+def screen():
+  """(width, height, dpi) of the main monitor's work area in pixels, or None
+  where it cannot be read (other systems than Windows).  Olex2 is per-monitor
+  DPI aware, so olex_gui.GetPPI() says 96 whatever the screen: the monitor's
+  own effective DPI is asked for instead."""
+  try:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+  except (ImportError, AttributeError, OSError):
+    return None
+  try:
+    class MONITORINFO(ctypes.Structure):
+      _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT),
+                  ('rcWork', wintypes.RECT), ('dwFlags', wintypes.DWORD)]
+    MONITOR_DEFAULTTOPRIMARY = 1
+    user32.MonitorFromPoint.restype = wintypes.HMONITOR
+    user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+    mon = user32.MonitorFromPoint(wintypes.POINT(0, 0), MONITOR_DEFAULTTOPRIMARY)
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    if not user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+      return None
+    work = info.rcWork
+    dpi = 96
+    try:
+      dx, dy = ctypes.c_uint(), ctypes.c_uint()
+      # MDT_EFFECTIVE_DPI = 0; shcore is there from Windows 8.1
+      if ctypes.windll.shcore.GetDpiForMonitor(mon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
+        dpi = dx.value or 96
+    except (AttributeError, OSError):
+      pass
+    return work.right - work.left, work.bottom - work.top, dpi
+  except Exception as err:
+    _report("read the screen size", err)
+    return None
+
+
+def fitting(width, dpi):
+  """The size Olex2 picks for a screen: the step the DPI asks for (150 %
+  Windows scaling gives 1.5), never more because the screen is large, one
+  step smaller when the panel would then take more than a third of it."""
+  i = max(k for k, s in enumerate(STEPS) if s <= max(1.0, snap(float(dpi) / 96)))
+  while i > 0 and BASE_PANEL_WIDTH * STEPS[i] > width * MAX_PANEL_SHARE:
+    i -= 1
+  return STEPS[i]
+
+
+def first_choice():
+  """On the first start (user.theme.scale not set yet) pick the size for the
+  main monitor and keep it like a choice in Settings; None if the screen
+  cannot be read, which leaves 1.0."""
+  sc = screen()
+  if sc is None:
+    return None
+  factor = fitting(sc[0], sc[2])
+  print("GUI size %sx for this screen (%i x %i, %i dpi); Settings > Size changes it"
+        % (factor, sc[0], sc[1], sc[2]))
+  set_factor(factor)
+  return factor
+
+
 def factor_for(skin_name):
   """The scale of this screen, snapped to STEPS: user.theme.scale (per user,
-  not part of a theme).  A scale the theme overlay kept before that
+  not part of a theme).  Not set yet (None, a first start): picked for the
+  screen by first_choice().  A scale the theme overlay kept before that
   (skin.scale, 2026-11-25) still counts while the user setting is 1.0."""
   from olexFunctions import OV
   try:
-    own = snap(OV.GetParam('user.theme.scale', 1.0))
+    own = OV.GetParam('user.theme.scale', 1.0)
   except Exception as err:  # user scope not read yet at a very early load
     _report("read user.theme.scale", err)
     own = 1.0
+  if own is None:
+    from gui.theme import overlay
+    if overlay.value_for(skin_name, 'skin.scale', None) is None:
+      own = first_choice()
+  own = snap(own)
   if own != 1.0:
     return own
   from gui.theme import overlay

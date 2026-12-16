@@ -257,6 +257,9 @@ gui
         .type = colour
       colour_grade5 = #660066
         .type = colour
+      colour_none = #555555
+        .type = colour
+        .help = "Indicator boxes without a value (n/a)"
       }
     }
 

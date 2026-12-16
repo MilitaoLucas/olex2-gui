@@ -1525,9 +1525,9 @@ user
     look = *light dark
       .type = choice
       .help = "The theme's light or dark look"
-    scale = 1.0
+    scale = None
       .type = float
-      .help = "Size of the whole GUI: 1.0, 1.25, 1.5, 1.75 or 2.0; for this screen, not part of a theme"
+      .help = "Size of the whole GUI: 0.85, 1.0, 1.25, 1.5, 1.75 or 2.0, for this screen, not part of a theme. None until chosen: Olex2 then picks it for the screen once (gui/theme/scale.py first_choice)"
     server = None
       .type = str
       .help = "Where themes are downloaded from: a folder on the web with olex2-themes.json and the theme zips; None = the OlexSys theme server"

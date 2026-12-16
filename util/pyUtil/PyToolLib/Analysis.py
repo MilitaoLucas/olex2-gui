@@ -4755,6 +4755,10 @@ class HealthOfStructure():
       raw_val = value
       bg_colour = None
       flack_esd_f = 0
+      # a box without a value: one grey that follows the look (was black or
+      # gui.grey, the dark look's pale text grey)
+      na_colour = OV.GetParam('gui.skin.diagnostics.colour_none', None)
+      na_colour = na_colour.hexadecimal if na_colour is not None else self.grey
       if item == "hooft_str":
         if OV.IsEDData():
           #value = OV.GetParam('snum.refinement.hooft_str', "ED")
@@ -4818,8 +4822,8 @@ class HealthOfStructure():
             _ = 0.63
 
           if len(flack_esd) == 0:
-            bg_val = "#000000"
-            bg_esd = "#000000"
+            bg_val = na_colour
+            bg_esd = na_colour
           else:
             bg_val = self.get_bg_colour('flack_val', flack_val)
           bg_colour = (bg_val,_,bg_esd)
@@ -4835,7 +4839,7 @@ class HealthOfStructure():
           value = None
       if value == None:
         value = "n/a"
-        bg_colour = "#000000"
+        bg_colour = na_colour
       else:
         try:
           if "%" in value_format:
@@ -4847,10 +4851,10 @@ class HealthOfStructure():
         if item == 'Rint':
           if raw_val == 0:
             value = "Merged!"
-            bg_colour = "#000000"
+            bg_colour = na_colour
           elif raw_val == -1:
             value = "MERG 0"
-            bg_colour = "#000000"
+            bg_colour = na_colour
           else:
             value_format = "%." + value_format
             value = value_format %value
@@ -4877,10 +4881,10 @@ class HealthOfStructure():
         elif raw_val is None:
           have_null = True
         if OV.GetParam("snum.refinement.max_cycles") == 0:
-          bg_colour = self.grey
+          bg_colour = na_colour
 
       if have_null:
-        bg_colour = self.grey
+        bg_colour = na_colour
         value = "n/a"
       ##========================
 
