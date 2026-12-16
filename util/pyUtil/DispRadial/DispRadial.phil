@@ -36,7 +36,7 @@ shape of f instead of adding it as a constant."
       .help = "Kleemiss tables: add the Dirac-sea (negative-energy) angular \
 term of V6 to f'. It is zero in the forward direction, leaves f'' alone and \
 exists for Z 1-92."
-    anom_source = *Brennan Kleemiss
+    anom_source = *Brennan Sasaki Henke Kleemiss
       .type = choice
       .help = "What the anomalous dispersion plot draws. Kleemiss uses the model, \
 total correction and Dirac sea settings above."

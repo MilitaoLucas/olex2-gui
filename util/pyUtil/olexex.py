@@ -1058,6 +1058,9 @@ def sortDefaultMethod(prg):
 def get_solution_programs(scope='snum'):
   _ensure_program_dictionaries()
   global available_solution_programs
+  if 'PhAI' not in SPD:
+    import ExternalPrgParameters
+    ExternalPrgParameters.add_phai_if_installed()
   if available_solution_programs is None:
     p = []
     for prg in SPD:
@@ -1095,6 +1098,9 @@ OV.registerFunction(get_solution_methods)
 def which_program(prg):
   _ensure_program_dictionaries()
   if "olex2" in prg.name.lower():
+    return True
+  # in-process programs (PhAI) have no executable
+  if prg.name in SPD and not prg.execs:
     return True
   if prg.name in SPD or prg.name in RPD:
     exec_l = prg.execs

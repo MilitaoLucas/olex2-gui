@@ -1054,10 +1054,13 @@ def kleemiss_ui():
               and os.path.isfile(os.path.join(here, 'exafs_lf.py')) and models())
 
 
+def anom_sources():
+  """The plot's f'/f'' sources; Kleemiss only where kleemiss_ui() allows it."""
+  return 'Brennan;Sasaki;Henke' + (';Kleemiss' if kleemiss_ui() else '')
+
 def anom_source():
-  if not kleemiss_ui():
-    return 'Brennan'
-  return str(OV.GetParam('snum.DispRadial.anom_source', 'Brennan'))
+  s = str(OV.GetParam('snum.DispRadial.anom_source', 'Brennan'))
+  return s if s in anom_sources().split(';') else 'Brennan'
 
 
 def set_anom(name, value):
@@ -1311,7 +1314,7 @@ class DispRadial(PT):
               coefficient_table, pick_table, current_source, set_source,
               set_total_cor, set_total_cor_angular, set_model, set_dirac_sea,
               anom_source, set_anom, structure_exafs, kleemiss_curves, kleemiss_ui,
-              models, kleemiss_table_ui):
+              models, kleemiss_table_ui, anom_sources):
       OV.registerFunction(f, False, "disprad")
 
   def setup(self, *args, **kwds):

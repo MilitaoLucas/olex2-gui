@@ -3153,7 +3153,12 @@ class AnomDispPlot(Analysis):
     colours_mark = []
     import disp_radial
     kc = None
-    if disp_radial.anom_source() == 'Kleemiss':
+    src = disp_radial.anom_source()
+    if src in ('Sasaki', 'Henke'):
+      from cctbx.eltbx import sasaki, henke
+      br = sasaki if src == 'Sasaki' else henke
+      plot_src = src
+    if src == 'Kleemiss':
       kc = disp_radial.kleemiss_curves(elements)
       plot_src = "Kleemiss %s, 2theta %g" % (disp_radial._model(),
         OV.GetParam('snum.DispRadial.anom_tth', 0))
@@ -3178,27 +3183,34 @@ class AnomDispPlot(Analysis):
                          flex.double((bdp + np.array(dfdp)).tolist()),
                          tuple(int(v*0.6) for v in col))
         continue
-      y = flex.double(steps)
-      y2 = flex.double(steps)
-      t = br.table(e)
-      for i, v in enumerate(np.linspace(self.min_x, self.max_x, steps)):
+      # points outside a table's range (Henke stops at 0.41 A) are left out
+      xs, y, y2 = flex.double(), flex.double(), flex.double()
+      from cctbx.eltbx import sasaki
+      for k, tab in enumerate((br, brennan(), sasaki)):
         try:
-          r = t.at_angstrom(v)
-          y[i] = r.fp()
-          y2[i] = r.fdp()
-        except:
-          print(f"Error getting Value for {e}; Switching to Sasaki; Carefull with interpreting the Plot for {e}!")
-          from cctbx.eltbx import sasaki
-          tables = sasaki
-          plot_src = "Sasaki"
-          t = tables.table(e)
-          r = t.at_angstrom(v)
-          y[i] = r.fp()
-          y2[i] = r.fdp()
-        min_y = min(min_y, y[i])
-        max_y = max(max_y, y2[i])
-      data = Dataset(self.x, y)
-      data_ = Dataset(self.x, y2)
+          t = tab.table(e)
+        except Exception:
+          continue
+        if k:
+          print(f"No {plot_src} values for {e}; plotting {('Brennan', 'Sasaki')[k-1]} for {e}!")
+        for v in self.x:
+          try:
+            r = t.at_angstrom(v)
+          except Exception:
+            continue
+          # cctbx tables return -9999 outside their range
+          if not getattr(r, 'is_valid', lambda: True)():
+            continue
+          xs.append(v)
+          y.append(r.fp())
+          y2.append(r.fdp())
+        if len(xs):
+          break
+      if len(xs):
+        min_y = min(min_y, flex.min(y))
+        max_y = max(max_y, flex.max(y2))
+      data = Dataset(xs, y)
+      data_ = Dataset(xs, y2)
       colours.append(col)
       self.data.setdefault(e + "fp", data)
       data2.setdefault(e + "fdp", data_)
