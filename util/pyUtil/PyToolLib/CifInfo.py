@@ -63,7 +63,7 @@ class MetacifFiles:
   def __init__(self):
     self.tools = [
       'smart', 'saint', 'integ', 'cad4', 'sad', 'pcf', 'frames', 'p4p', 'cif_od',
-      'crystal_images', 'crystal_clear', 'cif_def', 'twin', 'abs', 'cfx', 'cfx_LANA']
+      'od_frame_images', 'crystal_images', 'crystal_clear', 'cif_def', 'twin', 'abs', 'cfx', 'cfx_LANA']
 
     for t in self.tools:
       setattr(self, "curr_" + t, None)
