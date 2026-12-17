@@ -286,20 +286,12 @@ class OlexCctbxAdapter(object):
       table = OV.GetParam("snum.smtbx.atomic_form_factor_table")
       null_disp = table == "electron" or table == "neutron"
       # Deuterium is the same electron cloud as hydrogen, so it scatters X-rays
-      # and electrons identically and neither table carries an entry for it --
-      # scattering_type_registry asserts instead. Only the neutron table tells
-      # them apart, the scattering lengths there being genuinely different.
-      # A joint X-ray/neutron deposition brings this in: 5MON has 593 D.
-      # The dispersion lookup below already does the same mapping.
-      if table != "neutron":
-        n_d = 0
-        for sc in scatterers:
-          if sc.scattering_type == 'D':
-            sc.scattering_type = 'H'
-            n_d += 1
-        if n_d:
-          print("%d deuterium atom(s) scattering as hydrogen for the %s table"
-                % (n_d, table))
+      # and electrons identically; only the neutron table tells them apart.
+      # The X-ray tables carry D with H's curve; the electron table has no D
+      # (5MON, 593 D), so H's curve is lent to D further down. D stays D on the
+      # scatterer: renaming it to H dropped D from the CIF's _atom_type loop
+      # and _atom_site_type_symbol, which checkCIF reports (user report 2026-12).
+      has_d = any(sc.scattering_type == 'D' for sc in scatterers)
       sfac = self.olx_atoms.model.get('sfac')
       custom_gaussians = {}
       custom_fp_fdps = {}
@@ -387,10 +379,18 @@ class OlexCctbxAdapter(object):
       # own d_min, which may be junk below the it1992 table's 0.25 A (1561076)
       shel = self.reflections._get_shel(self.olx_atoms.model['omit'],
         self.olx_atoms.model.get('shel', None), self.wavelength)
+      d_min = max(self.reflections.f_sq_obs.d_min(), shel['high'])
+      if has_d and table == "electron" and 'D' not in custom_gaussians:
+        # in custom_dict, so a rebuilt registry still knows D
+        h_only = xray.structure(self._xray_structure,
+          scatterers=flex.xray_scatterer([xray.scatterer("H")]))
+        custom_gaussians['D'] = h_only.scattering_type_registry(
+          custom_dict=custom_gaussians, table=str(table),
+          d_min=d_min).gaussian("H")
       self._xray_structure.scattering_type_registry(
         custom_dict=custom_gaussians,
         table=str(table),
-        d_min=max(self.reflections.f_sq_obs.d_min(), shel['high']))
+        d_min=d_min)
     # init disp
     for i, disp in self.olx_atoms.disp_iterator():
       sc = self._xray_structure.scatterers()[i]
@@ -4458,9 +4458,11 @@ def brennan_for_untabulated(fp_fdps, table_name, wavelength):
   from brennan import brennan
   tables = importlib.import_module("cctbx.eltbx." + table_name)
   for t in fp_fdps:
-    if resonant_table(tables, t) is not None:
-      continue
     el = ''.join(c for c in t if c.isalpha())
+    if el == 'D':  # tabulated as hydrogen, or not at all
+      el = 'H'
+    if resonant_table(tables, 'H' if el == 'H' else t) is not None:
+      continue
     try:
       fp_fdps[t] = tuple(brennan().at_angstrom(wavelength, el))
       print("%s is not in the %s table, using Brennan & Cowan f'/f''" % (t, table_name))
