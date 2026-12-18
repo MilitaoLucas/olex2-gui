@@ -111,7 +111,7 @@ def looks_of(package):
 # background, the console/label materials and the named objects.
 
 LOOK_ONLY = LOOK_KEYS + ('skin', 'extension', 'named')
-_COLOUR_WORDS = ('colour', 'color', 'appearance', 'grad_')
+_COLOUR_WORDS = ('colour', 'color', 'appearance', 'grad_', 'lightness')
 _HEX = re.compile(r'^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$')
 _RGB = re.compile(r'^\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*\d+\s*)?\)$')
 
