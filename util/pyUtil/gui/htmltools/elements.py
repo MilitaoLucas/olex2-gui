@@ -311,7 +311,7 @@ def action_button(name: str, label: str, onclick: str,
 
 def go_button(name: str, label: str, onclick: str, td_width: str) -> str:
   """
-  A green button like Go in QuickImages, right-aligned in a table cell of its
+  A button like Go in QuickImages (the theme's action colour), right-aligned in a table cell of its
   own: unlike the other controls here, this includes the <td>.
   """
   return dedent(f"""
@@ -320,10 +320,28 @@ def go_button(name: str, label: str, onclick: str, td_width: str) -> str:
           "name={name}",
           "value={label}",
           "onclick={onclick}",
-          "bgcolor=GetVar(gui.green)",
+          "bgcolor=GetVar(gui.action_colour)",
           "fgcolor=#ffffff",
           "td1=<td width='{td_width}' align='right'>")
         $-
+    """).strip()
+
+
+def go_input(name: str, onclick: str, label: str = "Go", hint: str = "") -> str:
+  """
+  The same button as go_button() as a plain control, without <td>, filling the
+  cell it is put in: for html built in Python, where the onclick may hold
+  commas and brackets that html.Snippet would take apart.
+  """
+  esc = lambda t: t.replace("&", "&amp;").replace('"', "&quot;")
+  return dedent(f"""
+        <font size="$GetVar('HtmlFontSizeControls')"><b>
+        <input type="button" name="{name}" value="{label}" width="100%" height="$GetVar('HtmlInputHeight')"
+          onclick="{esc(onclick)}>>focus" hint="{esc(hint)}"
+          bgcolor="$GetVar('gui.action_colour')" fgcolor="#ffffff"
+          flat="$GetVar('linkButton.flat')" custom="$GetVar('custom_button')"
+        >
+        </b></font>
     """).strip()
 
 

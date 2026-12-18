@@ -700,6 +700,10 @@ class FullMatrixRefine(OlexCctbxAdapter):
           if isinstance(self.reparametrisation.fc_correction, xray.shelx_extinction_correction):
             su = math.sqrt(diag[dlen-1])
             OV.SetExtinction(self.reparametrisation.fc_correction.value, su)
+            if getattr(self.reparametrisation.fc_correction, 'n_beam', False):
+              # for the GUI (gui.tools.refine_extinction)
+              OV.SetHeaderParam('exti.su', '%.8g %.3g' % (
+                self.reparametrisation.fc_correction.value, su))
             dlen -= 1
           elif isinstance(self.reparametrisation.fc_correction, COA.exti_aniso_correction):
             # EXTI shows tr(X)/3, whose variance takes the covariances of the diagonal too
@@ -2184,6 +2188,9 @@ class FullMatrixRefine(OlexCctbxAdapter):
         if self.exti is not None:
           exti = self.fc_correction.value if self.exti_aniso is None else \
             self.exti_x(fc_sq, self.fc_correction.values)
+          if getattr(self.fc_correction, 'n_beam', False):
+            # ACEDRefine.n_beam_exti leaves out 0.001*lambda^3
+            exti /= 0.001 * math.pow(self.wavelength, 3)
           if self.hklf_code == 2:
             fo_sq, fc_sq = self.transfer_exti_scale_hklf2(
               exti, self.normal_eqns.observations.wavelengths,
@@ -3189,7 +3196,8 @@ class FullMatrixRefine(OlexCctbxAdapter):
       if n > CHIRALITY_LISTING_MAX_ATOMS:
         return ("not listed: %d atoms (above %d); rsa() gives them on request"
                 % (n, CHIRALITY_LISTING_MAX_ATOMS))
-      lines = [l.strip() for l in olex.f("rsa()").split('\n') if ':' in l]
+      from gui.tools import rsa_listing
+      lines = [l.strip() for l in rsa_listing().split('\n') if ':' in l]
       return '\n'.join(lines) or "no chiral atoms"
     def principal_u():
       from cctbx import adptbx

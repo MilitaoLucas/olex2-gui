@@ -1804,6 +1804,11 @@ user
       .short_caption = Use theme colours
       .help = "Graphs (GUI and reports) in the colours and fonts of the theme; off: Olex2's own colours and fonts as shipped in gui.params (white background, dark text), so graphs made in a dark theme still read on a white page"
 
+    dark_follows_theme = True
+      .type = bool
+      .short_caption = Dark look: theme colours
+      .help = "In a dark look the graphs take the theme's colours even with Use theme colours off; unticking Use theme colours switches this off too"
+
     non_highlight_colour = "#ababab"
       .type = str
     non_highlight_width_factor = 2
@@ -1838,6 +1843,9 @@ user
         .type = int
       fig_height = 8
         .type = int
+      size_scale = 1.0
+        .type = float
+        .help = "Text, lines and markers of the graphs, in proportion to the figure: 1 is the sizes below on a figure fig_width inches wide"
       font_name = 'Consolas'
         .type = str
       title_fontsize = 20

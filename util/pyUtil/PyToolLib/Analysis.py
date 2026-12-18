@@ -52,19 +52,22 @@ if OV.HasGUI():
 silent = True
 
 def graph_colours(gui_params):
-  """Colours for the graphs: the skin's gui.graph, or, with
-  user.graphs.use_theme_bg_colour off, the plain ones of gui.params (white
+  """Colours for the graphs: the skin's gui.graph, or, for
+  graphs not in the theme's colours (gui.tools.graphs_use_theme: the setting
+  user.graphs.use_theme_bg_colour, or a dark look), the plain ones of gui.params (white
   background, dark text), so dark skins give no light text on white."""
-  if OV.GetParam('user.graphs.use_theme_bg_colour', False):
+  from gui.tools import graphs_use_theme
+  if graphs_use_theme():
     return gui_params.graph
   return olx.gui_phil_handler.master_phil.extract().gui.graph
 
 
 def graph_fonts():
-  """Regular and bold font for the graphs: the theme's (DefaultFont), or, with
-  user.graphs.use_theme_bg_colour off, Olex2's own fonts from gui.params as
+  """Regular and bold font for the graphs: the theme's (DefaultFont), or, for
+  graphs not in the theme's colours (as above), Olex2's own fonts from gui.params as
   shipped (NativeFont, FontInstances), like the colours above."""
-  if OV.GetParam('user.graphs.use_theme_bg_colour', False):
+  from gui.tools import graphs_use_theme
+  if graphs_use_theme():
     return "DefaultFont", "DefaultFont Bold"
   return "NativeFont", "NativeFont Bold"
 
@@ -4054,86 +4057,96 @@ def array_scalar_multiplication(array, multiplier):
   return [i * multiplier for i in array]
 
 
+def _gui_scale():
+  try:
+    from gui.theme.scale import current
+  except ImportError:  # an Olex2 without gui.theme: unscaled
+    return 1.0
+  return current()
+
+
 def makeReflectionGraphOptions(graph, name):
-  ### This is assuming that there are no more than FOUR option controls:
-  guiParams = OV.GuiParams()
-  width = int(OV.GetParam('gui.htmlpanelwidth') - OV.GetParam('gui.htmlpanelwidth_margin_adjust'))/4
-  value = graph.short_caption
-  options_gui = []
+  """The option controls of a graph in one line: each label in front of its
+  control, the controls only as wide as what they show."""
+  f = _gui_scale()
+  cells = []
   i = 1
   for obj in graph.active_objects():
     if obj.caption is None: # internal parameter, e.g. the graph title
       continue
     i += 1
     data_type = obj.type.phil_type
-    caption = obj.caption
+    caption = OV.Translate(obj.caption).strip()
     value = obj.extract()
-#    obj_name = name.upper() + "_" +  object.caption.upper().replace(" ","_").replace("%","").replace("-","_")
     obj_name = name.upper()
+    param = "user.graphs.reflections.%s.%s" %(graph.name, obj.name)
     if data_type == "int":
       ctrl_name = 'SPIN_%s' %(obj_name)
-      d = {'ctrl_name':ctrl_name,
-           'value':value,
-           'max':'30',
-           'width':'%s' %width,
-           'label':'%s ' %caption,
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))" %(
-             graph.name, obj.name,ctrl_name),
-           }
-      options_gui.append(htmlTools.make_spin_input(d))
+      width = int(46 * f)
+      html = htmlTools.make_spin_input({
+        'ctrl_name':ctrl_name,
+        'value':value,
+        'max':'30',
+        'width':width,
+        'label':'',
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))" %(param, ctrl_name),
+        })
 
     elif data_type in ("str", "float"):
       ctrl_name = 'TEXT_%s' %(obj_name)
-      d = {'ctrl_name':ctrl_name,
-           'value':value,
-           'width':'%s' %width,
-           'label':'%s ' %caption,
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))" %(
-             graph.name, obj.name,ctrl_name),
-           'readonly':'readonly',
-           }
-      options_gui.append(htmlTools.make_input_text_box(d))
+      width = int(60 * f)
+      html = htmlTools.make_input_text_box({
+        'ctrl_name':ctrl_name,
+        'value':value,
+        'width':width,
+        'label':'',
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))" %(param, ctrl_name),
+        'readonly':'readonly',
+        })
 
     elif data_type == "bool":
-      ctrl_name = 'TICK_%s' %(obj_name)
-      d = {'ctrl_name': ctrl_name,
-           'value': '%s ' % caption,
-           'checked': '%s' % value,
-           'oncheck': "spy.SetParam('user.graphs.reflections.%s.%s','True')" % (
-             graph.name, obj.name),
-           'onuncheck': "spy.SetParam('user.graphs.reflections.%s.%s','False')" % (
-             graph.name, obj.name),
-           'width': '%s' % width,
-           'bgcolor': '%s' % guiParams.html.table_bg_colour,
-           }
-      options_gui.append(htmlTools.make_tick_box_input(d))
+      width = int(20 * f)
+      # as gui/snippets/input-checkbox (Use theme colours, Save graph); a snippet block is not evaluated in here
+      html = '''
+<font size="$GetVar('HtmlFontSizeControls')">
+<input type="checkbox" name="TICK_%s_%s" label="" value="" width="0" %s
+  height="$GetVar('HtmlCheckboxHeight')" bgcolor="$GetVar('HtmlTableBgColour')" fgcolor="$GetVar('HtmlFontColour')"
+  oncheck="spy.SetParam('%s','True')" onuncheck="spy.SetParam('%s','False')"
+  custom="$GetVar('custom_button')"
+>
+</font>''' %(obj_name, obj.name.upper(), "checked='%s'" %value, param, param)
 
     elif data_type == "choice":
-      items_l = []
       ctrl_name = 'COMBO_%s' % (obj_name)
-      for thing in obj.words:
-        items_l.append(thing.value.lstrip('*'))
-      items = ";".join(items_l)
-      d = {'ctrl_name':ctrl_name,
-           'label':'%s ' %caption,
-           'items':items,
-           'value':obj.extract(),
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))>>spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))" %(
-             graph.name, obj.name,ctrl_name),
-           'width':'%s' %width,
-           }
-      options_gui.append(htmlTools.make_combo_text_box(d))
+      items_l = [thing.value.lstrip('*') for thing in obj.words]
+      # about 5.6 px a character at scale 1, plus the arrow
+      width = int((5.6 * max(len(x) for x in items_l) + 28) * f)
+      html = htmlTools.make_combo_text_box({
+        'ctrl_name':ctrl_name,
+        'label':'',
+        'items':";".join(items_l),
+        'value':value,
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))>>spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))" %(
+          param, ctrl_name),
+        'width':width,
+        })
+    else:
+      continue
+    cells.append("<td width='%d' align='left'><b>%s&nbsp;</b></td>" %(int((5.7 * len(caption) + 5) * f), caption))
+    cells.append("<td width='%d' align='left'>%s</td>" %(width + int(12 * f), html))
 
-  options_gui = '\n<td>%s</td>\n' %'</td>\n<td>'.join(options_gui)
-  colspan = i
-  return options_gui, colspan
+  cells.append("<td></td>")  # takes the rest of the line
+  return '\n%s\n' %'\n'.join(cells), i
+
 
 def makeReflectionGraphGui():
   global GuiGraphChooserComboExists
   guiParams = OV.GuiParams()
 
   value = False
-  gui_d = {}
+  f = _gui_scale()
+  go_width = int(60 * f)
+  gui_d = {'go_width': go_width}
   gui_d.setdefault('colspan', '1')
   gui_d.setdefault('options_gui', "")
   gui_d.setdefault('make_graph_button', "")
@@ -4160,15 +4173,8 @@ def makeReflectionGraphGui():
       gui_d['options_gui'], gui_d['colspan'] = makeReflectionGraphOptions(graph, name)
       help_name = graph.help
     onclick = 'spy.make_reflection_graph(%s)' %name
-    d = {'name':'BUTTON_MAKE_REFLECTION_GRAPH',
-         'bgcolor':guiParams.html.input_bg_colour,
-         'onclick': onclick,
-         'width':'30',
-         'value':'Go',
-         'valign':'top',
-        }
-    #gui_d['make_graph_button'] = htmlTools.make_input_button(d)
-    gui_d['make_graph_button'] = "$spy.MakeHoverButton('button_small-Go@MakeGraphs','%s')" %onclick
+    from gui.htmltools.elements import go_input
+    gui_d['make_graph_button'] = go_input('BUTTON_MAKE_REFLECTION_GRAPH', onclick)
 
   gui_d['help'] = htmlTools.make_table_first_col(
     help_name=help_name, popout=False)
@@ -4197,7 +4203,8 @@ def makeReflectionGraphGui():
      'onchange': "spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))>>html.Update",
      'manage': 'manage',
      'readonly': 'readonly',
-     'width': '$math.eval(html.clientwidth(self)-140)',
+     # room for the Go button only when there is one; else up to the right edge of the row
+     'width': '$math.eval(html.clientwidth(self)-%d)' % (int(38 * f) + (go_width + 4 if gui_d['make_graph_button'] else 0)),
      'readonly': 'readonly',
        }
   gui_d['graph_chooser']=htmlTools.make_combo_text_box(d)
@@ -4208,13 +4215,20 @@ def makeReflectionGraphGui():
   gui_d['bgcolor'] = guiParams.html.table_firstcol_colour
 
 
-  txt = '''
-<td width='80%%'>
+  if gui_d['make_graph_button']:
+    txt = '''
+<td>
 %(graph_chooser)s
 </td>
 
-<td width='20%%' align='right'>
+<td width='%(go_width)s' align='right'>
 %(make_graph_button)s
+</td>
+''' % gui_d
+  else:
+    txt = '''
+<td width='100%%'>
+%(graph_chooser)s
 </td>
 ''' % gui_d
 

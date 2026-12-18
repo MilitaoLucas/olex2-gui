@@ -816,7 +816,7 @@ def test_tab_is_one_table_in_the_mask_style():
   assert html.count('<table') == html.count('</table>')
   # the button is styled and placed like Go in QuickImages
   button = html[html.index('html.Snippet(GetVar(default_link)'):]
-  assert 'name=moiety_apply' in button and 'bgcolor=GetVar(gui.green)' in button
+  assert 'name=moiety_apply' in button and 'bgcolor=GetVar(gui.action_colour)' in button
   assert "td1=<td width='22%' align='right'>" in button
   # every data row spans or fills the same columns
   outer = re.sub(r"<table border='0' width='100%' cellpadding='1'.*?</table>", '', html, flags=re.S)

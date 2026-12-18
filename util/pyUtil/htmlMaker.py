@@ -508,6 +508,7 @@ OV.registerFunction(GGM.move)
 
 
 def restraint_builder(cmd):
+  from gui.htmltools.elements import go_input
   height = OV.GetParam('gui.html.combo_height')
   colspan = 3
 
@@ -628,7 +629,8 @@ def restraint_builder(cmd):
   if name == 'AFIX':
     controls.append('$spy.MakeHoverButton("button_small-clear@Afix","%s")' % clear_onclick)
     controls.append('$spy.MakeHoverButton("button_small-mode@Afix","%s")' % mode_ondown)
-  controls.append('$spy.MakeHoverButton("button_small-go@%s","%s")' % (name, onclick))
+  # a plain control, not a function argument: the brackets need no escaping
+  controls.append(go_input("BUTTON_GO_%s" % name, onclick.replace('\\(', '(')))
 
   html = ""
   colw = int(100 / len(controls))
