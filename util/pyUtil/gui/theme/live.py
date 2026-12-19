@@ -76,9 +76,10 @@ def survives_vfs_clear(fn):
 
 def restore_vfs():
   """After olx.fs.Clear and the redraw: make the remembered calls again."""
-  from gui import tools
+  tools = sys.modules.get('gui.tools')  # not loaded: no image calls to repeat (tests)
   _replaying[0] = True
-  tools.timage_key_base(keep=True)  # nothing it depends on changes in here
+  if tools:
+    tools.timage_key_base(keep=True)  # nothing it depends on changes in here
   try:
     for fn, args, kwargs in list(_vfs_calls):
       try:
@@ -86,7 +87,8 @@ def restore_vfs():
       except Exception as err:
         _report("%s%s" % (fn.__name__, args or kwargs), err)
   finally:
-    tools.timage_key_base(keep=False)
+    if tools:
+      tools.timage_key_base(keep=False)
     _replaying[0] = False
 
 
