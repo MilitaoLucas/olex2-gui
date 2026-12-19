@@ -1,4 +1,5 @@
 # Fragment Library
+[comment]: < en-fp: 1cc07b72 >
 Dieser Link öffnet Ilia Guzeis *Idealized Molecular Geometry Library* (IMGL) im Standard-Webbrowser. Fragmente aus dieser Bibliothek lassen sich direkt von der Webseite in Olex2 kopieren: die Atomkoordinaten des gewünschten Fragments einschließlich der Zeilen *FRAG* und *FEND* auf der IMGL-Webseite kopieren und direkt in die Befehlszeile einfügen, um das Fragment in die Struktur einzusetzen. Eine genaue Schritt-für-Schritt-Anleitung mit Beispielen steht in **Ilia Guzeis Handbuch**, verlinkt im Olex2-Bereich **Start**. Mehr zum Befehl *FRAG* im URL[https://shelx.uni-goettingen.de/shelxl_html.php, SHELX-Handbuch].
 
 Hinweis: Auf das eingefügte Fragment werden keine Constraints, Restraints oder Besetzungen angewendet! Diese müssen eigens eingegeben werden.
@@ -11,6 +12,7 @@ Mehrmals '<c>Esc</c>' drücken, den Link **Esc** im orangen Modusfeld anklicken 
 
 
 # Link Selected
+[comment]: < en-fp: 94e26157 >
 Zwei Atome auswählen, die in der Verfeinerung "gekoppelt" werden sollen, wie unten beschrieben.
 
 ## Besetzungen
@@ -20,19 +22,23 @@ Zwei Atome auswählen, die in der Verfeinerung "gekoppelt" werden sollen, wie un
 Die Besetzungen werden wie oben so gekoppelt, dass ihre Summe eins ergibt, und die ausgewählten Atome kommen zusätzlich in verschiedene PARTs. Entspricht dem Befehl '<c>part -p=2 -lo sel</c>'. Der Schalter "-p=2" verteilt die Atome auf zwei PARTs, "-lo" steht für "link occupancy" (Besetzungen koppeln).
 
 
-# Link Constraints
+# Link PARTs with EADP or ISOR
+[comment]: < en-fp: 536778cc >
 Koppelt PARTs und Besetzungen der ausgewählten Atome und wendet dann entweder einen *EADP*-Constraint oder einen *ISOR*-Restraint auf sie an.
 
 
-# Link Parts 1
+# Assign to PART
+[comment]: < en-fp: 35be6b2c >
 Setzt die ausgewählten Atome in die PART-Nummer aus dem Auswahlfeld am Ende dieser Zeile.
 
 
-# Link Parts 2
+# Assign to Two PARTs
+[comment]: < en-fp: 3b7f66fa >
 Setzt die ausgewählten Atome der Reihe nach in zwei PART-Nummern.
 
 
 # Show Parts
+[comment]: < en-fp: 37354277 >
 Enthält eine Struktur Atome in PARTs, ist es manchmal nützlich, nur die Atome bestimmter PARTs anzuzeigen.
 
 | `showP 0 1` | Zeigt nur Atome der PARTs 0 und 1. |
@@ -53,6 +59,7 @@ Enthält eine Struktur Atome in PARTs, ist es manchmal nützlich, nur die Atome 
 
 
 # Split Group
+[comment]: < en-fp: b8279073 >
 Die Tools in dieser Zeile *teilen* jedes der nächsten angeklickten Atome vollständig in zwei Atome.
 
 ## Aufteilen

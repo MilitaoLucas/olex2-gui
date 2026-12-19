@@ -125,7 +125,10 @@ def make_action_and_player_images():
     for state in ('off', 'on', 'hover'):
       im = flat_icon(which, state, size=(64, 64))
       if im is None:
-        im = Image.open("%s/%s_%s.png" % (action_dir, which, state))
+        # the buttons show transparent pixels white: put the icon on the panel colour
+        im = Image.open("%s/%s_%s.png" % (action_dir, which, state)).convert('RGBA')
+        bg = Image.new('RGBA', im.size, OV.GetParam('gui.html.table_bg_colour').hexadecimal)
+        im = Image.alpha_composite(bg, im).convert('RGB')
       OlexVFS.save_image_to_olex(im, "action-%s_%s.png" % (which, state), 2)
   size = int(OV.GetParam('gui.skin.icon_size'))
   for which in ('back', 'forward', 'play', 'stop'):
@@ -211,6 +214,15 @@ def _fit(icon, size, bg):
   return out
 
 
+def classic_copies(copies=None):
+  """The classic images kept by make_fb_images; given: use these.  They belong
+  to the images of a look (gui/theme/imagecache.py)."""
+  if copies is not None:
+    _classic_fb.clear()
+    _classic_fb.update(copies)
+  return dict(_classic_fb)
+
+
 def make_fb_images(fresh=False):
   """Put the flat drawings in place of the images.png icons (FB_IMAGES), or
   the classic ones back.  fresh: PilTools has just made the classic images
@@ -241,7 +253,9 @@ def rebuild():
   TI.params = OV.GuiParams()
   TI.basedir = OV.BaseDir()
   TI.no_need_to_refresh_image_type.pop('icons', None)
-  TI.make_icon_items()
+  from gui.theme import imagecache
+  load()  # the icon colours, also when nothing is drawn
+  imagecache.drawn('icons', TI.make_icon_items)
   make_fb_images()
   olex.m('html.Update')
 

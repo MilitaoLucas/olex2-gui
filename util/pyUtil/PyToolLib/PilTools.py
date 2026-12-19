@@ -57,6 +57,15 @@ def translate_label(txt):
       raise
   return None
 
+def button_label(name, btn_type):
+  """The text of a button image: its name without the type in front, e.g.
+  'h3-hklStats_extras' of type '_h3' -> 'hklStats_extras'.  (str.strip takes a
+  set of letters: it also took the h of hklStats and the y of 'tiny-y:'.)"""
+  prefix = btn_type.strip('_') + '-'
+  if len(prefix) > 1 and name.startswith(prefix):
+    return name[len(prefix):]
+  return name.strip("%s-" % btn_type)
+
 global dpi_scaling
 dpi_scaling = OV.GetParam('gui.dpi_scaling')
 
@@ -872,13 +881,20 @@ class timage(ArgumentParser):
     #MakeAllRBars_instance.run_MakeAllRBars()
 
 
-    for item in do_these:
-      if self.timer:
-        t1 = self.time.time()
-      a = getattr(self, item)
-      a()
-      if self.timer:
-        print("\t - %s took %.3f s to complete" %(item, self.time.time()-t1))
+    def draw():
+      for item in do_these:
+        if self.timer:
+          t1 = self.time.time()
+        a = getattr(self, item)
+        a()
+        if self.timer:
+          print("\t - %s took %.3f s to complete" %(item, self.time.time()-t1))
+
+    # what was drawn before from the same colours, fonts and sizes is only read
+    # again: the other look of a theme, and back (gui/theme/imagecache.py)
+    from gui.theme import imagecache, icons as theme_icons
+    theme_icons.load()  # the icon colours, also when nothing is drawn
+    imagecache.drawn('gui', draw, [force_images] + do_these, state=theme_icons.classic_copies)
 
   def resize_news_image(self, width_adjust=0, width=None, vfs=False):
     tag = OV.GetBaseTag()
@@ -1329,13 +1345,13 @@ class timage(ArgumentParser):
       if auto_name:
         if not auto_text:
           if "-" in auto_name:
-            t = auto_name.lstrip("%s-" %btn_type)
+            t = button_label(auto_name, btn_type)
           else:
             t = auto_name
         else:
           t = auto_text
       else:
-        t = txt.strip("%s-" %btn_type)
+        t = button_label(txt, btn_type)
 
       for state in states:
         if state == "on":
@@ -2892,6 +2908,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       if translated:
         txt = translated
         title_case = False  # the dictionary has the case the language wants
+      elif item_type in ('h1', 'h2', 'h3') and txt.islower():
+        txt = txt[0].upper() + txt[1:]  # 'images', 'publication'; not 'hklStats'
 
     ## in case of cif file:
     if OV.FileFull().endswith('.cif') and item_type == 'snumtitle':

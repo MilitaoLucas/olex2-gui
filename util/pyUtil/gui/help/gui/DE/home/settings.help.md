@@ -1,8 +1,10 @@
 # settings-target
+[comment]: < en-fp: 53b0a4fb >
 Die wichtigsten Einstellungen von Olex2.
 
 
 # Atom Settings
+[comment]: < en-fp: 7493dfff >
 Einige Eigenschaften der Atomdarstellung lassen sich innerhalb eines Stils ändern.
 
 ## Atomradius
@@ -32,6 +34,7 @@ Die Größe der Ellipsoide auf dem Bildschirm lässt sich über eine andere Wahr
 
 
 # Bond Settings
+[comment]: < en-fp: bbddf795 >
 
 ## Bindungsbreite
 Ändert den Radius der ausgewählten Bindungen. Ein Klick auf **Setzen** macht ihn zum Standardradius. Achtung: Damit ändert sich der Radius *aller Bindungen desselben Typs*.
@@ -45,6 +48,7 @@ Im Auswahlmenü einen Gesamtstil für alle Atome wählen.
 Hier wird die Farbe der Bindungen gewählt. Standard ist *elements*: Jede Bindungshälfte hat die Farbe des jeweiligen Atoms. Weitere Möglichkeiten stehen im Auswahlmenü.
 
 # Background
+[comment]: < en-fp: bf6cb8fc >
 Olex2 bietet verschiedene Hintergründe. Je nach Situation passt mal ein dunkler, mal ein heller und mal ein abgestufter Hintergrund am besten. Zwischen ihnen lässt sich schnell umschalten.
 
 ## Farbe/Weiß
@@ -65,12 +69,10 @@ Hinweis: Mit **grad -p=dateiname.png** lässt sich ein Hintergrundbild setzen. D
 
 
 # GUI Width
+[comment]: < en-fp: 7c728d9e >
 Die Breite der GUI (also des Bereichs mit allen Olex2-Tool-Bereichen und Befehlen, siehe Bild unten) lässt sich beliebig einstellen.
 
 ![0.6 Die Olex2-GUI](images/gui.jpg)
-
-<br>
-<br>
 
 Einen der Links (**Standard**, **Schmal** oder **Breit**) anklicken oder einen beliebigen Wert eingeben. Die Schriftgröße in der GUI passt sich automatisch an.
 
@@ -82,18 +84,22 @@ Einen der Links (**Standard**, **Schmal** oder **Breit**) anklicken oder einen b
 
 
 # Swap HTML Panel
+[comment]: < en-fp: 981f21f5 >
 Diese Schaltfläche verschiebt die GUI zwischen der rechten und der linken Seite des Olex2-Fensters.
 
 
 # GUI Links
+[comment]: < en-fp: ece6f519 >
 Legt fest, ob manche Links der GUI als Schaltflächen oder als Hyperlinks erscheinen.
 
 
 # Tooltips
+[comment]: < en-fp: dd30a84f >
 Ist dies angehakt, erscheinen Tooltips, wenn die Maus über Elementen der GUI steht.
 
 
 # Legend
+[comment]: < en-fp: 357747ca >
 Ist dieses Feld angehakt, erscheint im Hauptfenster eine Übersicht aller vorhandenen Atomtypen. Mit gedrückter linker Maustaste und UMSCHALTTASTE lässt sich diese Legende an jede Stelle verschieben.
 
 | `legend` | Schaltet die Legende ein oder aus. |
@@ -102,14 +108,17 @@ Ist dieses Feld angehakt, erscheint im Hauptfenster eine Übersicht aller vorhan
 
 
 # Info Bar
+[comment]: < en-fp: d00f7b3f >
 | `showwindow info` | Ist dies gewählt, erscheinen weitere Angaben zur Struktur in einer schmalen Leiste am oberen Rand des Anzeigebereichs. |
 
 
 # Reset Alerts
+[comment]: < en-fp: 401f9c77 >
 Alle ausgeblendeten Warnungen werden zurückgesetzt.
 
 
 # Console Lines
+[comment]: < en-fp: 1500279c >
 Damit die GUI übersichtlich bleibt, erscheint die Konsolenausgabe hinter dem Molekül. Hier lässt sich die Zahl der angezeigten Zeilen beliebig einstellen. Die Befehle:
 
 | `lines 10` | Zeigt in der Konsole nur 10 Zeilen. Eine andere Zahl ist möglich. |
@@ -118,30 +127,34 @@ Damit die GUI übersichtlich bleibt, erscheint die Konsolenausgabe hinter dem Mo
 
 
 # Auto MORE
+[comment]: < en-fp: 04dc09a8 >
 Die hier eingetragenen Schlüsselwörter steuern die Ausgabe der Verfeinerung, z.B. legt **MORE -1** fest, wie viel Information zur Verfeinerung in die .lst-Datei geschrieben wird; **CONF** erzeugt eine Tabelle der Torsionswinkel; **BOND DOLLARH** liefert Bindungslängen und -winkel (einschließlich der Bindungen zu H-Atomen); und **ACTA** schreibt eine CIF-Datei in den aktuellen Arbeitsordner.
 
 
 # Save View
+[comment]: < en-fp: 0ee293b6 >
 Ist dies angehakt, werden Zeichnungseinstellungen wie Stile und Hintergründe mit der Struktur gespeichert. Das ist noch etwas experimentell; wenn etwas schiefgeht, muss der gewählte Stil für diese Struktur eventuell neu geladen werden.
-<br>
-<br>
 
 Ist das Feld **nicht** angehakt, wird eine Struktur mit demselben Stil geladen wie die vorherige.
 
 
 # Start Olex2 In
+[comment]: < en-fp: fb081568 >
 Beim Start öffnet Olex2 den hier gewählten Bereich. Das wirkt sich beim nächsten Neustart von Olex2 aus.
 
 
 # Solo Mode
+[comment]: < en-fp: 48e04c1f >
 Beim Öffnen eines Tools werden alle anderen offenen Tools automatisch geschlossen.
 
 
 # Modules Update
+[comment]: < en-fp: 37ed2b61 >
 Gibt es Updates für Erweiterungsmodule, erscheint beim Start von Olex2 jedes Mal ein Hinweisfenster. Das lässt sich hier abschalten.
 
 
 # Unit Cell Style
+[comment]: < en-fp: 274b50f3 >
 Die Elementarzelle lässt sich auf verschiedene Weise darstellen. Zuerst muss sie sichtbar sein:
 
 | `cell` | Schaltet die Anzeige der Elementarzelle ein. |
@@ -160,22 +173,27 @@ Mit der rechten Maustaste auf die Zylinder oder Linien klicken und **Draw Styles
 
 
 # User Database
+[comment]: < en-fp: f070a3ea >
 Olex2 unterstützt eine Datenbank mit Personen und ihren Institutionen. Hier wird der Speicherort dieser sqlite-Datenbank festgelegt (Neustart erforderlich). Die Datenbank lässt sich von hier aus auch verwalten.
 
 
 # Enable Network
+[comment]: < en-fp: 34d16ea3 >
 Ist dieses Feld nicht angehakt, verbindet sich Olex2 überhaupt nicht mit dem Internet, außer für die Suche nach Updates beim Start.
 
 
 # Debug Mode
+[comment]: < en-fp: 1575ba81 >
 Diese Einstellung ist nur für Entwickler gedacht. Normale Benutzer lassen sie *aus*.
 
 
 # PATH
+[comment]: < en-fp: 876e1a54 >
 Durch Semikolon getrennte Einträge in diesem Feld werden dem **Systempfad** *vor* allen vorhandenen Ordnern hinzugefügt. Kristallographische Programme in den hier genannten Ordnern findet Olex2 also *zuerst* und verwendet sie.
 
 
 # OpenMP
+[comment]: < en-fp: c2c3851b >
 Ermöglicht Mehrprozessorbetrieb bei der Verfeinerung mit olex2.refine über die OpenMP-Schnittstelle.
 
 Hinweis: Diese Funktion ist noch in Entwicklung und kann instabil sein.

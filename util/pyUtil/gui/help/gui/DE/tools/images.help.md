@@ -1,4 +1,5 @@
 # Images
+[comment]: < en-fp: f7b0dd44 >
 Olex2 kann Bilder einer Struktur in vielen Formaten exportieren; dieser Bereich bietet dafür zahlreiche Optionen. Auch das Beschriften der Atome geschieht hier.
 
 ## Dateiname und Format
@@ -23,8 +24,6 @@ Um Farbe und Aussehen der Atombeschriftungen zu ändern, öffnet der Link **Choo
 ## Ausrichten und Sperren
 ### Ansicht und Ebene
 Diese Links richten die Struktur im Anzeigefenster aus und zentrieren sie, was vor dem Erstellen von Bildern nützlich sein kann. **View** zentriert und orientiert die Struktur anhand ihrer Hauptträgheitsachsen. **Plane** berechnet eine beste Ebene durch die ganze Struktur, stellt die Struktur senkrecht zu dieser Ebene und zentriert sie. Keine der beiden Methoden ändert die Vergrößerung. '<c>mpln -r<c>' zeigt die beste Ebene und gibt ihre Gleichung im Ausgabefenster aus. Zum Löschen der Ebene diese anklicken und '<c>Entf</c>' drücken.
-<br>
-<br>
 
 Weitere nützliche Befehle zum Ausrichten der Struktur auf dem Bildschirm:
 
@@ -39,10 +38,12 @@ Bei der Arbeit an Bildern ist es manchmal hilfreich, bestimmte Mausfunktionen zu
 
 
 # Bitmap Images
+[comment]: < en-fp: 4de33ab5 >
 Olex2 erzeugt Bitmap-Bilder von Strukturen in vielen Formaten, ohne Grenze für die Dateigröße. Alle Bilder sind im RGB-Farbraum. Werden CMYK-Bilder gebraucht, z.B. für eine Publikation, ist ein eigenes Umwandlungsprogramm von RGB nach CMYK nötig. Im Internet gibt es viele solche Dienste, bei denen man eine RGB-Datei hochlädt und eine CMYK-Datei zurückerhält.
 
 
-# Bitmap Image Attributes
+# Bitmap File Type
+[comment]: < en-fp: 03e338c5 >
 ## Dateiformat
 In diesem Auswahlmenü das Format der Bilddatei wählen, etwa .png oder .jpg. Standard ist .png (empfohlen): verlustfrei komprimiert, mit recht kleinen Dateien.
 
@@ -53,7 +54,8 @@ Der Hintergrund der Struktur lässt sich transparent machen, dann werden aber au
 Die Schaltfläche **Los!** speichert ein Bild der Struktur im aktuellen Arbeitsordner. Das Bild enthält außer Atombeschriftungen und Legende keinen angezeigten Text, wohl aber den aktuellen Hintergrund. Für einen weißen Hintergrund ein- oder zweimal '<c>F2</c>' drücken.
 
 
-# Bitmap Image Attributes1
+# Bitmap Resolution and Size
+[comment]: < en-fp: e8270f22 >
 ## Auflösung
 Die Bildauflösung in DPI im Auswahlmenü wählen oder einen eigenen Wert eingeben.
 
@@ -67,6 +69,7 @@ Im Auswahlmenü **Größe (px)** die Bildbreite in Pixeln wählen. Die Breite pa
 
 
 # Bitmap Image Trim
+[comment]: < en-fp: f52355e5 >
 ## Zuschneiden
 Ist dieses Feld angehakt, erhält das Bild den angegebenen Abstand und Rand. In alle unten beschriebenen Auswahlmenüs lassen sich eigene Werte eingeben.
 
@@ -81,70 +84,81 @@ Fügt dem Bild einen Rahmen der im Menü **Rand (%)** angegebenen Dicke in der F
 
 
 # Bitmap Atom Label Fonts
+[comment]: < en-fp: 45c3c0ed >
 Hinweis: Dieser Abschnitt betrifft die selbst angelegten Atombeschriftungen aus dem Bereich **Bilder** oben, *nicht* die Atomnamen aus der Verfeinerung oder aus dem Bereich **Benennung**.
-<br>
-<br>
 
 Hier werden die Schriften für Atom- und Bindungsbeschriftungen festgelegt. Der Link **Beschriftungsschrift (Olex2)** ändert die Einstellungen der Olex2-Standardschrift für Atombeschriftungen. Um statt der eingebauten Olex2-Schrift eine Systemschrift wie Courier oder Arial zu verwenden, den Link **(Systemschrift)** daneben anklicken und die gewünschte Schrift im Menü wählen. Entsprechend ändert **Bond Label Font (Olex2)** die Olex2-Standardschrift für Bindungsbeschriftungen, und der Link **(Systemschrift)** daneben wählt eine Systemschrift dafür.
 
 
 # Postscript Images
+[comment]: < en-fp: 5eb85e8d >
 Manche meinen, es gebe keine bessere Darstellung einer Kristallstruktur auf Papier als eine klare schwarz-weiße ORTEP-Zeichnung. Solche Zeichnungen kann Olex2 erzeugen. Für ORTEP-Zeichnungen gibt es sehr viele Optionen. Viele lassen sich in dieser GUI einstellen; für ausgefallenere Optionen bitte im Olex2-Handbuch nachsehen (Tool **Start** im Bereich **Start**).
 
 
-# PS Row 1
+# PostScript Colours and Perspective
+[comment]: < en-fp: adbfb5da >
 Mit **Farbige Atome** und **Farbige Bindungen** erscheinen Atomumrisse bzw. Bindungen farbig. Ist **Gefüllte Atome** angehakt, werden alle farbigen Atome mit ihrer Farbe gefüllt. **Pers** ergibt eine perspektivische Ansicht der Struktur.
-<br>
-<br>
 
 Sind alle PostScript-Optionen eingestellt, erzeugt die Schaltfläche **Los!** eine .ps-Bilddatei im Arbeitsordner.
 
 
-# PS Row 2
+# PostScript Atom Line Widths
+[comment]: < en-fp: b233d400 >
 In diesen Auswahlmenüs werden die Linienbreiten für Atomumrisse und Oktanten festgelegt.
 
 
-# PS Row 3
+# PostScript Octant Dividers
+[comment]: < en-fp: 887b22a7 >
 Hier wird festgelegt, in wie viele Abschnitte jede Oktantenfläche geteilt wird und wie breit die Trennlinien der Oktanten sind.
 
 
-# PS Row 4
+# PostScript Bonds to Hydrogen
+[comment]: < en-fp: f9c20ac2 >
 Hier wird die Breite der Bindungen zu Wasserstoffatomen als Anteil der normalen Bindungsbreite festgelegt. Die Breite aller anderen Bindungen steuert der Regler **Bond r** im Bereich **Schnelle Zeichenstile** unter **View** oder der Befehl '<c>brad</c>'.
 
 
-# PS Row 5
+# PostScript Label Font
+[comment]: < en-fp: 037409e1 >
 In diesen Auswahlmenüs werden Strichstärke und Größe der Schrift für Atom- und Bindungsbeschriftungen festgelegt. Eine größere Strichstärke lässt die Schrift fetter erscheinen.
 
 
-# PS Row 6
+# PostScript Bond Label Size
+[comment]: < en-fp: c989bc82 >
 In diesem Auswahlmenü wird die Größe der Bindungsschrift eingestellt.
 
 
-# PS Row 7
+# PostScript Octants by Element
+[comment]: < en-fp: e2483414 >
 Standardmäßig erhalten reitend gesetzte und als gleichmäßige Kugeln dargestellte Wasserstoffatome keine ausgeschnittenen Oktanten. Auch Kohlenstoffatome erhalten keine, weil diese Zeile standardmäßig die Anweisung **-$C** enthält. Alle anderen Atome werden standardmäßig mit ausgeschnittenen Oktanten dargestellt. Mit **+$C** in diesem Menü erhalten auch Kohlenstoffatome ausgeschnittene Oktanten.
 
 
 # Povray Images
+[comment]: < en-fp: 4709561a >
 Eine Struktur lässt sich im verbreiteten POVRAY-Format als 3D-Objekt exportieren. POVRAY erzeugt anspruchsvolle Bilder mit berechneten Schatten und Hintergründen sowie 3D-Animationen, setzt aber gute Kenntnisse in POVRAY voraus. Optionen gibt es hier keine: Olex2 erzeugt nur eine .pov-Datei zur Weiterverarbeitung mit POVRAY.
 
 | `pictPR dateiname.pov` | Speichert die POVRAY-Ausgabedatei 'dateiname.pov'. |
 
 
-# PR row 1
+# Make POVRAY Image
+[comment]: < en-fp: e098d8ac >
 Die Schaltfläche **Los!** erzeugt ein POVRAY-Bild im aktuellen Arbeitsordner.
 
 
 # Image Series
+[comment]: < en-fp: 694361e4 >
 Erzeugt eine Reihe von Bitmap-Bildern der Struktur, die sich um die *x*-, *y*- oder *z*-Achse dreht.
 
 
-# IS row 1
-Die Schaltfläche **GO** erzeugt eine Reihe von Einzelbildern der sich drehenden Struktur. Die Bilder, nummeriert 000, 001, 002 usw., werden im Ordner **movie** im aktuellen Arbeitsordner gespeichert. Hintereinandergesetzt ergeben sie eine Animation der sich drehenden Struktur.
+# Make Image Series
+[comment]: < en-fp: 69fdd68b >
+Die Schaltfläche **Go** erzeugt eine Reihe von Einzelbildern der sich drehenden Struktur. Die Bilder, nummeriert 000, 001, 002 usw., werden im Ordner **movie** im aktuellen Arbeitsordner gespeichert. Hintereinandergesetzt ergeben sie eine Animation der sich drehenden Struktur.
 
 
-# IS row 2
+# Image Series Rotation
+[comment]: < en-fp: 072641b0 >
 Das Feld **Drehung um Achse** gibt die Drehachse an (**1** = *x*, **2** = *y*, **3** = *z*). **Grad** gibt an, um wie viel Grad die Struktur vor jedem weiteren Bild der Reihe gedreht wird.
 
 
-# IS row 3
+# Image Series Frames
+[comment]: < en-fp: 547c5884 >
 **Anzahl der Bilder** gibt an, wie viele Einzelbilder aufgenommen werden, und **Größe** bestimmt die Größe jedes Bildes der Reihe.

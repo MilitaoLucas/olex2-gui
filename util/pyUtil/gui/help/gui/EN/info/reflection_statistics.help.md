@@ -13,8 +13,6 @@ Tick this box to save the reflection statistics graphs generated from the drop-d
 
 # Reflection Graph
 The graphs in this menu are meant to diagnose problems in structure determination. Some of the graphs depend only on the diffraction data, while others depend on the structure model, so it is not strictly accurate to call this tool tab **Reflection Statistics**.
-<br>
-<br>
 
 Select from the drop-down menu the type of graph desired, then click the **go** button to display the graph. For these graphs, increasing the number of **Bins** creates a more fine-grained plot by dividing the reflections into more data bins, and ticking the **Output csv** box writes a text file in .csv format with the data for the current graph to the working folder. When a graph plots resolution along the *x*-axis, the measure of resolution may be 2&theta;, *d* spacing, square of the reciprocal lattice spacing *d*\*, sin(&theta;)/&lambda;, or (sin(&theta;)/&lambda;)<sup>2</sup>, selected from the drop-down menu. Ticking the **Save graph** box above will save a .png file of the graph in the working folder.
 
@@ -28,9 +26,7 @@ This graph assists in determining whether the structure is centrosymmetric or no
 This plots the intensity distribution for any reflections that are expected to be systematically absent. The intensities of these reflections should be very low and insignificant relative to the standard error of each reflection.
 
 ## Fobs-Fcalc
-This plot of Fobs vs Fcalc is normally a straight line with Fobs about equal to Fcalc throughout their range, i.e., the slope of the line should be about 1 and the intercept about 0. Any omitted reflections are shown in grey. Hovering over a yellow reflection with a mouse shows a readout in the format "OMIT h k l". If the reflection is clicked, an **OMIT** instruction is added to the instruction file for that reflection, and it turns grey. This is useful for removing an outlying reflection from the refinement, e.g., if the reflection is obscured by the beamstop. Clicking on a grey reflection removes its **OMIT** instruction and reintroduces it into the refinement. 
-<br>
-<br>
+This plot of Fobs vs Fcalc is normally a straight line with Fobs about equal to Fcalc throughout their range, i.e., the slope of the line should be about 1 and the intercept about 0. Any omitted reflections are shown in grey. Hovering over a yellow reflection with a mouse shows a readout in the format "OMIT h k l". If the reflection is clicked, an **OMIT** instruction is added to the instruction file for that reflection, and it turns grey. This is useful for removing an outlying reflection from the refinement, e.g., if the reflection is obscured by the beamstop. Clicking on a grey reflection removes its **OMIT** instruction and reintroduces it into the refinement.
 
 If the plot exhibits marked downward curvature at high Fcalc, it may be necessary to apply an extinction correction by ticking the **EXTI** box in the **Refine** tool panel and refining the model again.
 

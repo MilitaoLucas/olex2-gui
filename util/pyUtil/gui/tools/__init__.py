@@ -223,14 +223,33 @@ def flash_gui_control(control, wait=300):
 
 olex.registerFunction(flash_gui_control, False, "gui.tools")
 
+_key_base = {'keep': False, 'value': None}
+
+def timage_key_base(keep):
+  """keep=True: _timage_key reads its common part (the gui phil, the fonts)
+  once for all the images that follow, until keep=False (theme.live)."""
+  _key_base.update(keep=keep, value=None)
+
 def _timage_key(img_txt, img_type):
+  import hashlib
+  common = _key_base['value']
+  if common is None:
+    common = _timage_key_common()
+    if _key_base['keep']:
+      _key_base['value'] = common
+  if not common:
+    return None
+  s = '\n'.join((img_txt, img_type, common))
+  return hashlib.sha1(s.encode('utf-8', 'surrogatepass')).hexdigest()
+
+def _timage_key_common():
   # Everything make_timage reads for a plugin header: the gui phil (and gui.* values kept in
   # structure_params), panel width, dpi scale, language encoding, Pillow, the drawing code and fonts.
-  # None (no caching) when a value has no stable text form.
-  import hashlib, PIL, PilTools, ImageTools, FontInstances
+  # '' (no caching) when a value has no stable text form.
+  import PIL, PilTools, ImageTools, FontInstances
   if not IT.dpi_scale:
     IT.get_available_width() # what the first resize_image would do anyway
-  out = [img_txt, img_type, PIL.__version__, repr(PilTools.TI.width), repr(IT.dpi_scale),
+  out = [PIL.__version__, repr(PilTools.TI.width), repr(IT.dpi_scale),
          repr(ImageTools.dpi_scaling), str(IT.gui_language_encoding)]
   # image labels are translated (PilTools.translate_label): the language and its dictionary
   try:
@@ -267,9 +286,7 @@ def _timage_key(img_txt, img_type):
     st = os.stat(f)
     out.append('%s %d %d' % (f, st.st_mtime_ns, st.st_size))
   s = '\n'.join(out)
-  if ' at 0x' in s:
-    return None
-  return hashlib.sha1(s.encode('utf-8', 'surrogatepass')).hexdigest()
+  return '' if ' at 0x' in s else s
 
 @survives_vfs_clear
 def make_single_gui_image(img_txt="", img_type='h2', force=False):
@@ -278,8 +295,11 @@ def make_single_gui_image(img_txt="", img_type='h2', force=False):
   import marshal
   TI = PilTools.TI
   # The six PNGs depend only on _timage_key's inputs, so a start where none changed reuses the last
-  # start's bytes (~0.15 s per header on a Cortex-A53). One file per header: a resize overwrites it.
-  cache = os.path.join(OV.DataDir(), 'gui_image_cache', '%s-%s.bin' % (img_type, img_txt.lower()))
+  # start's bytes (~0.15 s per header on a Cortex-A53). One file per header and look (light, dark):
+  # a resize overwrites it, a look switch finds its own.
+  from gui.skin import skin_is_dark
+  cache = os.path.join(OV.DataDir(), 'gui_image_cache', '%s-%s%s.bin' % (
+    img_type, img_txt.lower(), '-dark' if skin_is_dark() else ''))
   key = None if force or TI.advertise_new else _timage_key(img_txt, img_type)
   if key:
     try:
@@ -2038,6 +2058,8 @@ def get_twin_law_from_hklf5():
         htm = "This is not an HKLF5 format hkl file."
       elif "negative batch numbers" in " ".join(res):
         htm = "This is not an HKLF5 format hkl file (no negative batch numbers)."
+      elif len(res) < 9:  # HKLF5 says nothing about an ordinary hkl file
+        htm = "This is not an HKLF5 format hkl file."
       else:
         htm = "<b>Batch %s </b>: " % res[2][-1]
         htm += " | ".join([res[4], res[6], res[8]])

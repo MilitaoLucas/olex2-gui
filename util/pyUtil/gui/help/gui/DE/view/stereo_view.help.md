@@ -1,4 +1,5 @@
 # Stereo View
+[comment]: < en-fp: 0893e572 >
 Je nach vorhandener Hardware gibt es vier Möglichkeiten für eine Stereoansicht einer Struktur. Außerdem lässt sich eine Struktur auch ganz ohne besondere Hardware in 3D betrachten. **Normal View** kehrt in allen Fällen zur ursprünglichen 2D-Ansicht zurück. Mehr dazu im Olex2-Tutorial **3D View** oder in Online-Quellen zu 3D-Betrachtungstechniken.
 
 ## Stereo (Farbe)

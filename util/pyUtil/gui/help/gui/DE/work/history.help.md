@@ -1,10 +1,12 @@
 # history-target
+[comment]: < en-fp: f205bbf9 >
 Alle Verfeinerungen und
 Lösungen der Struktur
 sind von hier aus erreichbar.
 
 
 # History
+[comment]: < en-fp: e947ce8f >
 Jeder Schritt von Strukturlösung und Verfeinerung (also jeder Klick auf **Verfeinern**) wird von Olex2 automatisch in einer Verlaufsdatenbank festgehalten. Jeder farbige senkrechte Balken in diesem Diagramm steht für einen Schritt der Verfeinerung; seine Höhe zeigt den R1-Wert bei diesem Schritt. Ein Klick auf einen Balken setzt die Struktur auf den Stand dieses früheren Schritts zurück. Wird von dort aus erneut verfeinert, entsteht ein neuer Zweig im Verlauf (siehe **Verlaufsbaum** unten).
 
 ## Pfeil links
@@ -30,6 +32,7 @@ Ist dieses Feld angehakt, wird beim Zurückgehen zu einem früheren Schritt (ein
 
 
 # History Tree
+[comment]: < en-fp: c42c29b4 >
 Bei jeder Strukturlösung entsteht ein neuer Zweig im Verlauf. Über das Auswahlmenü wird automatisch die neueste Struktur des gewählten Zweigs geladen. Zweige lassen sich löschen und umbenennen. Ein Klick auf den passenden Lösungs- oder Verfeinerungszweig führt zu einer früheren Strukturlösung oder zu einem ganz anderen Zweig der Verfeinerung zurück.
 
 ## Condensed

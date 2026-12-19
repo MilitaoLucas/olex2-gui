@@ -1,10 +1,12 @@
 # start-target
+[comment]: < en-fp: af903e8a >
 Hier beginnen!
 - Beispielstrukturen
 - Vorhandene Datei öffnen
 - Links zur Dokumentation
 
 # Open a Structure
+[comment]: < en-fp: daa58289 >
 Olex2 liest viele kristallographische Dateiformate. Meist beginnt die Arbeit an einer Kristallstruktur mit dem Öffnen einer .ins-Datei. Normalerweise hat die Datenreduktionssoftware zusammen mit der .ins-Datei eine .hkl-Datei mit demselben Namen erzeugt. Mehr als diese beiden Dateien braucht der Datenordner für den Anfang nicht.
 
 ## Navigieren
@@ -18,6 +20,7 @@ Alternativ eine erkannte Datei per Drag and Drop in Olex2 ziehen. Die Datei wird
 | `reap` | Der Befehl **reap** öffnet eine Datei über den Dateibrowser. Ihm kann auch ein Dateiname folgen, z.B. **reap sucrose.ins**. |
 
 # Sample Structures
+[comment]: < en-fp: e3458f97 >
 Zum Ausprobieren liefern wir einige Beispielstrukturen mit. Sie werden beim Start in den Olex2-Benutzerbereich kopiert. Werden sie gelöscht, erscheinen sie beim nächsten Start wieder im ursprünglichen Zustand.
 
 ## Sucrose URL[https://youtu.be/8QvmKSnJFPs,YOUTUBE]
@@ -43,6 +46,7 @@ Ein kontinuierlicher Festkörper: Calciumtartrat.
 
 
 # Documentation
+[comment]: < en-fp: 78f05edc >
 Drei Informationsquellen zur Arbeit mit Olex2.
 
 ## Online

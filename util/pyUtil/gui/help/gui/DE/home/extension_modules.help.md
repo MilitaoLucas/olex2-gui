@@ -1,4 +1,5 @@
 # Extension Modules
+[comment]: < en-fp: 488d18c7 >
 Die **Erweiterungsmodule** bieten zusätzliche Funktionen oder erleichtern häufige Aufgaben. Wir arbeiten an einer Reihe solcher Module und stellen sie zum Testen bereit, sobald sie fertig sind. Um sie zu testen und zu nutzen, müssen Sie folgenden Bedingungen zustimmen:
 
   1. Für Module in der Testphase übernehmen wir keine Verantwortung. Bitte mit Bedacht einsetzen und alles sorgfältig prüfen!

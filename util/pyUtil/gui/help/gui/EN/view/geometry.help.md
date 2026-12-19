@@ -28,7 +28,5 @@ Searches for &pi;-&pi; interactions in the structure; if any are found, the rele
 
 ## Hydrogen Bonds
 Finds and displays any hydrogen bonds in the structure. The equivalent line command is '<c>htab -g</c>'. In both cases, a table is printed in the output window.
-<br>
-<br>
 
 Another useful command for analysing nonbonding interactions is '<c>htab -t</c>'. For example, '<c>htab -t=Br,I</c>' would cause any Br---I halogen bonds in the structure to be displayed. 

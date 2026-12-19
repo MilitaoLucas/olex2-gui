@@ -89,9 +89,6 @@ The width of the GUI (i.e., the panel containing all the Olex2 tool tabs and com
 
 ![0.6 The Olex2 GUI](images/gui.jpg)
 
-<br>
-<br>
-
 Click one of the built-in links (**Default**, **Narrow**, or **Wide**), or enter an arbitrary value. The font size of the items on the GUI will adjust automatically.
 
 ## Value < 1

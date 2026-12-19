@@ -22,11 +22,14 @@ Click this link to show only the last few steps in the refinement process.
 ## Scale
 Larger numbers of **Scale** increase the height of the vertical bars, making it easier to distinguish small changes in R1 value between steps in the refinement.
 
-## Reload INS
+## Reload .ins
 Clicking this link will reload the original .ins file from the current working folder for the structure.
 
-## Revert HKL when reverting history
-If this box is ticked, when a previous step in the refinement (i.e., vertical bar) is selected from the bar graph above, the .hkl file used will be reverted to the previous version corresponding to that previous step.
+## Create Branch
+Starts a new branch of the history from the current state of the structure and continues in it. A name for the branch is asked for.
+
+## Create Snapshot
+Stores the current state of the structure as a branch of its own, in the same way, but continues in the present branch.
 
 
 # History Tree

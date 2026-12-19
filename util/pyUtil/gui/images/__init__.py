@@ -21,6 +21,8 @@ class GuiImages:
     }
 
   def make_action_button_html(self):
+    # read here, not once: a look switch changes it
+    self.img_d['bg'] = OV.GetParam('gui.html.table_bg_colour').hexadecimal
     link = '''
       <input
         type="button"

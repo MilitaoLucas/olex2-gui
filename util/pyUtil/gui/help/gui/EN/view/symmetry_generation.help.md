@@ -2,13 +2,11 @@
 This tool tab features a set of buttons for changing the appearance/location of the asymmetric unit; expanding ("growing") a structure on the screen; viewing the basis vectors and unit cell; and other similar tasks.
 
 
-# symmetry tools 1
+# Move and Copy Fragments
 The tools in this row are useful for reorganising parts of a structure containing more than one moiety.
 
 ## Move Near
 This is useful for moving moieties of a structure close to a particular atom of interest.
-<br>
-<br>
 
   1. Click on an atom near which another moiety is to be moved.
   2. Activate the mode by clicking on the **Move Near** button (or typing '<c>mode move</c>').
@@ -18,8 +16,6 @@ This is useful for moving moieties of a structure close to a particular atom of 
 
 ## Copy Near
 This is a slightly different method for collecting moieties of a structure close to a particular atom of interest.
-<br>
-<br>
 
   1. Click on an atom near which another moiety is to be copied.
   2. Activate the mode by clicking on the **Copy Near** button (or typing '<c>mode move -c</c>').
@@ -28,22 +24,24 @@ This is a slightly different method for collecting moieties of a structure close
 | `mode move -c` | |
 
 ## Assemble
+The button runs the second of these two commands.
+
 | `compaq` | This command brings the various fragments of a structure as close together as possible on the screen. |
 
 | `compaq -a` | Brings fragments of a structure together as above, but also assembles any "broken" fragments. |
 
 
-# symmetry tools 2
+# Centre Structure
 These buttons centre the moieties in a structure in different ways.
 
 ## Centre on Cell
-| `move` | All moieties in the structure will be centred within the cell. |
+| `move` | Moves the fragments of the structure as close to the centre of the unit cell as possible. |
 
 ## Centre on Largest Part
-| `move` | All moieties in the structure will be centred on the largest moiety. |
+| `compaq` | Gathers the fragments of the structure around the largest one. |
 
 
-# symmetry tools 3
+# Show Basis and Cell
 These tools toggle the display of symmetry-related items on the screen.
 
 ## Show Basis
@@ -58,7 +56,7 @@ Use the slider to change the quality of the display graphics from low (far left)
 | `qual -l` , `qual -m` , `qual -h` | Changes the quality of the display graphics to low, medium, or high. |
 
 
-# symmetry tools 4
+# Fuse and Grow
 These two important commands contract and expand the extent of the structure displayed on the screen.
 
 ## Fuse
@@ -72,11 +70,11 @@ These two important commands contract and expand the extent of the structure dis
 
 
 # Packing
-This tool tab provides methods of visualizing the 3D packing of a structure.
+This tool tab provides methods of visualising the 3D packing of a structure.
 
 
 # Expand Short Contacts
-Use this slider bar to define the minimum distance for interatomic "short contacts" such as hydrogen bonds or halogen bonds. As the slider moves to the right, more clickable "bonds" will be shown from atoms meeting the contact criterion. Alternatively, a number can be entered in the box next to the slider. Clicking on one of these "bonds" expands the display of the structure in the direction of the bond.
+Use this slider bar to define the maximum distance for interatomic "short contacts" such as hydrogen bonds or halogen bonds. As the slider moves to the right, more clickable "bonds" will be shown from atoms meeting the contact criterion. Alternatively, a number can be entered in the box next to the slider. Clicking on one of these "bonds" expands the display of the structure in the direction of the bond.
 
 
 # Pack Radius

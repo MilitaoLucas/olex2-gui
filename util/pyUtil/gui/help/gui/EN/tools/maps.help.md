@@ -9,9 +9,7 @@ These three views show an interactive 2D slice of a map, i.e., a display of a pa
 Select the number of colours in the colour scale of a 2D map display in **plane** and **contour+plane** modes from this drop-down menu.
 
 ### surface, wire, points
-These three views show a 3D display of a parameter, such as the calculated electron density, overlaid on the structure. If there is insufficient electron density, however, only the 2D display will the shown. If the computer struggles to display these maps, first adjust the display levels in the **points** view, then select **wire** or **surface**, since the latter are more computationally demanding graphics displays. 
-<br>
-<br>
+These three views show a 3D display of a parameter, such as the calculated electron density, overlaid on the structure. If there is insufficient electron density, however, only the 2D display will be shown. If the computer struggles to display these maps, first adjust the display levels in the **points** view, then select **wire** or **surface**, since the latter are more computationally demanding graphics displays.
 
 In the **surface**, **wire**, and **points** display modes, positive values of electron density are shown in green and negative values (holes) in red, providing a very powerful tool for checking the validity of a structure during refinement. Thus, for example, if the **diff** (difference between Fobs and Fcalc) map for a structure is displayed in the **wire** view and a hydrogen atom is encased in a red blob, with a green blob nearby, then that hydrogen should probably be moved to the position of the green blob if the new position is chemically reasonable. A useful keyboard shortcut to display the **diff** map is '<c>CTRL+M</c>'.
 
@@ -24,8 +22,6 @@ Click this button to edit the colour properties of the various map surfaces.
 
 # 2D Map Contours
 This slider selects either the maximum number of contour lines (for the **contour** and **contour+plane** view) or the number of colours (for the **plane** and **contour+plane** views). In **contour** view, regions of positive electron density are displayed as solid lines, whilst regions of negative electron density (holes) are displayed as dashed lines. A contour map will be included in any PostScript drawing created whilst the map is displayed.
-<br>
-<br>
 
 ~Hint:~ If symmetrical maps around 0 are desired, then select, e.g., 21 contours, giving 10 above 0, 10 below 0 and one for the 0 level itself. 
 
@@ -45,10 +41,8 @@ This slider defines the step size between two adjacent contours/colours. As with
 # 2D Map Position and Size
 ## Depth
 This slider controls the depth of the map plane "into" the screen. More negative values of **Depth** move the map further into the screen until the map is "behind" the model. More positive values move the map further out of the screen until the map is "in front" of the model. Different parts of the structure will move through the 2D slice as **Depth** is changed. Alternatively, to move the map perpendicular to the screen (i.e., into or out of the screen), hold down the '<c>SHIFT</c>' key while dragging the left mouse button in the map area. A little care must be taken to drag in an area of the map itself, not on the structure.
-<br>
-<br>
 
-Select three or more atoms and click on the **Depth** button to align the map with the mean plane through the selected atoms. The mean plane will also be displayed; to remove it, left-click on it and press '<c>Delete<c>'.
+Select three or more atoms and click on the **Depth** button to align the map with the mean plane through the selected atoms. The mean plane will also be displayed; to remove it, left-click on it and press '<c>Delete</c>'.
 
 ## Size
 The **Size** slider controls the size of the plotted map. Larger values will actually *decrease* the size of the map on the screen, but will *increase* the map resolution. The visible area of the map can also be adjusted by holding down the '<c>CTRL</c>' key whilst dragging the right mouse button in the map area.
@@ -65,7 +59,7 @@ This tool tab is for displaying various electron density maps. The specific para
 Select from the drop-down menu the type of map to display.
 
 ### diff
-Will display the difference map, Fobs-Fcalc. Make sure to select **surface**, **wire**, or **points** from the **View** drop-down menu under the **Maps** tool tab (accessed through **Map Settings** in this tool tab) for this map to be displayed correctly. The corresponding line command is '<c>CalcFourier -diff -r=0.1 -m</c>' or simply '<c>CTRL+M</c>'. This is an extremely important tool for checking the validity of a model. Red regions of the map represent areas of missing electron density and green regions represent areas of excess electron density.
+Will display the difference map, Fobs-Fcalc. Make sure to select **surface**, **wire**, or **points** from the **View** drop-down menu under the **Maps** tool tab (accessed through **Map Settings** in this tool tab) for this map to be displayed correctly. The corresponding line command is '<c>CalcFourier -diff -r=0.1 -m</c>' or simply '<c>CTRL+M</c>'. This is an extremely important tool for checking the validity of a model. Green regions show electron density that is missing from the model, and red regions show where the model has too much electron density.
 
 ### fcalc
 Will display a map of the calculated electron density (Fcalc).
@@ -107,14 +101,14 @@ Specify any additional distance (in &Aring;) from the van der Waals surface at w
 Tick this box for a more precise calculation of the voids in the structure.
 
 ## Show/Hide Void
-Toggles the display of the voids on the screen. A list of voids (if any) in the structure is also printed in the graphics window. When the **Extended** option at the top of this tool tab is checked, the voids are displayed in a 3 x 3 x 3 stack of adjacent unit cells, which can be helpful in visualizing void shapes.
+Toggles the display of the voids on the screen. A list of voids (if any) in the structure is also printed in the graphics window. When the **Extended** option at the top of this tool tab is checked, the voids are displayed in a 3 x 3 x 3 stack of adjacent unit cells, which can be helpful in visualising void shapes.
 
 
 # Calculate Solvent Accessible Voids
 This checks for the presence of voids in the structure large enough to hold a solvent. This calculation is based on the smtbx/cctbx Olex2 libraries, and provides an alternative algorithm to '<c>calcvoid</c>' above for detecting voids in the structure. No map is produced, but a list of voids is printed in the graphics window.
 
 ## Probe/&Aring;
-This adjusts the size (in &Aring) of a spherical "probe" that rolls about the structure, fitting into gaps and mapping out any cavities that may be present. A smaller sphere would fit into smaller gaps and therefore return a larger void size.
+This adjusts the size (in &Aring;) of a spherical "probe" that rolls about the structure, fitting into gaps and mapping out any cavities that may be present. A smaller sphere would fit into smaller gaps and therefore return a larger void size.
 
 ## Grid/&Aring;
 This governs the resolution of the solvent void map. If the grid is set too high, the calculation will take a very long time, without producing a much improved map.
@@ -125,8 +119,6 @@ A list of solvent-accessible voids (if any) in the structure is printed in the g
 
 # Masks
 The **Masks** tool tab offers an alternative to the well-known ~SQUEEZE~ routine in ~Platon~ for dealing with disordered solvent. Search online for "modelling solvent disorder" for more information. This sort of approach should only be used as a last resort when the solvent cannot be identified or modelled because of the severity of the disorder. Every effort should first be made to identify and model the solvent using the **Disorder Tools** in the **Work** tab and **FragmentDB** in the **Tools** tab. If refinement has been attempted using both ShelXL and olex2.refine, when the option appears to select either an olex or fcf file, ensure that the file from the last cycle of refinement is used.
-<br>
-<br>
 
 See B. Rees et al., Acta Cryst. D61, 2005, 1299-1301 for more details on the algorithm used in this calculation.
 
@@ -137,13 +129,13 @@ Select a .hkl file for use in the calculation of the mask.
 If low angle reflections are missing (even one is sometimes enough), the electron count in a cavity may be underestimated. If this option is selected, missing reflections are filled in and allowed to "float" throughout the Fourier transform iterations, resulting in more accurate estimates of the true electron count.
 
 ## Show/Hide Void
-Toggles the display of the voids on the screen. A list of voids (if any) in the structure is also printed in the graphics window. When the **Extended** option at the top of this tool tab is checked, the voids are displayed in a 3 x 3 x 3 stack of adjacent unit cells, which can be helpful in visualizing void shapes.
+Toggles the display of the voids on the screen. A list of voids (if any) in the structure is also printed in the graphics window. When the **Extended** option at the top of this tool tab is checked, the voids are displayed in a 3 x 3 x 3 stack of adjacent unit cells, which can be helpful in visualising void shapes.
 
 ## Map
 Select **mask** from the **Map** drop-down menu to view the solvent-accessible voids in the structure. Selecting **f\_mask** displays the Fourier transform of the solvent contribution to the structure factors. Lastly, selecting **f\_model** displays the Fourier transform of the sum of contributions to the structure factors of both the solvent region and the ordered part of the structure.
 
-## Grid/&Aring;
-The **Grid** parameter is the resolution of the map, in &Aring;. The entire structure, both atoms and solvent void regions, is divided into grid points given by this resolution in order to calculate the mask.
+## Grid/resolution
+This sets how fine the grid is on which the mask is calculated: the distance between the grid points is this fraction of the resolution of the data (1/4 by default). A smaller value gives a finer grid, but the calculation takes longer.
 
 ## Solvent R in &Aring;
 All grid points at a distance greater than the sum of the van der Waals radius of an atom in the structure and **Solvent R** are initially set to be inside the solvent void region. The default value is 1.2 &Aring;, which is large enough to avoid displaying voids in which no atom could fit.

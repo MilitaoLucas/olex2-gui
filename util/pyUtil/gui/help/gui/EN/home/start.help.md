@@ -5,7 +5,7 @@ Start here!
 - Links to help documentation
 
 # Open a Structure
-Olex2 can read many different crystallographic file formats. The most common way of starting work on a crystal structure is to open a .ins file. Typically, a .hkl file of the same filename as the would have been created by the data processing software at the same time as the .ins file. These two files are all that need to be in the data folder to get started.
+Olex2 can read many different crystallographic file formats. The most common way of starting work on a crystal structure is to open a .ins file. Typically, a .hkl file with the same name will have been created by the data processing software at the same time as the .ins file. These two files are all that need to be in the data folder to get started.
 
 ## Navigate
 Navigate to a file by clicking on the **Open** link under the Start tool, or by using **File > Open** from the menu bar at the top of Olex2.
@@ -39,7 +39,10 @@ A metal complex with bound water molecules and one molecule of water of hydratio
 A palladium complex with a molecule of toluene across a symmetry element. This is a good example to practice solvent masking, adding molecules with the FragmentDB tool and also to create such a solvent in the structure model from scratch.
 
 ## Timmy
-A continuous solid: Calcium tartrate.
+A continuous solid: calcium tartrate.
+
+## ED
+A structure from electron diffraction data (tyrosine). It is downloaded when the button is clicked, so an internet connection is needed.
 
 
 # Documentation

@@ -1,4 +1,5 @@
 # Elemental Analysis
+[comment]: < en-fp: 879e4a1a >
 Elementaranalyse, Molmasse und simuliertes Massenspektrum.
 
 ## Elementaranalyse: CHN
@@ -9,6 +10,7 @@ Berechnet ein simuliertes molekulares Isotopenmuster der Struktur aus den natür
 
 
 # Molecular Volume
+[comment]: < en-fp: 772c4910 >
 Gesamtvolumen des Moleküls und Polyedervolumen einzelner Atome.
 
 ## Molekülvolumen
@@ -19,6 +21,7 @@ Berechnet das Volumen eines Polyeders um das ausgewählte Atom (Befehl '<c>calcv
 
 
 # R S Chirality Designations
+[comment]: < en-fp: 1a82288b >
 Tools zur Analyse chiraler Kohlenstoffatome einer Struktur.
 
 ## R/S-Bezeichnungen chiraler Kohlenstoffe auflisten
@@ -29,6 +32,7 @@ Beschriftet jedes chirale Kohlenstoffatom auf dem Bildschirm mit seiner R- oder 
 
 
 # Bounding Box and Geometry Index
+[comment]: < en-fp: c11b0aa2 >
 Zeigt eine rechteckige Begrenzungsbox oder berechnet einen Geometrie-Index.
 
 ## Molekulare Begrenzungsbox
@@ -39,8 +43,6 @@ Berechnet für 4- und 5-fach koordinierte Geometrien den **Geometrie-Index** des
 
 ### 4-fach koordiniert
 Aus den Bindungswinkeln um ein ausgewähltes vierfach koordiniertes Atom wird der Parameter &tau;<sub>4</sub> berechnet. Er zeigt, ob die Umgebung des Atoms quadratisch-planar (&tau;<sub>4</sub> = 0) oder tetraedrisch (&tau;<sub>4</sub> = 1) ist.
-<br>
-<br>
 
 Zusätzlich wird der Parameter &tau;<sub>4</sub>' berechnet, der immer kleiner oder gleich &tau;<sub>4</sub> ist. Auch &tau;<sub>4</sub>' ist 0 für quadratisch-planare und 1 für tetraedrische Geometrie. Mit &tau;<sub>4</sub>' lassen sich aber auch andere Formen unterscheiden, etwa die Wippen-Geometrie (seesaw), für die &tau;<sub>4</sub> &asymp; 0.43 und &tau;<sub>4</sub>' &asymp; 0.24 ist.
 

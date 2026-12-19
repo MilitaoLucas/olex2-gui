@@ -219,6 +219,8 @@ class GetHelp(VFSDependent):
   def _display_html(self, entry):
     html = re.sub(r'\{\{HELPIMG\|([^|]*)\|([^|]*)\|([^}]*)\}\}', self._image_html, entry['html'])
     html = self.format_html(html)
+    # Olex2 takes %...% for a phrase to translate and drops a lone %
+    html = re.sub(r'>[^<]*', lambda m: m.group(0).replace('%', '&#37;'), html)
     if entry.get('stale'):
       html += ("<br><br><font size='-1' color='%s'><i>%s</i></font>"
                % (OV.GetParam('gui.help.highlight_colour').hexadecimal, STALE_NOTE))

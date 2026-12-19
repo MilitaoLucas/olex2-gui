@@ -1,8 +1,10 @@
 # HFIX Quickmodes
+[comment]: < en-fp: 1f1f7804 >
 Dieser Bereich enthält gängige Constraints für das Setzen von Wasserstoffatomen. Steht die Maus über einem der kleinen Symbole, erscheint der SHELX-Constraint, der auf die ausgewählten Atome angewendet wird. Ein Klick auf ein Symbol startet einen Modus für genau diesen Constraint. Die Atome anklicken, auf die er angewendet werden soll, dann mit '<c>ESC</c>' den Modus beenden. Man kann auch einfach nach Auswahl eines Atoms den Code des Constraints eintippen.
 
 
-# Toolbar Hydrogen_2
+# HFIX and Bond Distances
+[comment]: < en-fp: 0fc2c844 >
 Hier lassen sich H-Atome mit eigenen X-H-Bindungslängen hinzufügen.
 
 ## A, D und HFIX
@@ -14,7 +16,8 @@ Diese Funktion stammt direkt aus der Syntax des Kristallographie-Grafikprogramms
 | `himp 0.983` | Setzt alle X-H-Bindungen der Struktur auf 0.983 &Aring;. |
 
 
-# Toolbar Hydrogen_3
+# Hydrogen Atoms and Labels
+[comment]: < en-fp: d9669858 >
 ## Wasserstoff hinzufügen
 Dieser Link setzt Wasserstoffatome in der ganzen Struktur geometrisch und belegt sie je nach Umgebung (sp<sup>2</sup>, sp<sup>3</sup> usw.) mit Constraints. Um Wasserstoffpositionen frei zu verfeinern, die Atome auswählen, an die die Wasserstoffatome gebunden sind, '<c> AFIX 0</c>' eingeben und erneut verfeinern.
 
@@ -41,6 +44,7 @@ Blendet alle Elektronendichte-Peaks (Q-Peaks) auf dem Bildschirm aus.
 
 
 # HTAB Slider
+[comment]: < en-fp: a4b549f1 >
 Die Anweisung '<c>htab</c>' analysiert die Wasserstoffbrücken der Struktur. Sie funktioniert nur, wenn allein die asymmetrische Einheit auf dem Bildschirm ist; Wasserstoffbrücken zu symmetrieäquivalenten Atomen werden trotzdem gezeigt. Die Liste der Wasserstoffbrücken, die die Kriterien der Regler unten erfüllen, erscheint im Grafikfenster.
 
 ## Abstand
@@ -51,4 +55,5 @@ Dieser Regler legt den kleinsten D-H-A-Winkel (in Grad) fest, ab dem eine Wechse
 
 
 # Hydrogen Bond Slider
+[comment]: < en-fp: 140735ec >
 Diesen Regler nach rechts schieben, um einen Modus zu starten, der mögliche Wasserstoffbrücken bei immer größeren Abständen zeigt. Ein Klick auf eine der gestrichelten "Bindungen" an einem Atom zeigt den Teil der Struktur, mit dem dieses Atom eine Wasserstoffbrücke bildet. '<c>ESC</c>' beendet den Modus.

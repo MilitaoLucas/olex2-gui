@@ -1,4 +1,5 @@
 #  Reflection File
+[comment]: < en-fp: fcbf723f >
 In Olex2 lässt sich festlegen, gegen welche Reflexdatei das Modell verfeinert wird.
 
 ## hkl-Datei
@@ -12,9 +13,8 @@ Ist dieses Feld angehakt, werden die im Menü unten erzeugten Diagramme der Refl
 
 
 # Reflection Graph
+[comment]: < en-fp: 93233e0d >
 Die Diagramme in diesem Menü helfen, Probleme bei der Strukturbestimmung zu erkennen. Manche hängen nur von den Beugungsdaten ab, andere vom Strukturmodell; der Name **Reflexstatistik** ist also nicht ganz genau.
-<br>
-<br>
 
 Im Auswahlmenü die gewünschte Diagrammart wählen und auf **go** klicken. Mehr **Bins** teilen die Reflexe in mehr Datengruppen und ergeben ein feineres Diagramm; ist **Output csv** angehakt, werden die Daten des aktuellen Diagramms als .csv-Textdatei in den Arbeitsordner geschrieben. Zeigt ein Diagramm die Auflösung auf der *x*-Achse, kann diese als 2&theta;, *d*-Wert, Quadrat des reziproken Gitterabstands *d*\*, sin(&theta;)/&lambda; oder (sin(&theta;)/&lambda;)<sup>2</sup> angegeben werden, auswählbar im Menü. Ist oben **Diagramm speichern** angehakt, wird das Diagramm als .png-Datei im Arbeitsordner gespeichert.
 
@@ -29,8 +29,6 @@ Zeigt die Intensitätsverteilung der Reflexe, die systematisch ausgelöscht sein
 
 ## Fobs-Fcalc
 Diese Auftragung von Fobs gegen Fcalc ist normalerweise eine Gerade mit Fobs etwa gleich Fcalc über den ganzen Bereich, d.h. mit einer Steigung von etwa 1 und einem Achsenabschnitt von etwa 0. Ausgelassene Reflexe erscheinen grau. Steht die Maus über einem gelben Reflex, erscheint "OMIT h k l". Ein Klick auf den Reflex fügt für ihn eine **OMIT**-Anweisung in die Instruktionsdatei ein, und er wird grau. So lässt sich ein Ausreißer aus der Verfeinerung nehmen, z.B. wenn der Reflex vom Beamstop verdeckt war. Ein Klick auf einen grauen Reflex entfernt seine **OMIT**-Anweisung und nimmt ihn wieder in die Verfeinerung auf.
-<br>
-<br>
 
 Krümmt sich der Plot bei großen Fcalc deutlich nach unten, kann eine Extinktionskorrektur nötig sein: im Bereich **Verfeinern** das Feld **EXTI** anhaken und das Modell erneut verfeinern.
 

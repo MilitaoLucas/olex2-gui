@@ -697,6 +697,8 @@ def spin_note(mult=None):
     metals = _model_metals()
   except (ValueError, TypeError):
     return ""   # no structure or no multiplicity yet
+  if mult < 1:
+    return ""   # 0: not set yet
   unpaired = mult - 1
   grey = OV.GetParam('gui.grey').hexadecimal
   if len(metals) != 1:

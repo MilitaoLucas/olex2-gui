@@ -14,21 +14,21 @@ Press '<c>Esc</c>' repeatedly, click the **Esc** link in the orange mode box, or
 Select two atoms to be "linked" in the refinement, as described below.
 
 ## Occupancies
-Clicking **Occupancies** links the occupancies of the two atoms to one another so that the individual occupancies add up to unity. This is also accomplished by the '<c> fvar sel</c>' command.
+Clicking **Occupancies** links the occupancies of the two atoms to one another so that the individual occupancies add up to unity. This is also accomplished by the '<c>fvar sel</c>' command.
 
 ## Parts and Occupancies
 The occupancies will be linked such that the individual occupancies add up to unity, as above, and the selected atoms will be added to different PARTs as well. Equivalent to the line command '<c>part -p=2 -lo sel</c>'. Here, the "-p=2" switch dictates that the atoms should be assigned to two PARTs, and "-lo" stands for "link occupancy".
 
 
-# Link Constraints
+# Link PARTs with EADP or ISOR
 Link PARTs and occupancies of selected atoms, then apply either an *EADP* constraint or an *ISOR* restraint to them.
 
 
-# Link Parts 1
+# Assign to PART
 Assign the selected atoms to the PART number in the scroll box at the end of this line.
 
 
-# Link Parts 2
+# Assign to Two PARTs
 Assign the selected atoms to two PART numbers, in order.
 
 

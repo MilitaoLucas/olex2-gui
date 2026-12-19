@@ -67,6 +67,7 @@ LEGACY_HELP_FILES = (
   'ACED/ACED.md',
   'ACEDd/ACED.md',
   'ACED7d/ACED.md',
+  'DispRadial/DispRadial.md',
   'FragmentDB/fragmentdb.md',
   'NoSpherA2/harp.md',
   'PluginLib/plugin-DrawPlus/drawplus.md',

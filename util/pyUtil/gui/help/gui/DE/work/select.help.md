@@ -1,5 +1,5 @@
-# Select-Atoms-help
 # Select Atoms
+[comment]: < en-fp: fa7bca4a >
 Dieses Menü bietet mehrere, unterschiedlich gezielte Möglichkeiten, Atome auszuwählen oder die Auswahl aufzuheben. Mit '<c>ESC</c>' wird jederzeit die gesamte Auswahl aufgehoben.
 
 ## Exklusiv
@@ -20,6 +20,7 @@ Fügt alle Atome des angeklickten Elements zur Auswahl hinzu.
 
 
 # Selections
+[comment]: < en-fp: 8dc8e3fa >
 Sind Atome und/oder Bindungen ausgewählt, lösen die folgenden Links bestimmte Aktionen aus:
 
 ## Invertieren
@@ -35,11 +36,11 @@ Sind Atome und/oder Bindungen ausgewählt, lösen die folgenden Links bestimmte 
 |`selback`| Wählt die zuvor ausgewählten Atome erneut aus. |
 
 
-# Select-Criteria-help
 # Select Criteria
+[comment]: < en-fp: 88e6c000 >
 Um Atome nach ihrem Uiso-Wert auszuwählen, im Auswahlmenü den Operator **>**, **<** oder **=** wählen und einen Uiso-Wert in das Feld eintragen. Ein Klick auf **Auswählen** wählt dann nur die Atome aus, die dieses Kriterium erfüllen.
 
 
-# Select-Rings-help
 # Select Rings
+[comment]: < en-fp: 7a0e0d2e >
 Wählt alle Ringe des angegebenen Typs in der Struktur aus, z.B. C6, C5N, C5 oder C5O. Andere Ringe lassen sich direkt in das Auswahlmenü eintippen: C3N2 findet z.B. alle Fünfringe aus drei Kohlenstoff- und zwei Stickstoffatomen (Imidazole und Pyrazole). Ein Klick außerhalb des Menüs hebt den angegebenen Ring hervor. (Die Links **Phenyl** und **Pyridin** sind als Abkürzung gedacht.)

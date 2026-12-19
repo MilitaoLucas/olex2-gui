@@ -1,5 +1,5 @@
-# refinement-indicators-help
 # Refinement Indicators
+[comment]: < en-fp: 62139f0c >
 Diese Tabelle fasst die wichtigsten Angaben zu den Beugungsdaten und zur Qualität der Verfeinerung zusammen. Liegt einer dieser Standardindikatoren außerhalb des üblichen Bereichs, wird er rot hervorgehoben. Obwohl dieser Bereich **Verfeinerungsindikatoren** heißt, betreffen einige Angaben (z.B. die verschiedenen Reflexzahlen) eigentlich nur die Beugungsdaten.
 
 ## R1 (F<sub>o</sub>>4&sigma;(F<sub>o</sub>))

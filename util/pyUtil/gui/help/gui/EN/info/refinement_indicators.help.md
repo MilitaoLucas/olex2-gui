@@ -1,6 +1,5 @@
-# refinement-indicators-help
 # Refinement Indicators
-This table summarizes the most important information about the diffraction data and the quality of the refinement. If any of these standard indicators are outside the accepted range, they will be highlighted in red. Although this tool tab is called **Refinement Indicators**, some of the information displayed here (e.g., the various numbers of reflections) is actually solely related to the diffraction data.
+This table summarises the most important information about the diffraction data and the quality of the refinement. If any of these standard indicators are outside the accepted range, they will be highlighted in red. Although this tool tab is called **Refinement Indicators**, some of the information displayed here (e.g., the various numbers of reflections) is actually solely related to the diffraction data.
 
 ## R1 (F<sub>o</sub>>4&sigma;(F<sub>o</sub>))
 **R1 (F<sub>o</sub>>4&sigma;(F<sub>o</sub>))** is the *R* factor calculated using only the strongest reflections, i.e., those with *F*<sub>o</sub> greater than 4&sigma;(*F*<sub>o</sub>).
@@ -12,7 +11,7 @@ This table summarizes the most important information about the diffraction data 
 **wR2** is a weighted *R* factor based on all reflections, used to track the progress of refinement.
 
 ## GooF
-Goodness of Fit, a calculated parameter used to optimize the weighting scheme during refinement (a weighting scheme producing a **GooF** close to unity is desirable).
+Goodness of Fit, a calculated parameter used to optimise the weighting scheme during refinement (a weighting scheme producing a **GooF** close to unity is desirable).
 
 ## Highest peak
 Gives the height of the largest residual electron density peak.

@@ -40,6 +40,9 @@ Since 2012, updated versions of ShelXL have been released periodically by George
 ## Methods for ShelXL
 LS stands for full matrix Least Squares refinement (most suited for small molecule structures). CGLS refers to conjugate gradient least squares refinement (faster than LS when the number of parameters is large, and therefore most suited for early stages of macromolecular structure refinement).
 
+## Client
+When ticked, the refinement runs in a second Olex2 without a window, which is started when it is needed and closes itself after five minutes without work. Its output appears in the console as usual, and the result is loaded at the end. The **Threads** box is then a percentage of the processors instead of a number.
+
 ## Cycles
 This sets the maximum number of refinement cycles for olex2.refine; if the refinement converges earlier, the refinement process will stop automatically. For other refinement programs such as ShelXL, this is the actual number of refinement cycles that will be carried out, regardless of convergence.
 
@@ -67,7 +70,7 @@ Olex2 can also handle file formats such as .raw and others.
 All refinement programs will suggest a suitable weighting scheme. Clicking on the coloured numbers on this line applies the suggested weighting scheme to the data. By ticking the **Weight** box, Olex2 will automatically update the weights to the suggested values after each refinement cycle. (In practice, this reduces to simply ticking the **Weight** box after the model has settled and running additional cycles of refinement until the numbers in the **Weight** boxes turn green.)
 
 ## Extinction Correction
-Extinction is a physical phenomenon affecting the intensity of reflections and can result in certain reflections being systematically absent under certain conditions during the diffraction experiment. The **EXTI** parameter is designed to account for the intensity changes associated with extinction. The method used is a compromise to account for both primary and secondary extinction. In general, this correction should not be included in refinement until all of the non-hydrogen atoms have been located. Depending on the structural problem, either the **EXTI** or the **SWAT** box (see below) can be ticked, but not both. (In practice, first click on the **percent sign** next to R1 at top to display the Fobs vs Fcalc graph, and if it shows visible downward curvature at high Fcalc, tick the **EXTI** tickbox and run additional cycles of refinement until convergence is reached.)
+Extinction is a physical phenomenon affecting the intensity of reflections and makes strong reflections, mainly those at low angles, weaker than they should be. The **EXTI** parameter is designed to account for the intensity changes associated with extinction. The method used is a compromise to account for both primary and secondary extinction. In general, this correction should not be included in refinement until all of the non-hydrogen atoms have been located. Depending on the structural problem, either the **EXTI** or the **SWAT** box (see below) can be ticked, but not both. (In practice, first click on the **percent sign** next to R1 at top to display the Fobs vs Fcalc graph, and if it shows visible downward curvature at high Fcalc, tick the **EXTI** tickbox and run additional cycles of refinement until convergence is reached.)
 
 ## SWAT
 This is a method for dealing with diffuse solvent regions (usually water in macromolecular structures), by introducing two refinable parameters, *g* and *U*. Either **EXTI** or **SWAT** can be used, depending on the nature of the structural problem, but not both at once.
@@ -78,17 +81,13 @@ From the drop-down menu, select **No ACTA** to omit writing a CIF file, **ACTA N
 
 # Refinement Masks
 In some structures, solvent disorder can be so severe that modelling this disorder using atomic sites (i.e., discrete, partially occupied atoms) is neither possible nor sensible. In these cases, it is better not to even attempt to model the disordered region, but simply to leave the measured electron density in place. This solvent masking technique requires the calculation of the area to be excluded from the refinement - and defining *that* depends on the structure at hand.
-<br>
-<br>
 
 Watch the video! URL[https://youtu.be/3jC2CVqSkgc,YOUTUBE]
-<br>
-<br>
 
 The implementation of solvent masking in Olex2 is based on the **BYPASS** paper by P. van der Sluis and A. L. Spek. URL[https://doi.org/10.1107/S0108767389011189,PAPER]
 
 ## Use solvent mask
-Ticking this box includes in the refinement a solvent contribution to the structure factors as the discrete Fourier transform of the electron density in the solvent area. The solvent mask is a region occupied by disordered solvent. It can be calculated and displayed under **Tools** > **Maps** > **Masks** (select **wire** in the drop-down menu under **View** in the **Maps** tool tab). With olex2.refine, the solvent contribution is added internally to that calculated from the ordered part, whereas with ShelXL the solvent contribution is subtracted from the observed data and a modified hkl file is passed to the external refinement program.
+Ticking this box includes in the refinement a solvent contribution to the structure factors as the discrete Fourier transform of the electron density in the solvent area. The solvent mask is a region occupied by disordered solvent. It can be calculated and displayed under **Tools** > **Maps** > **Masks** (select **wire** in the drop-down menu under **View** in the **Maps** tool tab). With olex2.refine, the solvent contribution is added internally to that calculated from the ordered part, whereas with ShelXL it is written to a .fab file, which ShelXL reads with the *ABIN* instruction. The reflection file is not changed.
 
 ## Program
 **Olex2** computes the mask from a difference map (smtbx.masks) and refines the solvent contribution with the model. **Platon** runs SQUEEZE and refines against the modified reflection file it writes. **Flat** uses the flat bulk-solvent model: a constant density in the solvent region, scaled together with the model; it has its own *solvent r* / *shrink r* pair, with defaults 1.1 and 0.9 &Aring; (the macromolecular values), shown in place of *trunc.* when Flat is chosen.
@@ -108,8 +107,6 @@ The truncation radius. This value is used to define a more close-fitting solvent
 
 # Masking Info
 This is where information about the contents of the masked region is displayed. For each solvent void, the table displays its volume in &Aring;<sup>3</sup> and the number of electrons it contains. When using a solvent mask, it is best practice after refinement is complete to enter the estimated contents of the void(s) in this table for inclusion in the CIF file. This is done by clicking the **Edit** button under **Content/Asymmetric Unit** in the table and typing in the number and name of the solvent molecules present in the void(s), e.g., '1/2 toluene' or 'CH2Cl2'.
-<br>
-<br>
 
 Once the void contents have been entered, Olex2 will calculate the number of electrons for the contents and if there is a close match with the number of electrons in the actual contents, both **e<sup>-</sup>** numbers will turn green. A panel will appear containing the **Formula** and **Moiety** chemical formulas, as well as another **Edit** button for editing any information that is to be included in the CIF file. Sample explanatory text for the solvent masking process for the structure is provided in the **Use & Edit** panel. This text should be edited as necessary and included in the *edit_mask_special_details* section of the CIF file.
 

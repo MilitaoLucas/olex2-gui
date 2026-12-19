@@ -2,21 +2,21 @@
 This tool tab contains common constraints relevant to hydrogen atom placement. Hover over each little symbol to display the ShelX constraint that will be applied to the selected atom(s). When one of the symbols is clicked, Olex2 will enter a mode for the application of that particular constraint. Click on the atom(s) to which the constraint is to be applied, then press '<c>ESC</c>' to exit the mode. It is also possible simply to type the code for the constraint after selecting an atom.
 
 
-# Toolbar Hydrogen_2
+# HFIX and Bond Distances
 This tool tab provides methods of adding H atoms to the structure with custom X-H bond distances.
 
 ## A, D, and HFIX
 Type the desired AFIX code into the **A** box, the desired X-H bond length (in &Aring;) into the **D** box, and click **HFIX**. This will enter a mode in which this constraint is applied to any atom(s) clicked (hydrogen atoms will be placed geometrically on the clicked atoms). Press '<c>ESC</c>' to exit the mode.
 
 ## H 'Improve'
-This feature is taken straight from the syntax of the crystallography graphics program XP. The distances provided in the **HIMP** drop-down menu are typical X-H bond distances observed by neutron diffraction. Selecting a bond distance from this menu enters a mode for assigning this bond distance to X-H bonds. Alternatively, typing a value into the **HIMP** box and pressing '<c> TAB</c>' also enters the mode. Once in the mode, clicking a hydrogen atom will move it along its X-H bond axis to the distance specified in the **HIMP** box.
+This feature is taken straight from the syntax of the crystallography graphics program XP. The distances provided in the **HIMP** drop-down menu are typical X-H bond distances observed by neutron diffraction. Selecting a bond distance from this menu enters a mode for assigning this bond distance to X-H bonds. Alternatively, typing a value into the **HIMP** box and pressing '<c>TAB</c>' also enters the mode. Once in the mode, clicking a hydrogen atom will move it along its X-H bond axis to the distance specified in the **HIMP** box.
 
 | `himp 0.983` | This will set all X-H bonds in the structure to 0.983 &Aring;. |
 
 
-# Toolbar Hydrogen_3
+# Hydrogen Atoms and Labels
 ## Add Hydrogen
-Clicking this link will place hydrogen atoms geometrically throughout the structure and constrain them according to their respective environments (sp<sup>2</sup>, sp<sup>3</sup>, etc.). To refine any hydrogen atom positions freely, select the atom(s) to which the hydrogens are bonded, type '<c> AFIX 0</c>', then refine again.
+Clicking this link will place hydrogen atoms geometrically throughout the structure and constrain them according to their respective environments (sp<sup>2</sup>, sp<sup>3</sup>, etc.). To refine any hydrogen atom positions freely, select the atom(s) to which the hydrogens are bonded, type '<c>AFIX 0</c>', then refine again.
 
 ## H Labels
 Will display the names of all atoms, including hydrogen atoms.

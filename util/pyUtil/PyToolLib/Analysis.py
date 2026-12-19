@@ -4204,7 +4204,7 @@ def makeReflectionGraphGui():
      'manage': 'manage',
      'readonly': 'readonly',
      # room for the Go button only when there is one; else up to the right edge of the row
-     'width': '$math.eval(html.clientwidth(self)-%d)' % (int(38 * f) + (go_width + 4 if gui_d['make_graph_button'] else 0)),
+     'width': '$math.eval(html.clientwidth(self)-%d)' % (int(82 * f) + (go_width + 4 if gui_d['make_graph_button'] else 0)),
      'readonly': 'readonly',
        }
   gui_d['graph_chooser']=htmlTools.make_combo_text_box(d)

@@ -37,14 +37,11 @@ The expected chemical composition for the structure. The presence of heavy atoms
 The closely related parameter *Z*' (*Z* prime) denotes the number of formula units in the asymmetric unit.
 
 
-# Space-Group-help
 # Space Group
 The space group is usually determined during data acquisition and processing.
 
 ## Suggest SG
 | `sg` | Olex2 can also determine the space group. Click **Suggest SG** and the most likely choices will appear in the drop-down menu on the right. Type 'text', if necessary, to open a text file containing the full output of the space group likelihood analysis. Select a space group from the drop-down menu before proceeding to refinement. |
-<br>
-<br>
 
 It is also possible to type a space group directly into the menu box on this line. Click anywhere outside the box to ready the structure for solution in the specified space group.
 
@@ -52,21 +49,13 @@ It is also possible to type a space group directly into the menu box on this lin
 # Solution Settings Extra
 Some solution programs may have associated extra settings not available through the GUI; these extra settings may be specified here.
 
-# CF
+# Charge Flipping Options
 There are several variables whose settings can influence the Charge Flipping solution:
-<br>
-<br>
 
 AMPT - Charge flipping can be done on F, E, or quasi-E.
-<br>
-<br>
 
-MAPT - Maximum number of attempts to find a Phase Transition 
-<br>
-<br>
+MAPT - Maximum number of attempts to find a Phase Transition
 
-MACM - Maximum number of attempts to get a sharp Correlation Map 
-<br>
-<br>
+MACM - Maximum number of attempts to get a sharp Correlation Map
 
 MASI - Maximum number of Solving Iterations 

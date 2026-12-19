@@ -1,4 +1,5 @@
 # Olex2 Restraints and Constraints
+[comment]: < en-fp: e61a639f >
 Eine Liste der Restraints und Constraints, die es nur in Olex2 gibt. Sie lassen sich mit dem Verfeinerungsprogramm olex2.refine verwenden.
 
 ## RRINGS

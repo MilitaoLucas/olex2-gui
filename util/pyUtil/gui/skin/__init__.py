@@ -208,6 +208,22 @@ def rebuild_stale_gui_images(skin):
   if OlexVFS.read_from_olex('gui_image_key.txt') != gui_image_key.encode():
     skin.change_skin(OV.GetParam('gui.skin.name', 'default'), internal_change=True)
 
+# Info tables of the loaded structure that Olex2 writes only when a file is
+# loaded or refined; the value is their persistence (OlexVFS.write_to_olex)
+_KEPT_FILES = {'recent_files.htm': 2, 'badrefs.htm': 1, 'refinedata.htm': 1,
+               'solution-settings-extra.htm': 1, 'refinement-settings-extra.htm': 1}
+
+def _read_kept_files():
+  return {name: OlexVFS.read_from_olex(name) for name in _KEPT_FILES
+          if olx.fs.Exists(name) == 'true'}
+
+def _write_kept_files(kept):
+  """Put back what olx.fs.Clear took (change_skin)."""
+  for name, data in kept.items():
+    OlexVFS.write_to_olex(name, data, _KEPT_FILES[name])
+  if OV.HasGUI() and olx.IsFileLoaded() == 'true':
+    olx.UpdateQPeakTable()  # qpeaks.htm
+
 def store_gui_image_key():
   # The images in global.odb are now drawn from the current skin, scale and
   # width: record that, not the key worked out at start-up, or the next start
@@ -427,7 +443,9 @@ class Skin():
         OV.SetParam('gui.skin.extension', toks[1])
         deal_with_gui_phil('load')
 
+    kept = _read_kept_files()
     olx.fs.Clear()
+    _write_kept_files(kept)
     OlexVFS.write_to_olex('logo1_txt.htm', " ", 2)
     if gui_image_key:
       OlexVFS.write_to_olex('gui_image_key.txt', gui_image_key, 2)

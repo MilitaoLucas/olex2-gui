@@ -1,5 +1,5 @@
-# Reflection-Statistics-Summary-help
 # Reflection Statistics Summary
+[comment]: < en-fp: bb17d567 >
 Diese Tabelle fasst die wichtigsten Kennzahlen für die Qualität der Beugungsdaten zusammen, gegen die verfeinert wird. Sie hängen weder vom Strukturmodell noch von der Verfeinerung ab.
 
 ## TotalReflections

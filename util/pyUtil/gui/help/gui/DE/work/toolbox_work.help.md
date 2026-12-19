@@ -1,4 +1,5 @@
 # toolbox work-target
+[comment]: < en-fp: 8ea59b85 >
 Eine Sammlung nützlicher Tools
 - Alle Peaks zu Kohlenstoff machen
 - Atome verschieben
@@ -8,66 +9,82 @@ Eine Sammlung nützlicher Tools
 - Fehlordnungs-Tools
 
 # change_element-target
+[comment]: < en-fp: 0dfdc984 >
 Atomtypen ändern in&nbsp;
 
 
 # anis-target
+[comment]: < en-fp: 0d57cc32 >
 Ausgewählte Atome anisotrop machen. Ist nichts ausgewählt, werden alle Atome umgewandelt.
 
 
 # isot-target
+[comment]: < en-fp: 4ec125d4 >
 Ausgewählte Atome isotrop machen. Ist nichts ausgewählt, werden alle Atome umgewandelt.
 
 
 # QC-target
+[comment]: < en-fp: 97b28b59 >
 Alle Q-Peaks in C umwandeln
 
 
 # QH-target
+[comment]: < en-fp: 603b341e >
 Alle Q-Peaks in H umwandeln
 
 
 # tidy-target
+[comment]: < en-fp: 14aa84b7 >
 Die Struktur aufräumen. Nur am Anfang der Verfeinerung empfohlen!
 
 
 # killH-target
+[comment]: < en-fp: bd61f28e >
 Löscht alle H-Atome aus dem Modell. Rückgängig mit CTRL+Z.
 
 
 # Q-target
+[comment]: < en-fp: b740fbd4 >
 Zwischen drei Zuständen umschalten: Q-Peaks anzeigen, Q-Peaks mit Bindungen anzeigen oder Q-Peaks ausblenden
 
 
 # H-target
+[comment]: < en-fp: dcc41d90 >
 Zwischen drei Zuständen umschalten: Wasserstoffatome anzeigen, Wasserstoffatome mit Wasserstoffbrücken anzeigen oder Wasserstoffatome ausblenden
 
 
 # center-target
+[comment]: < en-fp: c1a86f4e >
 Die Struktur auf dem Bildschirm zentrieren und die Vergrößerung anpassen
 
 
 # ok-target
+[comment]: < en-fp: 20048e93 >
 Die chemische Formel an das Modell anpassen. Der Wert von Z' wird berücksichtigt, also prüfen!
 
 
 # disorder tools-target
+[comment]: < en-fp: 69d1a332 >
 Tools für fehlgeordnete Strukturen
 
 
 # peak & Uiso sliders-target
+[comment]: < en-fp: ab3f3df4 >
 Regler zur Auswahl von Q-Peaks und Atomen
 
 
 # growing-target
+[comment]: < en-fp: 95631346 >
 Die Struktur auf dem Bildschirm vervollständigen
 
 
 # finishing-target
+[comment]: < en-fp: c1abb6fe >
 Tools zum schnellen Sortieren der Atome und Erstellen von Bildern
 
 
 # Labels
+[comment]: < en-fp: 141ada6e >
 Die Beschriftungen in der Modellanzeige lassen sich anpassen. Trifft eine Eigenschaft auf kein Atom zu, erscheint keine Beschriftung; wird z.B. '<c>labels -o</c>' (siehe unten) eingegeben und alle Atome haben die Besetzung 1, wird kein Atom beschriftet.
 
 | `help labels` | Zeigt alle Optionen des Befehls '<c>labels</c>'. |
@@ -85,7 +102,7 @@ Die Beschriftungen in der Modellanzeige lassen sich anpassen. Trifft eine Eigens
 | `labels -p` | Zeigt die PART-Nummern aller Atome, die nicht in PART 0 sind. |
 
 ### Kopplungscode
-| `labels -lo` | Sind die Besetzungen von Atomen gekoppelt, erscheinen ihre Kopplungscodes (FVAR 21/-21 in der Sprache von ShelXL). |
+| `labels -v` | Sind die Besetzungen von Atomen gekoppelt, erscheinen ihre Kopplungscodes (FVAR 21/-21 in der Sprache von ShelXL). |
 
 ### Fixierte Parameter
 | `labels -f` | Beschriftet alle Atome mit fixierter Besetzung, gleich welchen Wert die Besetzung hat. |
@@ -121,7 +138,8 @@ Ist dieses Feld angehakt, werden *nach* einer Wahl im Auswahlmenü **Atomnamen**
 Blendet die Beschriftungen von Atomen und Q-Peaks aus. Auch andere Beschriftungen (z.B. Besetzungen, AFIX-Codes) werden abgeschaltet. '<c>F3</c>' schaltet die Beschriftungen von Atomen und Q-Peaks ein und aus.
 
 
-# Toolbar Model
+# Model Building Toolbar
+[comment]: < en-fp: 18c39a0c >
 Drei grundlegende Tools für den Modellbau.
 
 ## Atomtypen zuweisen
@@ -160,6 +178,7 @@ Die Kugel-Schaltfläche macht die ausgewählten Atome isotrop. Ist nichts ausgew
 
 
 # Quicktools
+[comment]: < en-fp: d3c09e01 >
 Weitere nützliche Tools für den Modellbau.
 
 ## Typ und Anzeige von Atomen ändern
@@ -184,6 +203,7 @@ Weitere nützliche Tools für den Modellbau.
 
 
 # Electron Density Quick Maps
+[comment]: < en-fp: 18fbab62 >
 Dieser Bereich bietet die Berechnung verschiedener Elektronendichtekarten, die sich mit den Tools hier in verschiedenen 2D- oder 3D-Formen darstellen lassen. Nähert sich das **Niveau** (siehe Hilfe zum Bereich **Maps**) null, werden die Karten allerdings sehr unübersichtlich und langsam, daher zeigt Olex2 diese Bereiche nicht.
 
 ## Verfügbare Karten
@@ -216,10 +236,12 @@ Schaltet die Anzeige der gewählten Karte aus.
 
 
 # Disorder Tools
+[comment]: < en-fp: b136b5c9 >
 Äußerst nützliche Befehle für kristallographische Fehlordnung.
 
 
 # PART Links
+[comment]: < en-fp: 64a36dc7 >
 Tools, um ausgewählte PARTs der Struktur anzuzeigen. Die entsprechenden Befehle sind ebenfalls sehr nützlich:
 
 | `showp 0 1` | Zeigt alle Atome ohne bestimmten PART (also in PART 0) und alle Atome in PART 1. |
@@ -231,20 +253,12 @@ Tools, um ausgewählte PARTs der Struktur anzuzeigen. Die entsprechenden Befehle
 | `showp` | Zeigt alle Atome aller PARTs. |
 
 | `sel part 1` | Wählt alle Atome in PART 1 aus. |
-<br>
-<br>
 
 Für jeden PART der Struktur gibt es eine Schaltfläche **0&#124;n**: zuerst die positiven PARTs, dann die negativen (spezielle Lagen), z.B. **0&#124;1**, **0&#124;2**, **0&#124;-1**. Ein Klick zeigt PART 0 zusammen mit diesem PART.
-<br>
-<br>
 
 Ist beim Klick auf eine Schaltfläche **0&#124;n** das Feld **Sel** angehakt, werden die Atome dieses PARTs in der Anzeige ausgewählt. Ist **Col** angehakt, erhält jeder PART eine eigene Farbe, und die Schaltflächen zeigen dieselben Farben (siehe **PART-Farben**). Ist **Unique** angehakt, erscheint eine Liste der unabhängigen Atome der Struktur in der Ausgabe. Die Atome werden mit der im Auswahlmenü gewählten Größe markiert: **Occupancy** zeigt die Besetzung teilweise besetzter Lagen als Dezimalzahl, **Chem Occ.** die chemische Besetzung jeder teilweise besetzten Lage, **Link-Code** den Kopplungscode gekoppelter Besetzungen im SHELX-Format, **PART No** die PART-Nummern ungleich null und **Labels** die Atomnamen.
-<br>
-<br>
 
 Besonders nützlich ist hier die Pfeiltaste **NACH OBEN**, um zuletzt eingegebene Befehle zu wiederholen!
-<br>
-<br>
 
 Verwendet die Struktur mehr PARTs als nötig (z.B. 1/2, 3/4, 5/6 für Fehlordnungen, die sich nie berühren), kann die Schaltfläche **Sanitise** neben den freien Variablen sie neu nummerieren; siehe die Hilfe zur Zeile der freien Variablen.
 
@@ -262,63 +276,47 @@ Ist **Col** angehakt, erhält jeder PART eine eigene Farbe, in der 3D-Ansicht un
 | `spy.part_palette berry` | **Berry**, Ton in Ton: Himbeere, Pflaume, Rosé, Violett. |
 
 | `spy.part_palette earth` | **Earth**, Ton in Ton und ruhig: Sand, Salbei, Ton, Oliv. Gut für Abbildungen, die gedruckt werden. |
-<br>
-<br>
 
 Alle Paletten folgen denselben Regeln:
 - Die beiden PARTs eines Paars (1/2, 3/4, ...) unterscheiden sich in Helligkeit und Farbe, sodass sie auch im Graudruck und von Farbenblinden unterschieden werden können.
 - Kein PART sieht aus wie die Atome um ihn herum: Kohlenstoff grau, Wasserstoff weiß, Stickstoff blau, Sauerstoff rot.
 - Ein negativer PART sieht nie aus wie der positive PART derselben Nummer.
-<br>
-<br>
 
 Die Ton-in-Ton-Paletten sind ruhig und wirken gut in Abbildungen, ihre Paare sind aber absichtlich ähnlich; sie passen daher zu Strukturen mit ein oder zwei PART-Paaren. Bei mehr PARTs **Contrast** verwenden.
 
 
 # Free Variables
+[comment]: < en-fp: 18ff99a6 >
 Diese Zeile zeigt die freien Variablen des Modells (**FVAR** in SHELX): **2:** ist die zweite freie Variable usw. (die erste ist der Gesamt-Skalenfaktor). Eine freie Variable koppelt meist die Besetzungen der beiden PARTs einer Fehlordnung so, dass ihre Summe 1 ist: Atome in einem PART verweisen auf sie als '21' (Besetzung = FV 2), Atome im anderen als '-21' (Besetzung = 1 - FV 2).
 
 ## Sanitise
 Eine Schaltfläche **Sanitise** erscheint, wenn sich das Modell aufräumen lässt: wenn freie Variablen denselben Wert haben, wenn eine das Komplement einer anderen ist (z.B. 0.8 und 0.2: nur die Reihenfolge der PARTs ist verschieden) oder wenn andere PARTs als 1/2 verwendet werden. Das aktuelle Modell wird zuerst in die Datei geschrieben und als Sicherung im Ordner **olex2** der Struktur aufbewahrt (*name*_before_sanitise_1.res, dann _2 ...); dann folgen zwei Fenster.
-<br>
-<br>
 
 **Freie Variablen.** Variablen, die innerhalb von 0.03 übereinstimmen, erscheinen als Gruppe, jede mit ihrem Wert und ihrer Verwendung (Residuum, PARTs, Zahl der Atome). Die anhaken, die eine einzige Variable werden sollen; die niedrigste angehakte Nummer bleibt, und bei einem Komplement wechselt das Vorzeichen seiner Verweise ('81' wird zu '-21'). Variablen, die kein Atom verwendet, werden entfernt, die übrigen neu nummeriert. Um eine Gruppe als zwei getrennte Paare zusammenzuführen, ein Paar anhaken und dann für das andere erneut **Sanitise** drücken.
-<br>
-<br>
 
 Ähnliche Werte beweisen nicht, dass zwei Fehlordnungen gekoppelt sind: das Zusammenführen besagt, dass sie sich gemeinsam bewegen, und das kann R1 nicht zeigen. Nur zusammenführen, wo es chemisch sinnvoll ist; z.B. Variablen verschiedener Moleküle abhaken, wenn deren Fehlordnungen unabhängig sind.
-<br>
-<br>
 
 **PARTs.** Jedem Fehlordnungspaar wird PART 1/2 angeboten (der PART mit dem positiven Verweis wird 1). Zwei Paare können nur dann dieselben PART-Nummern teilen, wenn ihre Atome nicht miteinander binden würden, denn Atome binden innerhalb desselben PARTs; wo sie es würden, behält oder erhält das Paar die nächsten freien Nummern, 3/4, und das Fenster sagt, warum. Ein Paar abhaken, um es so zu lassen, wie es ist. **Leave PARTs** übernimmt die Änderungen der freien Variablen ohne Neunummerierung.
-<br>
-<br>
 
 Unverändert bleiben: PART 0, negative PARTs, PARTs mit fixierter Besetzung, in *BIND* genannte PARTs und freie Variablen, die außerhalb von Besetzungen verwendet werden (in Koordinaten, U-Werten, *DFIX*, *SUMP* ...). Nach **Sanitise** verfeinern.
 
 
 # Fit and Split Group
+[comment]: < en-fp: 4a32d151 >
 Die Tools *Anpassen* und *Aufteilen* wirken auf ein oder mehrere ausgewählte Atome. Ein Atom (oder eine Atomgruppe) *anpassen* heißt, es an eine gewünschte Stelle im Modell zu verschieben. Ein Atom (oder eine Gruppe) *aufteilen* heißt, es durch ein Duplikat in zwei Teile zu teilen, das dann an eine gewünschte Stelle verschoben werden kann, z.B. um eine Fehlordnung zu modellieren.
 
 ## Ein Atom anpassen oder aufteilen
 Ein Atom mit links anklicken, um es hervorzuheben. Zum *Anpassen* die Schaltfläche **Anpassen** anklicken. Die Farbe des Atoms ändert sich. Dann mit gedrückter '<c>UMSCHALTTASTE</c>' das Atom mit der linken Maustaste an die gewünschte Stelle ziehen. '<c>ESC</c>' beendet den Modus **Anpassen/Aufteilen**; das *angepasste* Atom bleibt an seiner neuen Stelle.
-<br>
-<br>
 
 Zum *Aufteilen* in zwei Atome die Schaltfläche **Aufteilen** anklicken. Die Farbe des Atoms ändert sich wie zuvor, beim Ziehen mit gedrückter '<c>UMSCHALTTASTE</c>' bewegt sich aber nur EINES der beiden durch **Aufteilen** erzeugten Atome (das andere lässt sich wie oben mit einem eigenen **Anpassen** verschieben). Die Besetzungen der beiden Atome sind gekoppelt, und die Atome haben nun verschiedene PART-Nummern. '<c>ESC</c>' beendet den Modus **Anpassen/Aufteilen**; das verschobene Atom bleibt an seiner Stelle.
 
 ## Zwei Atome anpassen oder aufteilen
 Zwei Atome auswählen und dann **Anpassen** oder **Aufteilen** anklicken. **Aufteilen** erzeugt ein Duplikat-Paar, **Anpassen** nicht. Die Farbe der Atome ändert sich. Die Atome mit gedrückter '<c>UMSCHALTTASTE</c>' mit der Maus ziehen, um sie gemeinsam an die gewünschte Stelle zu verschieben.
-<br>
-<br>
 
 Um die Atome um ihren Mittelpunkt zu drehen statt sie zu verschieben, beim Ziehen die '<c>CTRL</c>'-Taste gedrückt halten. '<c>ESC</c>' beendet den Modus **Anpassen/Aufteilen**; das verschobene Atompaar bleibt an seiner Stelle.
 
 ## Drei oder mehr Atome anpassen oder aufteilen
 Drei oder mehr Atome auswählen und dann **Anpassen** oder **Aufteilen** anklicken. Wie zuvor erzeugt **Aufteilen** eine Duplikat-Gruppe, **Anpassen** nicht, und die Atome ändern ihre Farbe. Die ganze Gruppe lässt sich mit gedrückter '<c>UMSCHALTTASTE</c>' an jede gewünschte Stelle ziehen (oder mit gedrückter '<c>CTRL</c>'-Taste drehen).
-<br>
-<br>
 
 Die Gruppe lässt sich auch um eine ihrer Bindungen drehen. Dazu zuerst die Bindung, um die gedreht werden soll, mit einem *Rechtsklick* *aktivieren*. Dann dreht Ziehen mit gedrückter '<c>CTRL</c>'-Taste die Gruppe um diese aktivierte Bindung. '<c>ESC</c>' beendet den Modus; verschobene Atome bleiben an ihren neuen Stellen.
 
@@ -336,36 +334,39 @@ Wie oben, nur werden beim Aufteilen einer Gruppe die Restraints *SAME* und *RIGU
 
 
 # Peak & Uiso Sliders
+[comment]: < en-fp: 190c28cd >
 Tools, um Q-Peaks und Atome nach ihren Eigenschaften auszuwählen.
 
 
 # Electron Density Peak Slider
+[comment]: < en-fp: 0b4a838f >
 Mit diesem Tool lassen sich Q-Peaks nach ihrer Intensität auswählen.
-<br>
-<br>
 
 Von der Mitte der Skala bei 100 ausgehend den Regler **Peaks** nach *links* schieben, um zuerst die schwächsten Q-Peaks auszublenden, oder nach *rechts*, um zuerst die stärksten auszublenden. Befehle nach dem Filtern wirken nur auf die noch sichtbaren Peaks. So macht der Befehl '<c>name $Q C</c>' alle sichtbaren Q-Peaks zu Kohlenstoff, und **Auswählen** oder **Löschen** wählt die Peaks aus bzw. löscht sie.
 
 
 # Uiso Select Slider
+[comment]: < en-fp: 65f3d16a >
 Mit diesem Tool lassen sich Atome nach ihrem Uiso-Wert auswählen.
 
 ## Nach RECHTS schieben
 Von der Mitte der Skala ausgehend den Uiso-Regler nach *rechts* schieben, um Atome auszuwählen, deren Uiso-Wert *größer* ist als der Wert neben dem Regler.
 
-| `sel atoms where xatom.uiso < 0.02` | Wählt alle Atome mit einem Uiso-Wert kleiner als 0.02 aus. |
+| `sel atoms where xatom.uiso > 0.04` | Wählt alle Atome mit einem Uiso-Wert größer als 0.04 aus. |
 
 ## Nach LINKS schieben
 Von der Mitte der Skala ausgehend den Uiso-Regler nach **links** schieben, um Atome auszuwählen, deren Uiso-Wert KLEINER ist als der Wert neben dem Regler.
 
-| `sel atoms where xatom.uiso > 0.04` | Wählt alle Atome mit einem Uiso-Wert größer als 0.04 aus. |
+| `sel atoms where xatom.uiso < 0.02` | Wählt alle Atome mit einem Uiso-Wert kleiner als 0.02 aus. |
 
 
 # Growing
+[comment]: < en-fp: 8d062f4c >
 Olex2 zeigt standardmäßig die asymmetrische Einheit. Dieser Bereich bietet sehr mächtige Techniken, um ein Strukturmodell auf dem Bildschirm genau wie gewünscht "zusammenzusetzen". Danach lässt sich das Modell in Olex2 beliebig oft verfeinern, ohne diese Anordnung aufzulösen.
 
 
 # Grow
+[comment]: < en-fp: 270f830b >
 ## Vervollständigen
 *Vervollständigen* steht hier allgemein dafür, dem Modell auf dem Bildschirm systematisch Atome hinzuzufügen, z.B. symmetrieäquivalente Atome, um ein ganzes Molekül zu zeigen, wenn die asymmetrische Einheit wegen *Z*' < 1 nur einen Teil davon zeigt.
 
@@ -381,9 +382,6 @@ Olex2 zeigt standardmäßig die asymmetrische Einheit. Dieser Bereich bietet seh
 ### Asymmetrische Einheit
 | `fuse` | Entfernt alle symmetrieäquivalenten Atome und zeigt die asymmetrische Einheit. Einer der wichtigsten Befehle in Olex2. |
 
-### Angezeigte Vervollständigungsbindungen ausführen
-| `grow -b` | Zeigt in einem Vervollständigungsmodus die anklickbaren "Bindungen" (siehe **Modus Vervollständigen** unten). Ein Klick auf eine dieser Bindungen vervollständigt die Struktur. |
-
 ## Modus Vervollständigen
 | `mode grow` | Ähnlich wie '<c>grow</c>', aber der Befehl wird erst beim Anklicken eines Objekts ausgeführt. Im Vervollständigungsmodus wachsen anklickbare "Bindungen" aus den Atomen, die die gewählten Bedingungen erfüllen. |
 
@@ -396,13 +394,13 @@ Für diesen Befehl gibt es verschiedene Zusätze:
 | `mode grow -r` | Zeigt anklickbare "Bindungen" zu anderen Vorkommen der ausgewählten Atome. |
 
 ### Van-der-Waals-Radien
-| `mode grow -v 2.0` | Zeigt anklickbare "Bindungen" zu anderen Vorkommen der ausgewählten Atome, die höchstens 2.0 &Aring; vom ausgewählten Atom entfernt sind. |
+| `mode grow -v=2.0` | Zeigt anklickbare "Bindungen" zu anderen Vorkommen der ausgewählten Atome, die höchstens 2.0 &Aring; vom ausgewählten Atom entfernt sind. |
 
 ### Verschieben
 | `mode grow -a` | Beim Klick auf eine anklickbare "Bindung" wird das symmetrieäquivalente Atom an die neue Stelle verschoben. Sehr nützlich, um bei ausgedehnten Strukturen (Polymeren) eine sinnvolle asymmetrische Einheit zusammenzusetzen. |
 
 ### Schalen
-| `mode grow shells` | Zeigt anklickbare "Bindungen", mit denen die Struktur in konzentrischen Schalen nach außen vervollständigt wird. |
+| `mode grow -shells` | Zeigt anklickbare "Bindungen", mit denen die Struktur in konzentrischen Schalen nach außen vervollständigt wird. |
 
 ## Zusammenfügen
 Genau genommen gehört dieses Tool nicht zur Familie **Vervollständigen**, wird aber oft zusammen mit ihr verwendet. Es ordnet die Teile der asymmetrischen Einheit für eine kompaktere oder chemisch sinnvollere Darstellung des Modells neu an, oft nach einem '<c>grow</c>'.
@@ -421,14 +419,17 @@ Genau genommen gehört dieses Tool nicht zur Familie **Vervollständigen**, wird
 
 
 # Finishing
+[comment]: < en-fp: 8d364a16 >
 Die Schaltflächen in diesem Bereich bieten schnellen Zugriff auf einfache Fassungen der Sortier- und Zeichen-Tools, die es an anderer Stelle in Olex2 ausführlicher gibt.
 
 
 # QuickSort
+[comment]: < en-fp: ff69030c >
 Die Schaltfläche **Mit aktuellen Einstellungen sortieren** sortiert die Atome des Modells nach den Optionen im Bereich **Sortierung**. Das Stiftsymbol öffnet den Bereich **Sortierung**, in dem sich die Sortiereinstellungen bearbeiten lassen.
 
 
 # QuickImages
+[comment]: < en-fp: 8493be63 >
 Die Schaltfläche **Ausgewählt** beschriftet ausgewählte Atome und Bindungen des Modells. Ist nichts ausgewählt, werden alle Atome und Bindungen beschriftet. **non-H** beschriftet alle Nicht-Wasserstoffatome, **Keine Atomnamen** entfernt alle Beschriftungen. Die Schaltfläche **Los** erstellt ein Bild des beschrifteten Modells im aktuellen Arbeitsordner. Alle Optionen für Bilddateien bearbeitet man im Bereich **Bilder**, den das Stiftsymbol neben **Los** öffnet.
 
 
@@ -436,24 +437,9 @@ Die Schaltfläche **Ausgewählt** beschriftet ausgewählte Atome und Bindungen d
 
 
 # shift-move-target
+[comment]: < en-fp: d66a1a88 >
 Atome verschieben
 - UMSCHALTTASTE gedrückt halten
 - Atome mit der linken Maustaste verschieben
 Atome aufteilen
 - Ein Atom anklicken, um es aufzuteilen
-
-# FVAR Display
-
-Hier stehen die freien Variablen (FVAR) der Verfeinerung. Es gibt immer mindestens eine, die intern für die Gesamtskalierung verwendet wird.
-<br>
-<br>
-
-Weitere freie Variablen lassen sich hinzufügen; sie dienen meist der "gekoppelten" Verfeinerung fehlgeordneter Teile. Ist z.B. eine Gruppe über zwei Lagen fehlgeordnet, muss die Gesamtzahl jedes Atoms dieser Gruppe 1 sein. Gleichzeitig müssen alle Atome jeder Lage dieselbe Besetzung haben. Mit einer freien Variablen lässt sich das recht einfach erreichen: Haben alle Atome in PART 1 die Besetzung FVAR 2, müssen alle Atome in PART 2 die Besetzung (1 - FVAR 2) haben. FVAR 2 ist einfach die zweite freie Variable der Liste.
-<br>
-<br>
-
-Bei den meisten Fehlordnungen genügt eine solche zusätzliche freie Variable. Manchmal sind aber auch zwei oder drei nötig.
-<br>
-<br>
-
-HINWEIS: Werden die Werte freier Variablen einander ähnlich, ist das ein Zeichen, dass zu viele verwendet wurden.

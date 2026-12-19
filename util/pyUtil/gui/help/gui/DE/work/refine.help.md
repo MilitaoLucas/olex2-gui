@@ -1,4 +1,5 @@
 # refine-target
+[comment]: < en-fp: ba26280b >
 Die Struktur verfeinern, z.B. mit
 - CTRL+R
 - >>'refine'
@@ -6,26 +7,32 @@ Die Struktur verfeinern, z.B. mit
 
 
 # refine-settings-target
+[comment]: < en-fp: f0a59a12 >
 Die Verfeinerungseinstellungen öffnen
 
 
 # draw-target
+[comment]: < en-fp: cd1c0718 >
 Ein Bild der Struktur mit den aktuellen Einstellungen erstellen
 
 
 # draw-settings-target
+[comment]: < en-fp: 0af2ff95 >
 Die Zeicheneinstellungen öffnen
 
 
 # report-target
+[comment]: < en-fp: a5cffd61 >
 Einen Bericht erzeugen
 
 
 # report-settings-target
+[comment]: < en-fp: 1bd1b4d7 >
 Die Berichtseinstellungen öffnen
 
 
 # Refinement Program
+[comment]: < en-fp: c6da09d9 >
 Neben dem eigenen Verfeinerungsprogramm (olex2.refine) unterstützt Olex2 alle Varianten von ShelXL. Je nach Programm stehen verschiedene Verfeinerungsmethoden zur Verfügung.
 
 ## olex2.refine
@@ -51,6 +58,7 @@ Legt fest, wie viele Restelektronendichte-Peaks (Q-Peaks) nach der Verfeinerung 
 
 
 # Set Reflection File
+[comment]: < en-fp: 5ae580f2 >
 Hier wird die Reflexdatei festgelegt; sie enthält in verdichteter Form alle Daten des Beugungsexperiments.
 
 ## hkl-Datei
@@ -61,6 +69,7 @@ Olex2 kann auch Formate wie .raw und andere verarbeiten.
 
 
 # Weights, Extinction and ACTA
+[comment]: < en-fp: d5908396 >
 ## Wichtung
 | `weight` | Ein Wichtungsschema sollte angewendet werden, wenn das Modell nahezu fertig ist und alle Atome ihre Positionen gefunden haben. |
 
@@ -77,13 +86,10 @@ Im Auswahlmenü schreibt **No ACTA** keine CIF-Datei, **ACTA NOHKL** eine CIF-Da
 
 
 # Refinement Masks
+[comment]: < en-fp: a2b1e606 >
 Bei manchen Strukturen ist die Fehlordnung des Lösungsmittels so stark, dass ein Modell mit Atomlagen (also einzelnen, teilweise besetzten Atomen) weder möglich noch sinnvoll ist. Dann ist es besser, den fehlgeordneten Bereich gar nicht erst zu modellieren und die gemessene Elektronendichte einfach stehen zu lassen. Für diese Lösungsmittelmaske muss der Bereich berechnet werden, der von der Verfeinerung ausgenommen wird – und wie *dieser* festgelegt wird, hängt von der jeweiligen Struktur ab.
-<br>
-<br>
 
 Das Video ansehen! URL[https://youtu.be/3jC2CVqSkgc,YOUTUBE]
-<br>
-<br>
 
 Die Lösungsmittelmasken in Olex2 beruhen auf der **BYPASS**-Arbeit von P. van der Sluis und A. L. Spek. URL[https://doi.org/10.1107/S0108767389011189,PAPER]
 
@@ -107,9 +113,8 @@ Der Abschneideradius. Mit ihm lässt sich eine enger anliegende Maske festlegen,
 
 
 # Masking Info
+[comment]: < en-fp: 9ed42743 >
 Hier stehen die Angaben zum Inhalt des maskierten Bereichs. Für jeden Hohlraum zeigt die Tabelle das Volumen in &Aring;<sup>3</sup> und die Zahl der Elektronen darin. Wird eine Lösungsmittelmaske verwendet, sollte man nach Abschluss der Verfeinerung den geschätzten Inhalt der Hohlräume in diese Tabelle eintragen, damit er in die CIF-Datei kommt. Dazu in der Tabelle unter **Content/Asymmetric Unit** auf **Bearbeiten** klicken und Zahl und Namen der Lösungsmittelmoleküle im Hohlraum eintippen, z.B. '1/2 toluene' oder 'CH2Cl2'.
-<br>
-<br>
 
 Sind die Inhalte eingetragen, berechnet Olex2 deren Elektronenzahl; stimmt sie gut mit der gefundenen überein, werden beide **e<sup>-</sup>**-Zahlen grün. Es erscheint ein Bereich mit den Summenformeln **Formula** und **Moiety** und einer weiteren Schaltfläche **Bearbeiten** für die Angaben, die in die CIF-Datei sollen. Im Bereich **Use & Edit** steht ein Mustertext zur Beschreibung der Lösungsmittelmaske dieser Struktur. Er sollte bei Bedarf angepasst und in den Abschnitt *edit_mask_special_details* der CIF-Datei übernommen werden.
 
@@ -118,9 +123,11 @@ Sind die Inhalte eingetragen, berechnet Olex2 deren Elektronenzahl; stimmt sie g
 
 
 # Refinement Settings Extra
+[comment]: < en-fp: cee10991 >
 Manche Verfeinerungsprogramme haben zusätzliche Einstellungen, die in der Olex2-GUI nicht vorkommen; sie lassen sich hier angeben.
 
 # CGLS Options
+[comment]: < en-fp: dbc1e3bd >
 Zwei Optionen für die Kleinste-Quadrate-Verfeinerung mit konjugierten Gradienten (CGLS-J).
 
 **ESD**: Ist dies an, endet die Verfeinerung mit dem Aufbau der vollen Matrix, um Standardunsicherheiten zu erhalten, wie bei einer Kleinste-Quadrate-Verfeinerung. Aus überspringt diesen Schritt und ist schneller; so verhält sich CGLS in SHELXL. Sonst ändert sich an den Ergebnissen der Verfeinerung nichts. Für ein fertiges Modell anlassen, für Zwischenschritte ausschalten.

@@ -1655,7 +1655,7 @@ user
   alert_solve_anyway = Y
     .type = str
     .expert_level = 1
-  start_where = home
+  start_where = Home
     .type = str
   language = None
     .type = str

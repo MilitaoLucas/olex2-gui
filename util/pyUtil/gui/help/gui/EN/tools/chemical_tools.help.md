@@ -12,7 +12,7 @@ Calculates a simulated molecular isotope pattern for the structure using the nat
 Total molecular volume and polyhedral volume of individual atoms.
 
 ## Molecular Volume
-Calculates the total molecular surface area in &Aring;<sup>2</sup> and molecular volume in &Aring;<sup>3</sup>. The line command is '<c> vvol</c>'.
+Calculates the total molecular volume in &Aring;<sup>3</sup> and the molecular surface area in &Aring;<sup>2</sup>. The line command is '<c>molinfo</c>'.
 
 ## Calculate Polyhedral Volume
 Calculates the volume of a polyhedron defined by the selected atom (line command '<c>calcvol</c>').
@@ -39,8 +39,6 @@ For 4-coordinate and 5-coordinate geometries, this will calculate the **Geometry
 
 ### 4-coordinate
 A parameter &tau;<sub>4</sub> is calculated from the bond angles about a selected tetracoordinate atom. This parameter provides a measure of whether the geometry around the selected atom is square planar (&tau;<sub>4</sub> = 0) or tetrahedral (&tau;<sub>4</sub> = 1).
-<br>
-<br>
 
 An additional parameter &tau;<sub>4</sub>' is also calculated, which will always be less than or equal to &tau;<sub>4</sub>. The parameter &tau;<sub>4</sub>' is also 0 for square planar geometry and 1 for tetrahedral geometry. However, &tau;<sub>4</sub>' can be used to distinguish other forms besides the square planar and tetrahedral geometries, such as the seesaw geometry, for which &tau;<sub>4</sub> &asymp; 0.43 and &tau;<sub>4</sub>' &asymp; 0.24.
 

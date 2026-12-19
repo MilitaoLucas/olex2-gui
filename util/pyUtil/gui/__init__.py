@@ -247,11 +247,13 @@ def do_sort():
     args[0] += 'h'
   args += olx.GetVar("sorting.atom_order", "").split()
   arg3 = OV.GetParam("user.sorting.moiety")
-  if arg3 is not None:
+  moiety_order = olx.GetVar("sorting.moiety_order", "").split()
+  # names after 'moiety' order the moieties, those before it the atoms
+  if arg3 or moiety_order:
     args.append("moiety")
-    if arg3 != 'default':
+    if arg3 and arg3 != 'default':
       args.append('+' + arg3)
-  args += olx.GetVar("sorting.moiety_order", "").split()
+  args += moiety_order
   olx.Sort(*args)
 olex.registerFunction(do_sort, False, "gui")
 

@@ -228,7 +228,6 @@ ThemeBuilder plugin. -->
       html.Snippet("gui/snippets/input-checkbox",
       "name=LEGEND",
       "checked=spy.GetParam(user.show_legend)",
-      "oncheck=spy.SetParam(user.show_tooltips,1)>>html.tooltips true",
       "onclick=spy.SetParam(user.show_legend,html.GetState(~name~))>>legend spy.GetParam(user.show_legend)",
       "target=Show or hide the atom type legend",
       )

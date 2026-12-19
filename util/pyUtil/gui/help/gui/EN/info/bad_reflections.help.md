@@ -4,10 +4,8 @@ Tools for dealing with reflections that do not fit well.
 
 # OMIT REFLECTIONS
 The **OMIT** button applies an *OMIT* instruction in the instruction file to all reflections for which |Error/esd| is greater than the value specified in the box (default 10).
-<br>
-<br>
 
-Clicking the **ClearOMITs** button will delete ALL *OMIT* instructions, and all previously omitted reflections will be made available again for refinement, except those that are omitted with a general *OMIT* instruction, e.g., *OMIT -3 52*.
+Clicking the **ClearOMITs** button deletes the *OMIT* instructions for individual reflections (*OMIT h k l*), so that these reflections are used in the refinement again. A general *OMIT* instruction, e.g., *OMIT -3 52*, is not touched.
 
 
 # Bad Reflections Sorting
