@@ -435,6 +435,7 @@ class initpy_funcs():
       self.olx.stopwatch.exec("import gui.proto")
       self.olx.stopwatch.exec("import gui.symdisorder")
       self.olx.stopwatch.exec("import gui.symsnap")
+      self.olx.stopwatch.exec("import gui.naming")   # spy.gui.naming.iupac(): IUPAC-style labels
       self.olx.stopwatch.exec("import gui.selection")   # Work > Select: quick picks, sel ... where
       self.olx.stopwatch.exec("import gui.lanes")
       self.olx.stopwatch.exec("import gui.checking")

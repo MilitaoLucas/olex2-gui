@@ -1556,6 +1556,48 @@
   >
 >
 
+<fixiso help="Make the selected atoms isotropic and fix their U: fixiso, fixiso 0.04. fixiso off refines U again (selected atoms, or all atoms in a PART). H atoms always ride on their parent atom"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+    >
+    <cmd
+      <cmd1 "spy.fixiso %1 %2">
+    >
+  >
+>
+
+<dpart help="PART, occupancy and fixed U for the selected atoms in one step: dpart 1 21 fixiso, dpart 2 -21 fixiso 0.04, dpart 1 free fixiso. Occupancy as in the ins file, or free"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+    >
+    <cmd
+      <cmd1 "spy.dpart %1 %2 %3 %4 %5">
+    >
+  >
+>
+
+<fitsplit help="Split the selected group and fit the new half (mode fit -s), then fix U of both halves when the mode ends: fitsplit same rigu fixiso 0.04"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+    >
+    <cmd
+      <cmd1 "spy.fitsplit %1 %2 %3 %4 %5">
+    >
+  >
+>
+
 <allmatch help="Put a restraint on the selected atoms and on the matching atoms of every copy of the molecule, shown or not, H atoms left out: e.g. allmatch flat 0.01, or allmatch dfix 1.33 0.02 C3 N5 (DFIX DANG SADI FLAT CHIV DELU SIMU RIGU ISOR EADP EXYZ)"
   <body
     <args

@@ -55,6 +55,40 @@ $spy.MakeHoverButton('small-Name',"spy.gui.NamingMode")
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
+<!-- IUPAC LABELS -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IUPAC_LABELS';help_ext=IUPAC-Labels;1 -->
+  <td width='30%' align='left'><b>IUPAC labels&nbsp;</b></td>
+  <td width='18%' align='right'>Max. length&nbsp;</td>
+      $+
+        html.Snippet("gui/snippets/input-spin-td",
+        "value=spy.GetParam('user.naming.max_label_length')",
+        "name=SET_USER_NAMING_MAX_LABEL_LENGTH",
+        "onchange=spy.SetParam('user.naming.max_label_length',html.GetValue('~name~'))",
+        "min=4",
+        "max=8",
+        "td1=<td width='12%'>",
+        )
+      $-
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Preview",
+  "name=IUPAC_LABELS_PREVIEW",
+  "hint=The new labels in the console; nothing is renamed",
+  "onclick=spy.gui.naming.iupac()",
+  "td1=<td width='20%' align='right'>"
+  )
+  $-
+  $+
+  html.Snippet(GetVar(default_link),
+  "value=Rename",
+  "name=IUPAC_LABELS_APPLY",
+  "hint=Rename the atoms of the molecule (with an atom selected: its molecule only), then the H atoms as Olex2 names them",
+  "onclick=spy.gui.naming.iupac(apply)",
+  "td1=<td width='20%' align='right'>"
+  )
+  $-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 <!-- THIRD ROW -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='MATCH_NAMING';help_ext=Match-Naming;1 -->
   <td>

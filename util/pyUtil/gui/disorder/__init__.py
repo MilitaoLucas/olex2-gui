@@ -34,6 +34,7 @@ Back-compat registrations under spy.gui.*
 from __future__ import annotations
 from ._core import _parse_atom_table
 from . import palette
+from . import fixiso as _fixiso
 
 
 # All GUI templating goes through the one shared mechanism in
@@ -254,21 +255,22 @@ def set_pA_or_pB(part: str) -> None:
 def set_mode_fit() -> None:
   """
     Enter Olex2 'mode fit' for the selected atoms, respecting
-    the current GUI control values for parts, FVARs, and restraints.
+    the current GUI control values for parts, FVARs, and restraints, and
+    the 'Fix U' box (user.parts.fix_u): see fixiso.py.
     """
   try:
-    import olex
+    from olexFunctions import OV
     val_parts, val_fvars, val_restraints = _get_controls()
 
-    cmd = 'mode fit -s'
-    if val_restraints != '--':
-      cmd += f' {val_restraints}'
+    options = []
     if val_parts != 'auto':
-      cmd += f' -p={val_parts.split("/")[0].strip()}'
+      options.append(f'-p={val_parts.split("/")[0].strip()}')
     if val_fvars != 'auto':
-      cmd += f' -v={val_fvars}'
+      options.append(f'-v={val_fvars}')
+    u = _fixiso._default_u() if OV.GetParam('user.parts.fix_u') else None
 
-    olex.m(cmd)
+    _fixiso.start_fit([val_restraints] if val_restraints != '--' else [],
+                      u, ' '.join(options))
   except Exception as e:
     print(f"[disorder] set_mode_fit failed: {e}")
 
@@ -676,6 +678,7 @@ try:
   OV.registerFunction(has_disorder,                     False, 'gui.disorder')
   OV.registerFunction(show_parts,                       False, 'gui.disorder')
   OV.registerMacro(sp, '')    # 'spy.sp 0 1 2 3'; macro.xld 'sp' calls it
+  _fixiso.register()          # fixiso, dpart, fitsplit (macro.xld calls them)
   OV.registerFunction(show_unique_only,                 False, 'gui.disorder')
   OV.registerFunction(make_unique,                      False, 'gui.disorder')
   OV.registerFunction(sel_part,                         False, 'gui.disorder')

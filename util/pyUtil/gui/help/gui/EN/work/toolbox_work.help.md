@@ -305,6 +305,28 @@ As **Split with SAME**, except that the *RIGU* "rigid-bond" restraint is applied
 ## Split with SAME, RIGU
 As above, except that both *SAME* and *RIGU* restraints are applied when splitting a group.
 
+## Split with Fix U
+Tick **Fix U** to make both halves isotropic and to fix their U at 0.05 when the mode ends. Occupancy and U depend strongly on each other: with the same fixed U on both halves, the occupancies can settle first. Typing '<c>fitsplit same fixiso</c>' does the same; '<c>fitsplit same fixiso 0.04</c>' uses another value.
+
+H atoms never get a fixed U. They ride on the atom they are bonded to, and follow it when U is released.
+
+When the occupancies have settled, type '<c>fixiso off</c>' to refine U again for all atoms in a PART, or '<c>anis</c>' to go straight to anisotropic atoms.
+
+## PART, Occupancy and U in One Step
+For atoms that are there already, select one part of the disorder and type:
+
+| `dpart 1 21 fixiso` | PART 1, occupancy from free variable 2, U fixed at 0.05 |
+
+| `dpart 2 -21 fixiso 0.04` | PART 2, occupancy 1 minus free variable 2, U fixed at 0.04 |
+
+| `dpart 1 free fixiso` | PART 1, the occupancy of each atom refined on its own, U fixed |
+
+| `dpart 1 0.5` | PART 1, occupancy refined from 0.5, U as it was |
+
+| `fixiso 0.04` | only U: isotropic and fixed at 0.04 |
+
+The atoms stay selected. H atoms bonded to them go into the same PART, with the same occupancy.
+
 
 [comment]: < Help text for "Show/Hide the list of restraints" is now taken from FragmentDB.md. >
 

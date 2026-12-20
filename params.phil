@@ -1541,6 +1541,13 @@ user
   r_factors_in_percent = True
     .type = bool
     .help = "R factors (R1, wR2, R_int) written as per cent (8.57%) rather than as fractions (0.0857) in the checks and the tools that use them."
+  naming
+    .help = "Atom naming (Work > Naming)"
+  {
+    max_label_length = 4
+      .type = int
+      .help = "Longest atom label the IUPAC labels may give (spy.gui.naming.iupac): 4 for SHELX files, more with olex2.refine only. A refinement with SHELXL keeps 4 whatever is set here."
+  }
   sample_dir = ""
     .type = str
   customisation_dir = ""
@@ -1714,6 +1721,12 @@ user
       .type = bool
     colour = True
       .type = bool
+    fix_u = False
+      .type = bool
+      .help = "Split button (mode fit -s): fix U of both halves when the mode ends"
+    fix_u_value = 0.05
+      .type = float
+      .help = "The U that fixiso, dpart and fitsplit use when none is given"
     palette = contrast
       .type = str
       .help = PART colours: a palette in gui/disorder/palette.py (contrast, blues, greens, warm, berry, earth)

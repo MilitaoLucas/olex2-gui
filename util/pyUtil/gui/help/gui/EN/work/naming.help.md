@@ -50,3 +50,12 @@ A few line commands useful for naming are described below. Some of these command
 ## Replace last character
 |`match sel -n=-suffix`| As in *Replace a Suffix*, but the last character of the atom name is replaced instead. |
 
+# IUPAC Labels
+Labels that follow the IUPAC numbering of the molecule, worked out from how its atoms are bonded. **Preview** lists the new labels in the console; **Rename** renames the atoms (also *spy.gui.naming.iupac()* and *spy.gui.naming.iupac(apply)*). **Max. length** is the longest label it may give: 4 for SHELX files, up to 8 when you refine with olex2.refine only (with SHELXL it stays 4).
+
+- The **parent** is the senior ring system (one with nitrogen, then any heteroatom, more rings, more ring atoms), or the longest carbon chain when there are no rings. It is numbered as IUPAC numbers it: fused systems such as naphthalene, quinoline, indole, purine or carbazole with their fixed numbering (the shared atoms are C4A, C8A ...), single rings from the most senior heteroatom, always with the lowest numbers for the substituted atoms. Hydro derivatives keep the numbering of their parent.
+- **Substituents** are numbered from the parent atom they are on: a methoxy group on C4 is O41 and C42, a phenyl ring on C3 is C31 to C36.
+- **Hydrogen atoms** are then named by Olex2 after their atoms (H41, or H41A, H41B, H41C), as with **Automatic Hydrogen Naming** below. With that box off, they keep their labels.
+- With **several molecules** in the asymmetric unit, the copies get B, C ... (C41B). Other molecules, such as solvent, are left as they are. With an atom selected, only its molecule is renamed.
+
+Labels that would be longer than **Max. length** keep their old label, and the console lists them. A ring system without a known IUPAC numbering is numbered in a systematic order, and the console says so.
