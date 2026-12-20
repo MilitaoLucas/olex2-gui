@@ -432,5 +432,51 @@ class DemoTest(unittest.TestCase):
     self.assertEqual(demo._state['text'], ' PageDown')
     demo.mode('off')
 
+  def buttons_on(self, **params):
+    demo._names.clear()
+    demo._names.update({'refine', 'fuse', 'html', 'sel', 'cell', 'grow', 'name'})
+    W.params.update(params)
+    demo.mode('buttons')
+    del W.cmds[:]
+
+  def shown(self):
+    return [c[5:].rstrip(' |') for c in W.cmds if c.startswith('Post:')]
+
+  def test_buttons_show_the_commands_of_a_click(self):
+    self.buttons_on()
+    self.log('fuse')  # a button: nothing typed
+    self.assertEqual(self.shown(), [' fuse'])
+    del W.cmds[:]
+    self.log('refine 4\nR1 = 0.0412 for 2345 Fo > 4sig(Fo)\nCell volume: 1234.5\n@py: html.Update')
+    self.assertEqual(self.shown(), [' fuse', ' refine 4'])  # output and Python's own calls left out
+    demo.mode('off')
+
+  def test_buttons_new_click_after_a_pause_and_last_lines_only(self):
+    self.buttons_on(**{'user.demo.button_lines': 2})
+    self.log('sel -a\ngrow\nname C1 C2')
+    self.assertEqual(self.shown()[-2:], [' grow', ' name C1 C2'])
+    demo._state['clicked_at'] -= 10  # a pause: the next command is a new click
+    del W.cmds[:]
+    self.log('fuse')
+    self.assertEqual(self.shown(), [' fuse'])
+    demo.mode('off')
+
+  def test_buttons_not_while_typing_and_ignore_list(self):
+    self.buttons_on(**{'user.demo.button_ignore': 'html.update*, sel -u'})
+    W.typed = 'gro'  # half typed: the GUI's own commands are not shown
+    self.log('fuse')
+    W.typed = ''
+    self.log('html.Update\nsel -u')
+    self.assertEqual(self.shown(), [])
+    demo.mode('off')
+
+  def test_without_buttons_only_typed_commands(self):
+    demo._names.update({'fuse'})
+    demo.mode('on')
+    del W.cmds[:]
+    self.log('fuse')
+    self.assertEqual(self.shown(), [])
+    demo.mode('off')
+
 if __name__ == '__main__':
   unittest.main()

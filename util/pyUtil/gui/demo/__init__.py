@@ -18,14 +18,27 @@ afterwards, so in the 'onlog' callback a logged line equal to the input line
 re-scheduled itself 'when idle' and froze Olex2).
 Demo mode is not kept: Olex2 always starts with it off.
 
+Buttons (demo.buttons, or spy.gui.demo.mode(buttons)): also the commands
+that panels, buttons and links run.  They reach the log the same way (every
+macro is logged as it starts), but so does program output, and Olex2 says
+nothing about who issued a command.  So a logged line counts as a command when
+its first word is one of Olex2's commands or functions (the names in olx, the
+macros of macro.xld, spy.*), and it is not shown while something is typed in
+the console.  Commands that follow each other within GROUP_SECONDS are one
+click: the box shows its last demo.button_lines commands.  demo.button_ignore
+leaves out what timers and panels run by themselves.
+
 Keys (demo.keys, Olex2 builds from 2026-11-20): the 'onkey' callback shows
 the command line while it is typed, 'onaccel' shows shortcuts (Ctrl+P ...).
 Their argument's form was not known when this was written: key_label() reads
 the likely ones; anything else is not shown (spy.gui.demo.probe_keys prints
 the raw values; the last unreadable ones are in _state['unknown_keys']).
 """
+import fnmatch
 import os
+import re
 import sys
+import time
 
 import olex
 import olx
@@ -38,6 +51,8 @@ toolphil.load(__file__, 'demo')  # gui/demo/demo.phil (user.demo), values in Dat
 # shown before typed commands and keys (demo.prefix)
 PROMPT = ' '
 FONT_SIZE = 24
+# commands closer together than this (seconds) belong to one click
+GROUP_SECONDS = 1.5
 
 
 def prefix():
@@ -53,7 +68,8 @@ def _font_size():
     return FONT_SIZE
 
 _state = {'on': False, 'typed': '', 'serial': 0, 'shown': False, 'notes_font': None,
-          'typing': '', 'accel_seen': False, 'keys': False}
+          'typing': '', 'accel_seen': False, 'keys': False,
+          'buttons': False, 'clicked': [], 'clicked_at': 0.0}
 
 
 def _report(what, err):
@@ -279,10 +295,11 @@ def show(text):
   text = str(text).rstrip()
   if not text.strip():
     return
-  text = _indent() + text
+  indent = _indent()
+  text = '\n'.join(indent + line for line in text.split('\n'))
   # the text first, then the box shown and drawn once (_post): showing it
   # first drew the old, taller text, and the line jumped up a notch
-  _post([_full_width(text)])
+  _post([_full_width(line) for line in text.split('\n')])
   _state['serial'] += 1
   _state['shown'] = True
   _state['text'] = text
@@ -351,13 +368,68 @@ def on_log(text):
     _learn_shortcut(line)
     if typed and line == typed:
       _state['typing'] = ''
+      _state['clicked'] = []
       _pending('%s%s' % (prefix(), typed))
       return
+    if _state['buttons'] and not typed and _is_command(line) and line not in shortcuts():
+      _clicked(line)
+      continue
     if not typed and not _state['accel_seen']:  # real shortcut events beat the guess
       key = shortcuts().get(line)
       if key:  # nothing typed, a shortcut's macro ran: show the keys
         _pending('%s%s   %s' % (prefix(), key, line))
         return
+
+
+# --- commands from panels and buttons ----------------------------------------
+
+_names = set()
+
+
+def _command_names():
+  """Lower-case names of Olex2's commands and functions: the names in olx
+  (also the libraries, such as html and xf) and the macros of macro.xld."""
+  if not _names:
+    _names.update(n.lower() for n in dir(olx) if not n.startswith('_'))
+    try:
+      with open(os.path.join(OV.BaseDir(), 'macro.xld'), encoding='utf-8', errors='replace') as f:
+        _names.update(n.lower() for n in re.findall(r'^<(\w+)', f.read(), re.M))
+    except OSError as err:
+      _report("read the macro names in macro.xld", err)
+    _names.discard('xl_macro')
+  return _names
+
+
+def _is_command(line):
+  """True if a logged line is a command: its first word is a known command,
+  function or library, or spy.*; output such as 'Cell volume: 1234' is not."""
+  if not line or line.startswith('@py:') or ': ' in line or line.endswith(':'):
+    return False
+  head = re.split(r'[\s.(]', line, 1)[0].lower()
+  return head == 'spy' or head in _command_names()
+
+
+def _ignored(line):
+  patterns = [p.strip() for p in str(OV.GetParam('user.demo.button_ignore', '') or '').split(',') if p.strip()]
+  return any(fnmatch.fnmatch(line.lower(), p.lower()) for p in patterns)
+
+
+def _clicked(line):
+  """A command from a panel, button or link: added to the commands of this
+  click, or the start of a new click after a pause."""
+  if _ignored(line):
+    return
+  now = time.time()
+  if now - _state['clicked_at'] > GROUP_SECONDS:
+    _state['clicked'] = []
+  _state['clicked_at'] = now
+  _state['clicked'].append(line)
+  try:
+    keep = max(1, int(OV.GetParam('user.demo.button_lines', 3) or 3))
+  except (TypeError, ValueError) as err:
+    _report("read demo.button_lines", err)
+    keep = 3
+  _pending('\n'.join(prefix() + c for c in _state['clicked'][-keep:]))
 
 
 def _pending(text):
@@ -607,13 +679,20 @@ def show_pending():
 
 
 def mode(state=''):
-  """spy.gui.demo.mode([on|off]): typed commands shown large in the info box."""
+  """spy.gui.demo.mode([on|off|buttons]): typed commands shown large in the
+  info box; with buttons also the commands that panels and buttons run."""
   state = str(state).lower()
-  on = (not _state['on']) if state in ('', 'toggle') else state in ('on', 'true', '1')
+  buttons = state == 'buttons'
+  on = (not _state['on']) if state in ('', 'toggle') else state in ('on', 'true', '1', 'buttons')
+  if on and _state['on']:
+    _state['buttons'] = buttons or bool(OV.GetParam('user.demo.buttons', False))
+    return
   if on == _state['on']:
     return
   _state['on'] = on
   if on:
+    _state['buttons'] = buttons or bool(OV.GetParam('user.demo.buttons', False))
+    _state['clicked'] = []
     _use_console_font(True)
     _use_demo_colours(True)
     _scan_session_log()
@@ -624,9 +703,10 @@ def mode(state=''):
     if _state['keys']:
       _listen_to_keys(True)
     _listen_to_loads()
-    show('Demo mode')
+    show('Demo mode' + (', with buttons' if _state['buttons'] else ''))
   else:
     OV.unregisterCallback('onlog', on_log)
+    _state['buttons'] = False
     if _state['keys']:
       _listen_to_keys(False)
       _state['keys'] = False
