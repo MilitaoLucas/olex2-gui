@@ -245,11 +245,11 @@ class NewsImageRetrivalThread(ThreadEx):
 
   def get_list_from_server(self, list_name='news'):
     if list_name == "news":
-      url = 'http://www.olex2.org/adverts/olex2adverts.txt'
+      url = 'https://www.olex2.org/adverts/olex2adverts.txt'
     elif list_name == "splash":
-      url = 'http://www.olex2.org/adverts/splash.txt'
+      url = 'https://www.olex2.org/adverts/splash.txt'
     elif list_name == "expired_pop":
-      url = 'http://www.olex2.org/adverts/expired_pop.html'
+      url = 'https://www.olex2.org/adverts/expired_pop.html'
     else:
       return
     _ = self.make_call(url)

@@ -1278,9 +1278,9 @@ routines requiring structure refinement
 olex2
   .short_caption = Olex2 Internal Settings
 {
-  news_img_src = http://www.olex2.org/adverts/olex2adverts.txt
+  news_img_src = https://www.olex2.org/adverts/olex2adverts.txt
     .type = str
-  splash_img_src = http://www.olex2.org/adverts/splash.txt
+  splash_img_src = https://www.olex2.org/adverts/splash.txt
     .type = str
 
   stop_current_process = False
