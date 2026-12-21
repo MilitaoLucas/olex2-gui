@@ -51,6 +51,11 @@ PLATFORMS = {
         os.path.join("NoSpherA2-macos-universal", "NoSpherA2-macos-universal_tar"),
         "hart-mac64",
     ),
+    # universal binary: the arm zip unleash_olex2.py expects is the same build
+    "hart-mac64-arm.zip": (
+        os.path.join("NoSpherA2-macos-universal", "NoSpherA2-macos-universal_tar"),
+        "hart-mac64",
+    ),
     "hart-lin64.zip": (
         os.path.join("NoSpherA2-linux-x86_64", "NoSpherA2-linux-x86_64_tar"),
         "hart-lin64",

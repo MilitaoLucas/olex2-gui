@@ -14,10 +14,12 @@ Auth: export a GitHub token with `repo` (or `actions:read`) scope:
 Usage:
     python download_gh_artifacts.py -r owner/repo -o ./artifacts [options]
 
-Defaults fetch the latest green c-cpp_all.yml run on master of
-AK-Kleemiss/NoSpherA2, and ptb from the latest AK-Kleemiss/ptb release into
-hart-win64/ptb.exe, hart-lin64/ptb and hart-mac64/ptb beside --out-dir, and
-occ's share/ data (pinned by the run's occ submodule) into hart-*/occ/share:
+Defaults fetch the binaries of the latest AK-Kleemiss/NoSpherA2 release (what
+Olex2 ships; --release v1.3.0 pins one, --release '' takes the latest green
+c-cpp_all.yml run on master instead), and ptb from the latest AK-Kleemiss/ptb
+release into hart-win64/ptb.exe, hart-lin64/ptb and hart-mac64/ptb beside
+--out-dir, and occ's share/ data (pinned by the build's occ submodule) into
+hart-*/occ/share. Then nsf-distr.py builds the hart-*.zip:
     python get-github-artifact-claude.py
 
 Examples:
@@ -202,11 +204,10 @@ PTB_ASSETS = {
 }
 
 
-def fetch_ptb(session: requests.Session, repo: str, extras_dir: str):
-    resp = session.get(f"{API}/repos/{repo}/releases/latest")
+def get_release(session: requests.Session, repo: str, tag: str):
+    resp = session.get(f"{API}/repos/{repo}/releases/" + ("latest" if tag == "latest" else f"tags/{tag}"))
     resp.raise_for_status()
     rel = resp.json()
-    print(f"pTB release '{rel['tag_name']}' from {repo}")
     assets = {a["name"]: a for a in rel["assets"]}
     sums = {}
     if "SHA256SUMS" in assets:
@@ -216,30 +217,58 @@ def fetch_ptb(session: requests.Session, repo: str, extras_dir: str):
             parts = line.split()
             if len(parts) == 2:
                 sums[parts[1].lstrip("*")] = parts[0]
+    return rel, assets, sums
+
+
+def get_asset(session: requests.Session, assets: dict, sums: dict, name: str) -> bytes:
+    if name not in assets:
+        print(f"Error: release has no asset '{name}'", file=sys.stderr)
+        sys.exit(1)
+    dl = session.get(assets[name]["url"], headers={"Accept": "application/octet-stream"})
+    dl.raise_for_status()
+    if name in sums and hashlib.sha256(dl.content).hexdigest() != sums[name]:
+        print(f"Error: SHA256 mismatch for '{name}'", file=sys.stderr)
+        sys.exit(1)
+    return dl.content
+
+
+def download_release(session: requests.Session, repo: str, tag: str, out_dir: str, name_filter: str | None) -> str:
+    """NoSpherA2-* assets of a release into <out_dir>/<asset stem>/, the layout of
+    download_artifacts, so nsf-distr.py finds them; returns the tag"""
+    rel, assets, sums = get_release(session, repo, tag)
+    print(f"Release '{rel['tag_name']}' from {repo}")
+    for name in assets:
+        stem = name.split(".tar")[0] if _tar_mode_for(name) else name.removesuffix(".zip")
+        if stem == name or not stem.startswith("NoSpherA2-"):
+            continue
+        if name_filter and not fnmatch.fnmatch(stem, name_filter):
+            continue
+        dest = os.path.join(out_dir, stem)
+        os.makedirs(dest, exist_ok=True)
+        with open(os.path.join(dest, name), "wb") as f:
+            f.write(get_asset(session, assets, sums, name))
+        print(f"  {name} -> {dest}" + (" (sha256 ok)" if name in sums else ""))
+        extract_nested_archives(dest)
+    return rel["tag_name"]
+
+
+def fetch_ptb(session: requests.Session, repo: str, extras_dir: str):
+    rel, assets, sums = get_release(session, repo, "latest")
+    print(f"pTB release '{rel['tag_name']}' from {repo}")
     for name, (sub, fname) in PTB_ASSETS.items():
-        if name not in assets:
-            print(f"Error: release has no asset '{name}'", file=sys.stderr)
-            sys.exit(1)
-        dl = session.get(assets[name]["url"], headers={"Accept": "application/octet-stream"})
-        dl.raise_for_status()
-        if name in sums and hashlib.sha256(dl.content).hexdigest() != sums[name]:
-            print(f"Error: SHA256 mismatch for '{name}'", file=sys.stderr)
-            sys.exit(1)
+        data = get_asset(session, assets, sums, name)
         dest = os.path.join(extras_dir, sub)
         os.makedirs(dest, exist_ok=True)
         path = os.path.join(dest, fname)
         with open(path, "wb") as f:
-            f.write(dl.content)
+            f.write(data)
         os.chmod(path, 0o755)
         print(f"  {name} -> {path}" + (" (sha256 ok)" if name in sums else ""))
 
 
-def fetch_occ_share(session: requests.Session, repo: str, run_id: int, extras_dir: str):
+def fetch_occ_share(session: requests.Session, repo: str, head: str, extras_dir: str):
     """occ data (basis sets incl. ECPs, methods, dftd3/4, solvent, xtb) from the occ
-    submodule commit of the run, into hart-*/occ/share where NoSpherA2 and Olex2 look"""
-    resp = session.get(f"{API}/repos/{repo}/actions/runs/{run_id}")
-    resp.raise_for_status()
-    head = resp.json()["head_sha"]
+    submodule commit of head (a sha or tag), into hart-*/occ/share where NoSpherA2 and Olex2 look"""
     resp = session.get(f"{API}/repos/{repo}/contents/occ", params={"ref": head})
     resp.raise_for_status()
     sub = resp.json()
@@ -268,6 +297,9 @@ def main():
     parser = argparse.ArgumentParser(description="Download GitHub Actions artifacts")
     parser.add_argument("-r", "--repo", default="AK-Kleemiss/NoSpherA2", help="owner/repo")
     parser.add_argument("-o", "--out-dir", default="./artifacts", help="output directory")
+    parser.add_argument("--release", default="latest",
+                        help="release tag whose binaries to fetch (default the latest release; "
+                             "pass '' or -R for CI artifacts instead)")
     parser.add_argument("-R", "--run-id", type=int, help="specific workflow run ID")
     parser.add_argument(
         "-w", "--workflow", default="c-cpp_all.yml",
@@ -293,17 +325,22 @@ def main():
     session = gh_session(token)
 
     run_id = args.run_id
-    if not run_id:
-        if args.workflow:
-            run_id = resolve_run_id(session, args.repo, args.workflow, args.branch)
-        else:
-            run_id = resolve_latest_run_repo_wide(session, args.repo, args.branch)
-
-    download_artifacts(session, args.repo, run_id, args.out_dir, args.name_filter)
+    if args.release and not run_id:
+        head = download_release(session, args.repo, args.release, args.out_dir, args.name_filter)
+    else:
+        if not run_id:
+            if args.workflow:
+                run_id = resolve_run_id(session, args.repo, args.workflow, args.branch)
+            else:
+                run_id = resolve_latest_run_repo_wide(session, args.repo, args.branch)
+        download_artifacts(session, args.repo, run_id, args.out_dir, args.name_filter)
+        resp = session.get(f"{API}/repos/{args.repo}/actions/runs/{run_id}")
+        resp.raise_for_status()
+        head = resp.json()["head_sha"]
 
     extras = args.extras_dir or os.path.dirname(os.path.abspath(args.out_dir))
     if not args.no_occ:
-        fetch_occ_share(session, args.repo, run_id, extras)
+        fetch_occ_share(session, args.repo, head, extras)
     if args.ptb_repo:
         fetch_ptb(session, args.ptb_repo, extras)
 
