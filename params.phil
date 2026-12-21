@@ -1629,7 +1629,7 @@ user
   solution
     .short_caption = Structure solution
     {
-    flint = True
+    flint = False
       .type = bool
       .short_caption = Offer FLINT
       .help = "Register FLINT (FLipping, INterpretation, Typing: multi-trial charge flipping "
@@ -1766,7 +1766,7 @@ user
               change a structure already refining against a likelihood - \
               the method stays selected and stays visible, so nothing \
               silently switches target underneath it.
-    dispradial = True
+    dispradial = False
       .type = bool
       .short_caption = Offer DispRadial
       .help = Load DispRadial, the refinable radial falloff of f' and f'' \

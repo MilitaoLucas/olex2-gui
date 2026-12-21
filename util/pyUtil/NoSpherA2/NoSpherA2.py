@@ -1434,20 +1434,17 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     return old
 
   def getwfn_softwares(self):
-    parts = OV.ListParts()
-    if parts is not None:
-      parts = list(parts)
+    # Hybrid with disorder, fragHAR with residues, whatever the mode; SALTED only in guru/debug mode
+    import olex_core
+    s = self.softwares
+    if is_disordered():
+      s += ";  Hybrid"
+    # ponytail: builds the whole model dict per GUI refresh; cache on the file if proteins make it slow
+    if any(r.get('number') is not None for r in olex_core.GetRefinementModel(False)['aunit']['residues']):
+      s += ";  fragHAR"
     if dev_features():
-      if not parts:
-        return self.softwares + ";  fragHAR;  SALTED;"
-      elif len(parts) > 1:
-        return self.softwares + ";  Hybrid;  fragHAR;  SALTED;"
-      else:
-        return self.softwares + ";  fragHAR;  SALTED;"
-    else:
-      if parts and len(parts) > 1:
-        return self.softwares + ";  fragHAR;  Hybrid;"
-    return self.softwares + ";  fragHAR;"
+      s += ";  SALTED"
+    return s + ";"
 
   def available(self):
     return os.path.exists(self.NoSpherA2)
