@@ -246,6 +246,11 @@ def end_refinement(converged, full_har, failed):
   n = len(e.cycles)
   split = " (%d pTB + %d %s)" % (n_pre, n - n_pre, e.source) if n_pre else ""
   e.closed = True
+  diverged = [str(f) for f in failed or [] if "refinement diverged" in str(f)]
+  if diverged:
+    _write("result = DIVERGED in HAR cycle %d, %s, total %s" % (n + 1, diverged[0][7:], _dur(time.time() - e.t0)),
+           "=== end ===")
+    return
   if not any(refined for s, p, refined in e.cycles):
     _write("result = table written, no refinement: %s, %s" % (os.path.basename(_table()), _dur(time.time() - e.t0)),
            "=== end ===")

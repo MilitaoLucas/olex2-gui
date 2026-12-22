@@ -185,35 +185,42 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
   # every crystal atom within 3 A of the fragment's bounding box: (position, asu index)
   reach = 3.0 / (1.0 / np.linalg.norm(np.linalg.inv(M), axis=1))
   lo, hi = F.min(axis=0) - reach, F.max(axis=0) + reach
-  P, src = [], []
-  for op in ops:
-    G = A @ op[:, :3].T + op[:, 3]
-    G -= np.floor(G)
-    for t in np.ndindex(*(np.ceil(hi) - np.floor(lo) + 1).astype(int)):
-      Q = G + np.floor(lo) + np.array(t)
-      keep = np.all((Q >= lo) & (Q <= hi), axis=1)
-      P.append(Q[keep] @ M.T)
-      src.extend(np.nonzero(keep)[0])
-  P, src = np.vstack(P), np.array(src)
-  D = np.linalg.norm(X[:, None, :] - P[None, :, :], axis=2)
-  present = D.min(axis=0) < 0.05
   warnings = []
-  unmatched = [i for i in range(n) if D[i].min() >= 0.05]
-  if unmatched:
-    warnings.append("%d atoms of the fragment are not in the model: %s" % (len(unmatched), " ".join("%s(%d)" % (el[i], i + 1) for i in unmatched[:8])))
-  shown_parts = set(part[j] for j in set(src[present]))
-  covered = set(src[present])
-  missing = [lab[j] for j in range(len(lab)) if j not in covered and (part[j] == 0 or part[j] in shown_parts)]
-  if missing and cover:
-    warnings.append("%d model atoms have no symmetry image in the fragment: %s" % (len(missing), " ".join(missing[:12])))
   rx = np.array([_radius(e) for e in el])
-  rp = np.array([_radius(typ[j]) for j in src])
-  # an atom of another disorder part is left out on purpose: no bond to it is cut
-  other_part = np.array([part[j] != 0 and part[j] not in shown_parts for j in src])
-  cut = (D > 0.3) & (D < rx[:, None] + rp[None, :] + 0.4) & ~present[None, :] & ~other_part[None, :]
-  if cut.any():
-    pairs = ["%s(%d)-%s" % (el[i], i + 1, lab[src[k]]) for i, k in zip(*np.nonzero(cut))]
-    warnings.append("%d bonds lead out of the fragment (grow it, or accept for a polymer): %s" % (len(pairs), " ".join(pairs[:8])))
+  # D below is n x every image in the box, which grows with the box's volume: a diverged model with atoms
+  # tens of cells apart asked for 191 GiB (COD 2234309), so such a fragment is only counted, not matched
+  n_cells = np.prod(np.ceil(hi) - np.floor(lo) + 1)
+  matched = n * n_cells * len(ops) * len(A) <= 1e8
+  if not matched:
+    warnings.append("the fragment spans %d unit cells, not matched against the model (a diverged model?)" % n_cells)
+  else:
+    P, src = [], []
+    for op in ops:
+      G = A @ op[:, :3].T + op[:, 3]
+      G -= np.floor(G)
+      for t in np.ndindex(*(np.ceil(hi) - np.floor(lo) + 1).astype(int)):
+        Q = G + np.floor(lo) + np.array(t)
+        keep = np.all((Q >= lo) & (Q <= hi), axis=1)
+        P.append(Q[keep] @ M.T)
+        src.extend(np.nonzero(keep)[0])
+    P, src = np.vstack(P), np.array(src)
+    D = np.linalg.norm(X[:, None, :] - P[None, :, :], axis=2)
+    present = D.min(axis=0) < 0.05
+    unmatched = [i for i in range(n) if D[i].min() >= 0.05]
+    if unmatched:
+      warnings.append("%d atoms of the fragment are not in the model: %s" % (len(unmatched), " ".join("%s(%d)" % (el[i], i + 1) for i in unmatched[:8])))
+    shown_parts = set(part[j] for j in set(src[present]))
+    covered = set(src[present])
+    missing = [lab[j] for j in range(len(lab)) if j not in covered and (part[j] == 0 or part[j] in shown_parts)]
+    if missing and cover:
+      warnings.append("%d model atoms have no symmetry image in the fragment: %s" % (len(missing), " ".join(missing[:12])))
+    rp = np.array([_radius(typ[j]) for j in src])
+    # an atom of another disorder part is left out on purpose: no bond to it is cut
+    other_part = np.array([part[j] != 0 and part[j] not in shown_parts for j in src])
+    cut = (D > 0.3) & (D < rx[:, None] + rp[None, :] + 0.4) & ~present[None, :] & ~other_part[None, :]
+    if cut.any():
+      pairs = ["%s(%d)-%s" % (el[i], i + 1, lab[src[k]]) for i, k in zip(*np.nonzero(cut))]
+      warnings.append("%d bonds lead out of the fragment (grow it, or accept for a polymer): %s" % (len(pairs), " ".join(pairs[:8])))
   # ions and solvent molecules belong in one wavefunction (also 1:2 and the like); only n copies of the whole unit mean a packed model
   B = (np.linalg.norm(X[:, None, :] - X[None, :, :], axis=2) < rx[:, None] + rx[None, :] + 0.4)
   comps, seen = [], set()
@@ -228,10 +235,11 @@ def _check_fragment(xyz_fn, charge=None, mult=None, parity=True, cover=True):
         c.append(j)
         todo.extend(np.nonzero(B[j])[0])
     comps.append(c)
-  site = src[D.argmin(axis=1)]
-  copies = reduce(gcd, Counter(tuple(sorted(site[c])) for c in comps).values())
-  if copies > 1:
-    warnings.append("the fragment is %d symmetry copies of one formula unit (fuse a packed model)" % copies)
+  if matched:
+    site = src[D.argmin(axis=1)]
+    copies = reduce(gcd, Counter(tuple(sorted(site[c])) for c in comps).values())
+    if copies > 1:
+      warnings.append("the fragment is %d symmetry copies of one formula unit (fuse a packed model)" % copies)
   def hill(c):
     k = Counter(el[i] for i in c)
     order = (["C", "H"] if "C" in k else []) + sorted(e for e in k if "C" not in k or e not in ("C", "H"))

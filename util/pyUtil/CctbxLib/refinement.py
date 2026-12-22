@@ -85,6 +85,7 @@ class FullMatrixRefine(OlexCctbxAdapter):
     # try to initialise openblas
     OV.init_fast_linalg()
     self.interrupted = False
+    self.diverged = None
     self.max_cycles = max_cycles
     self.max_peaks = max_peaks
     self.verbose = verbose
@@ -624,6 +625,13 @@ class FullMatrixRefine(OlexCctbxAdapter):
           print("Refinement interrupted")
           self.interrupted = True
           self.failure = True # the object is unusable
+          return
+        elif str_e.startswith("refinement diverged"):
+          # Olex2 keeps the last cycle that passed, so a retry starts from a sane model
+          self.diverged = str_e
+          print("REFINEMENT DIVERGED: %s; the model before that cycle is kept" % str_e[21:])
+          print("REFINEMENT DIVERGED: %s; the model before that cycle is kept" % str_e[21:], file=self.log)
+          self.failure = True
           return
         elif "is an empty array" in str_e:
           print("There is nothing to refine.")
