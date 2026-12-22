@@ -25,43 +25,21 @@ else:
 
 build_def = {
   'linux-64bit':
-    (('/mnt/devel/cctbx/cctbx_latest/build_lin64_py38/', '/mnt/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-      '/tmp/cctbx/', 'cctbx-linux64.zip', '-j7'),),
-  'linux-64bit-next':
   (('/mnt/devel/cctbx/cctbx_latest/build_lin64_py313/', '/mnt/devel/cctbx/cctbx_latest/modules/cctbx_project/',
     '/tmp/cctbx/', 'cctbx-linux64-next.zip', '-j7'),),
   'darwin-64bit':
-    (('~/build/svn/cctbx/build_mac64_py38/', '~/build/svn/cctbx/modules/cctbx_project/',
-    '/tmp/cctbx/', 'cctbx-mac64.zip', '-j3'),),
-  'darwin-64bit-next':
     (('~/build/svn/cctbx/build_mac64_py313/', '~/build/svn/cctbx/modules/cctbx_project/',
     '/tmp/cctbx/', 'cctbx-mac64-next.zip', '-j3'),),
   'darwin-64bit-arm':
     (('~/build/repo/cctbx/build/', '~/build/repo/cctbx/modules/cctbx_project/',
     '/tmp/cctbx/', 'cctbx-mac64-arm.zip', '-j15'),),
-
- # 'win32-32bit':
- #   [('d:/devel/cctbx/cctbx_latest/build_win32_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
- #     'd:/tmp/cctbx/', 'cctbx-win32-sse2.zip', '-j20')],
- # 'win32-64bit':
- #   [('d:/devel/cctbx/cctbx_latest/build_win64_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
- #     'd:/tmp/cctbx/', 'cctbx-win64.zip', '-j20')],
-  'win32-64bit-next':
+  'win32-64bit':
     [('d:/devel/cctbx/cctbx_latest/build_win64_py313/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
       'd:/tmp/cctbx/', 'cctbx-win64-next.zip', '-j20')],
 }
 
-if option.dest == 'next':
-  pass
-# build ALL win on win64
-#build_def['win32-64bit'] += build_def['win32-32bit']
-#build_def['win32-64bit'] += build_def['win32-64bit-next']
-
-build_def['linux-64bit'] += build_def['linux-64bit-next']
 if platform.processor() == "arm":
   build_def['darwin-64bit'] = build_def['darwin-64bit-arm']
-else:
-  build_def['darwin-64bit'] += build_def['darwin-64bit-next']
 
 def compile(_platform):
   cwd = os.getcwd()
