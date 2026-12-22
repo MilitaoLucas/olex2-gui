@@ -32,6 +32,7 @@ import time
 from ImageTools import IT
 
 from olexFunctions import OV
+from variableFunctions import nsa2_get_param
 #debug = OV.IsDebugging()
 debug = False
 
@@ -50,7 +51,62 @@ if OV.HasGUI():
 
 silent = True
 
+def graph_colours(gui_params):
+  """Colours for the graphs: the skin's gui.graph, or, for
+  graphs not in the theme's colours (gui.tools.graphs_use_theme: the setting
+  user.graphs.use_theme_bg_colour, or a dark look), the plain ones of gui.params (white
+  background, dark text), so dark skins give no light text on white."""
+  from gui.tools import graphs_use_theme
+  if graphs_use_theme():
+    return gui_params.graph
+  return olx.gui_phil_handler.master_phil.extract().gui.graph
+
+
+def graph_fonts():
+  """Regular and bold font for the graphs: the theme's (DefaultFont), or, for
+  graphs not in the theme's colours (as above), Olex2's own fonts from gui.params as
+  shipped (NativeFont, FontInstances), like the colours above."""
+  from gui.tools import graphs_use_theme
+  if graphs_use_theme():
+    return "DefaultFont", "DefaultFont Bold"
+  return "NativeFont", "NativeFont Bold"
+
+class ReciprocalResolutionAxis(object):
+  """x-axis transform for plots against d-spacing.
+
+  cctbx resolution bins are shells of equal reciprocal-space volume, so the
+  bin centres are evenly spaced in d*^3 = 1/d^3 and bunch up at the
+  high-resolution end of a linear (or log) d axis. Points are placed at
+  1/d^power and the axis is labelled in d: power=3 spreads the bins evenly,
+  power=1 looks like a 2Theta plot.
+  """
+  nice_d = (0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 1.0, 1.1, 1.2,
+            1.3, 1.4, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0,
+            15.0, 20.0, 30.0, 50.0)
+
+  def __init__(self, power=3):
+    self.power = power
+
+  def forward(self, d):
+    return 1.0/d**self.power
+
+  def ticks(self, min_u, max_u):
+    """(axis position, label) pairs, highest resolution first."""
+    rv = []
+    for d in self.nice_d:
+      u = self.forward(d)
+      if min_u <= u <= max_u:
+        if abs(round(d*10) - d*10) < 1e-6:
+          rv.append((u, "%.1f" %d))
+        else:
+          rv.append((u, "%.2f" %d))
+    return rv
+
 class Graph(ArgumentParser):
+  # set per graph in __init__ from graph_fonts(); these cover a subclass
+  # that does not run it
+  font_name, font_name_bold = "DefaultFont", "DefaultFont Bold"
+
   def __init__(self, scale=4):
     super(Graph, self).__init__()
     self.params = OV.Params().user.graphs.reflections
@@ -81,6 +137,7 @@ class Graph(ArgumentParser):
     self.auto_axes = True
     self.reverse_x = False
     self.reverse_y = False
+    self.x_transform = None
     self.draw_origin = False
     self.data = {}
     self.metadata = {}
@@ -116,6 +173,8 @@ class Graph(ArgumentParser):
     self.TopRightTitle = _
 
     self.guiParams = OV.GuiParams()
+    self.graphColours = graph_colours(self.guiParams)
+    self.font_name, self.font_name_bold = graph_fonts()
 
     self.graphInfo = {
       "TopRightTitle":self.TopRightTitle,
@@ -241,7 +300,7 @@ class Graph(ArgumentParser):
       box = (2,2,boxWidth-2,boxHeight-2)
       draw.rectangle(box, fill=self.pageColour, outline=self.outlineColour)
 
-    txt_colour = "#444444"
+    txt_colour = self.graphColours.grey.hexadecimal
     top = 1 * self.scale
     for key in keys_to_draw:
       key_type = key['type']
@@ -309,7 +368,7 @@ class Graph(ArgumentParser):
     fontsize *= self.scale
     fontscale *= self.scale
 
-    font_name = "DefaultFont"
+    font_name = self.font_name
     self.font_size_large = int(1.4 * fontscale)
     self.font_large = IT.registerFontInstance(font_name, self.font_size_large)
     self.font_size_normal = int(1.0 * fontscale)
@@ -318,21 +377,21 @@ class Graph(ArgumentParser):
     self.font_small = IT.registerFontInstance(font_name, self.font_size_small)
     self.font_size_tiny = int(0.7 * fontscale)
     self.font_tiny = IT.registerFontInstance(font_name, self.font_size_tiny)
-    font_name = "DefaultFont Bold"
+    font_name = self.font_name_bold
     self.font_bold_large = IT.registerFontInstance(font_name, int(1.4 * fontscale))
     self.font_bold_normal = IT.registerFontInstance(font_name, int(1.0 * fontscale))
 
-    self.light_grey = self.guiParams.graph.light_grey.hexadecimal
-    self.grey = self.guiParams.graph.grey.hexadecimal
-    self.dark_grey = self.guiParams.graph.grey.hexadecimal
-    self.filenameColour = self.guiParams.graph.filename_colour.hexadecimal
-    self.titleColour = self.guiParams.graph.title_colour.hexadecimal
-    self.fillColour = self.guiParams.graph.fill_colour.hexadecimal
-    self.outlineColour = self.guiParams.graph.outline_colour.hexadecimal
-    self.fitlineColour = self.guiParams.graph.fitline_colour.hexadecimal
-    self.pageColour = self.guiParams.graph.page_colour.hexadecimal
-    self.graphBgColour = self.guiParams.graph.graph_bg_colour.hexadecimal
-    self.axislabelColour = self.guiParams.graph.axislabel_colour.hexadecimal
+    self.light_grey = self.graphColours.light_grey.hexadecimal
+    self.grey = self.graphColours.grey.hexadecimal
+    self.dark_grey = self.graphColours.grey.hexadecimal
+    self.filenameColour = self.graphColours.filename_colour.hexadecimal
+    self.titleColour = self.graphColours.title_colour.hexadecimal
+    self.fillColour = self.graphColours.fill_colour.hexadecimal
+    self.outlineColour = self.graphColours.outline_colour.hexadecimal
+    self.fitlineColour = self.graphColours.fitline_colour.hexadecimal
+    self.pageColour = self.graphColours.page_colour.hexadecimal
+    self.graphBgColour = self.graphColours.graph_bg_colour.hexadecimal
+    self.axislabelColour = self.graphColours.axislabel_colour.hexadecimal
 
     self.bSides = round(0.012 * self.imX)
     self.xSpace = 0
@@ -421,11 +480,11 @@ class Graph(ArgumentParser):
 
     i = 0
     for item in yAxis:
-      wX, wY = IT.textsize(self.draw, OV.correct_rendered_text(item), font_size=self.font_size_small)
+      wX, wY = IT.textsize(self.draw, OV.correct_rendered_text(item), font_size=self.font_size_small, font_name=self.font_name)
       x = int(self.bSides + i * barX + (barX - wX)/2)
       y = self.graph_bottom
       top_left = (x,y)
-      IT.write_text_to_draw(self.draw, item, top_left=top_left, font_size=self.font_size_small, font_colour=self.axislabelColour)
+      IT.write_text_to_draw(self.draw, item, top_left=top_left, font_size=self.font_size_small, font_colour=self.axislabelColour, font_name=self.font_name)
       i += 1
 
   def draw_fit_line(self, slope, y_intercept, write_equation=True,
@@ -469,7 +528,10 @@ class Graph(ArgumentParser):
       else:
         x1 = (y1-y_intercept)/slope
         x2 = (y2-y_intercept)/slope
-      if self.use_log:
+      if self.x_transform:
+        x1 = self.x_transform.forward(x1)
+        x2 = self.x_transform.forward(x2)
+      elif self.use_log:
         if x1 != 0:
           x1 = math.log(x1,self.use_log)
         if x2 != 0:
@@ -497,7 +559,7 @@ class Graph(ArgumentParser):
       y2 = self.graph_bottom - float(y2)
 
     adj_x = 0 * self.scale
-    adj_y = 1 * self.scale
+    adj_y = 0 * self.scale
     if x_intercept:
       adj_x = 0 * self.scale
       adj_y = 0 * self.scale
@@ -509,9 +571,9 @@ class Graph(ArgumentParser):
     txt = "y = %.3fx %s %.3f" %(slope,sign,abs(y_intercept))
 
 
-    wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_small, )
+    wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_small, font_name=self.font_name)
 
-    font = IT.registerFontInstance("DefaultFont", self.font_size_small)
+    font = IT.registerFontInstance(self.font_name, self.font_size_small)
     a = IT.text_bbox(font=font, text=txt)
     wX = a[2]
     wY = a[3]
@@ -524,19 +586,19 @@ class Graph(ArgumentParser):
       y = self.graph_top + self.imY * 0.1
       top_left = (x,y)
       IT.write_text_to_draw(
-        self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.grey)
+        self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.grey, font_name=self.font_name)
       if R is not None:
         txt = "R = %.3f" %float(R)
         top_left = (top_left[0], top_left[1] + wY*1.2)
         IT.write_text_to_draw(
-          self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.grey)
+          self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.grey, font_name=self.font_name)
 
     if write_text:
       txt = self.metadata.get("y_label", "y Axis Label")
       txt = OV.correct_rendered_text(IT.get_unicode_characters(txt))
       wX_axis, wY_axis = get_text_size(self.draw, txt, font=self.font_small)
       text = OV.correct_rendered_text(write_text)
-      wX, wY = IT.textsize(self.draw, text, font_size=self.font_size_tiny)
+      wX, wY = IT.textsize(self.draw, text, font_size=self.font_size_tiny, font_name=self.font_name)
       if rotate_text:
         gap = 6 * self.scale
         x = 0
@@ -574,7 +636,7 @@ class Graph(ArgumentParser):
           adj_y = -20 * self.scale
         top_left = (x1 + adj_x,y1 + adj_y)
         IT.write_text_to_draw(
-          self.draw, text, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.grey)
+          self.draw, text, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.grey, font_name=self.font_name)
 
 
   def test_plotly(self):
@@ -585,7 +647,7 @@ class Graph(ArgumentParser):
 
     import plotly.graph_objs as go
     title = title_replace("%s for <b>%s</b>" %(self.graphInfo.get('Title'), self.graphInfo.get('TopRightTitle')))
-    name= "%s_%s" %(OV.FileName(), self.graphInfo.get('pop_html'))
+    name= "%s_%s" %(OV.StructureName(), self.graphInfo.get('pop_html'))
 
     #self.graphX = 1200
     #self.graphY = 800
@@ -746,14 +808,16 @@ class Graph(ArgumentParser):
     i = 0
     for dataset in list(self.data.values()):
       idx = dataset.metadata().get("idx", i)
+      colour = dataset.metadata().get("colour", None)
       if dataset.metadata().get("fit_slope") and dataset.metadata().get("fit_slope"):
         slope = float(dataset.metadata().get("fit_slope"))
         y_intercept = float(dataset.metadata().get("fit_y_intercept"))
-        self.draw_fit_line(slope, y_intercept, R=dataset.metadata().get("R", None))
+        self.draw_fit_line(slope, y_intercept, R=dataset.metadata().get("R", None), colour="#ff4400")
       self.draw_data_points(
         dataset.xy_pairs(), sigmas=dataset.sigmas, indices=dataset.indices,
         marker_size_factor=marker_size_factor, hrefs=dataset.hrefs,
-        targets=dataset.targets, lt=lt, no_negatives=no_negatives, counter=idx)
+        targets=dataset.targets, lt=lt, no_negatives=no_negatives, counter=idx,
+        colour=colour)
       i += 1
 
     self.draw_x_axis()
@@ -811,7 +875,12 @@ class Graph(ArgumentParser):
     max_x = max(max_xs)
     max_y = max(max_ys)
 
-    if not self.max_x:
+    if self.x_transform:
+      # transformed axis starts at d = infinity
+      self.min_x = 0.0
+      self.max_x = 1.05 * max(self.x_transform.forward(x)
+                              for dataset in self.data.values() for x in dataset.x)
+    elif not self.max_x:
       if self.use_log:
         if max_x != 0: self.max_x = math.log(max_x+.1*abs(max_x - min_x),log)
         else: self.max_x = math.log(0.0001,log)
@@ -828,7 +897,9 @@ class Graph(ArgumentParser):
     elif self.max_y < max_y + .05*abs(max_y - min_y):
       self.max_y = max_y + .05*abs(max_y - min_y)
 
-    if self.use_log:
+    if self.x_transform:
+      pass
+    elif self.use_log:
       if min_x != 0:
         min_x = math.log(min_x,log)
       if min_x != 0.0 and self.min_x == None:
@@ -904,11 +975,11 @@ class Graph(ArgumentParser):
     n_bars = len(dataset.x)
     bar_width = math.floor((width-2*self.bSides)/n_bars)
     if title is not None:
-      wX, wY = IT.textsize(self.draw, title, font_size=self.font_size_large)
+      wX, wY = IT.textsize(self.draw, title, font_size=self.font_size_large, font_name=self.font_name)
       x = width - 2*self.bSides - wX
       y = wY + 6
       top_left = (x,y)
-      IT.write_text_to_draw(self.draw, title, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey)
+      IT.write_text_to_draw(self.draw, title, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey, font_name=self.font_name)
 
     for i, xy in enumerate(dataset.xy_pairs()):
       last = len(dataset.x)
@@ -951,7 +1022,7 @@ class Graph(ArgumentParser):
           txt = bar_labels[i]
         else:
           txt = "%.3f" %y_value
-        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large)
+        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name=self.font_name)
 
         if wX < bar_width:
           x = bar_left + ( bar_width - wX/2 -wX) + self.bSides
@@ -961,16 +1032,16 @@ class Graph(ArgumentParser):
           else:
             y = bar_top + 6
           top_left = (x,y)
-          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey)
+          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey, font_name=self.font_name)
 
         if y_value < 0.003:
           txt = "OK"
-          wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large)
+          wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name=self.font_name)
           x = width - 2*self.bSides - wX
           y = wY + 30
           top_left = (x, y - 10)
           top_left = (x,y)
-          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.gui_green)
+          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.gui_green, font_name=self.font_name)
 
 
   def draw_history_bars(self, dataset, y_scale_factor=1.0, bar_labels=None, colour_function=None,
@@ -996,11 +1067,11 @@ class Graph(ArgumentParser):
       bar_width = int(width/max_bars)
 
     if title is not None:
-      wX, wY = IT.textsize(self.draw, title, font_size=self.font_size_large)
+      wX, wY = IT.textsize(self.draw, title, font_size=self.font_size_large, font_name=self.font_name)
       x = width - 2*self.bSides - wX
       y = wY + 6
       top_left = (x,y)
-      IT.write_text_to_draw(self.draw, title, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey)
+      IT.write_text_to_draw(self.draw, title, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey, font_name=self.font_name)
 
     i, j = 0, 0
     pairs, img_no = dataset.xy_pairs(), 0
@@ -1065,7 +1136,7 @@ class Graph(ArgumentParser):
           txt = bar_labels[i]
         else:
           txt = "%.3f" %y_value
-        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large)
+        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name=self.font_name)
 
         if wX < bar_width:
           x = bar_left + ( bar_width - wX/2 -wX) + self.bSides
@@ -1075,16 +1146,16 @@ class Graph(ArgumentParser):
           else:
             y = bar_top + 6
           top_left = (x,y)
-          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey)
+          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.light_grey, font_name=self.font_name)
 
         if y_value < 0.003:
           txt = "OK"
-          wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large)
+          wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name=self.font_name)
           x = width - 2*self.bSides - wX
           y = wY + 30
           top_left = (x, y - 10)
           top_left = (x,y)
-          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.gui_green)
+          IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_colour=self.gui_green, font_name=self.font_name)
 
       j += 1
       i += 1
@@ -1190,10 +1261,10 @@ class Graph(ArgumentParser):
     self.draw.rectangle(box, fill=self.pageColour)
     #txt = '%.3f' %(y_value)
     ## Draw Current Numbers
-    wX, wY = IT.textsize(self.draw, txt, font_size=font_size * 1.5)
+    wX, wY = IT.textsize(self.draw, txt, font_size=font_size * 1.5, font_name=self.font_name)
     x = width - wX - self.bSides
     top_left = (x, legend_top)
-    IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=font_size * 1.5, font_colour=self.axislabelColour)
+    IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=font_size * 1.5, font_colour=self.axislabelColour, font_name=self.font_name)
 
   def draw_info(self, txt, font_size=None):
     #Draws text into top right corner of the plot
@@ -1201,15 +1272,15 @@ class Graph(ArgumentParser):
       font_size = self.font_size_large
     #height = self.graph_bottom - self.graph_top
     width = self.params.size_x
-    wX, wY = IT.textsize(self.draw, txt, font_size=font_size)
+    wX, wY = IT.textsize(self.draw, txt, font_size=font_size, font_name=self.font_name)
     legend_top = self.graph_top + 20
     #legend_bottom = legend_top + 1.2*wY
-    x = width - 0.9 *wX - self.bSides
+    x = width - 0.4 * wX - self.bSides
     top_left = (x, legend_top)
     #box = (x-0.8*wX,legend_top,x+wX,legend_bottom)
     ## Wipe the legend area
     #self.draw.rectangle(box, fill=(255,255,255,0))
-    IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=font_size, font_colour=self.axislabelColour)
+    IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=font_size, font_colour=self.axislabelColour, font_name=self.font_name)
 
   def draw_data_points(self, xy_pairs, indices=None, sigmas=None, marker_size_factor=None,
                        hrefs=None, targets=None, lt=None, gt=None, no_negatives=False,
@@ -1264,7 +1335,9 @@ class Graph(ArgumentParser):
 
     if sigmas is not None:
       for i, (xr, yr) in enumerate(xy_pairs):
-        if log:
+        if self.x_transform:
+          xr = self.x_transform.forward(xr)
+        elif log:
           xr = math.log(xr,log)
         x = x_constant + xr * scale_x
         y = y_constant + yr * scale_y
@@ -1302,9 +1375,12 @@ class Graph(ArgumentParser):
         msg = ""
         continue
 
-      if log:
-        xr = math.log(xr,self.use_log)
-      x = x_constant + xr * scale_x
+      xp = xr
+      if self.x_transform:
+        xp = self.x_transform.forward(xr)
+      elif log:
+        xp = math.log(xr,self.use_log)
+      x = x_constant + xp * scale_x
       y = y_constant + yr * scale_y
 
       if lt:
@@ -1347,27 +1423,23 @@ class Graph(ArgumentParser):
         href_map.append(('<zrect coords="%i,%i,%i,%i" href="%s" target="%s">',
                         box, (hrefs[i], targets[i])))
       else:
-        href = ""
+        href, reload_graph = "", ""
         href_str = "OMIT"
         if scale == None:
           scale = 1
         if indices is None:
-          if self.use_log:
-            target = '(%.3f,%.3f)' %(self.use_log**xr, yr*scale)
-          else:
-            target = '(%.3f,%.3f)' %(xr, yr*scale)
+          target = '(%.3f,%.3f)' %(xr, yr*scale)
         else:
           xl = self.metadata.get("x_label", "F calc")
+          reload_graph = ""
+          options = ""
           if xl == "I calc":
             graph_type = "Iobs_Icalc"
-            options = ""
             if OV.IsEDRefinement():
               href_str = "spy.ED.get_profile_plot"
-              reload_graph = ""
           else:
             graph_type = "fobs_fcalc"
             reload_graph = ">>spy.make_reflection_graph(%s)" % graph_type
-            options = ""
           idx = repr(indices[i]).replace(",","").replace("(","").replace(")","")
           target = '%s %s' %(href_str, idx)
           href = target + reload_graph
@@ -1504,10 +1576,11 @@ class Graph(ArgumentParser):
 
       y = round(y,1)
       if y < (self.graph_bottom) and y >= self.boxYoffset -wY/2:
-        top_left = (x,y)
+        # tick is at y + wY/2; centre the visible digits (ink) on it
+        top_left = (x, y - self._ink_top(txt)/2)
       if y + wY/2 <= (self.graph_bottom) and y >= self.boxYoffset -wY/2:
         #self.draw.text((x, y), "%s" %txt, font=self.font_small, fill=self.axislabelColour)
-        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.axislabelColour)
+        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_small, font_colour=self.axislabelColour, font_name=self.font_name)
         x = self.graph_left
         y = y + int(wY/2)
         self.draw.line(((x, y),(x+self.ax_marker_length, y)), width=self.line_width, fill=self.outlineColour)
@@ -1528,6 +1601,17 @@ class Graph(ArgumentParser):
     draw.text((x, y), txt, font=self.font_small, fill=self.axislabelColour)
     new = new.rotate(90, expand=1)
     self.im.paste(new, (int(self.xSpace+self.bSides + wY/2 + (3 * self.scale)), int(self.graph_top +wY/2)))
+
+  def _ink_top(self, txt):
+    """Blank space between the text origin and the top of the glyphs (font_small).
+
+    get_text_size() returns the bottom of the ink as height, so centring a
+    label on wY/2 leaves it this much / 2 too low.
+    """
+    bbox = IT.text_bbox(font=self.font_small, text=str(txt))
+    if not bbox:
+      return 0
+    return bbox[1]
 
   def calc_extra_width(self, y_min,y_max, label):
     delta_y = y_max - y_min
@@ -1615,7 +1699,8 @@ class Graph(ArgumentParser):
         new = Image.new('RGB', size, self.pageColour)
         draw = ImageDraw.Draw(new)
         draw.text((0,0),txt,font=self.font_small, fill=self.axislabelColour)
-        self.im.paste(new, (int(x),int(y)))
+        # tick level is y + wY/2; centre the visible digits (ink) on it
+        self.im.paste(new, (int(x), int(y - self._ink_top(txt)/2)))
         #CURRENTLY TICKS ON SECOND AXIS ARE DISABLED... cant get them working...
         #x = self.graph_right
         #y = y + int(wY/2)
@@ -1664,16 +1749,22 @@ class Graph(ArgumentParser):
       x_axis.append(div_val)
 
     format_string = "%%.%if" %precision
-    for item in x_axis:
-      val = float(item)
-      if self.use_log:
-        _ = self.use_log**val
-      else:
-        _ = val
-      txt = format_string %_
+    if self.x_transform:
+      ticks = self.x_transform.ticks(min_x, max_x)
+    else:
+      ticks = []
+      for item in x_axis:
+        val = float(item)
+        if self.use_log:
+          ticks.append((val, format_string %(self.use_log**val)))
+        else:
+          ticks.append((val, format_string %val))
 
+    drawn = [] # (left, right) of labels written so far
+    gap = 4 * self.scale
+    for val, txt in ticks:
       wX, wY = get_text_size(self.draw, txt, font=self.font_small)
-      y = self.graph_bottom + self.imX * 0.01
+      y = self.graph_bottom + self.imX * 0.0025
 
       if self.reverse_x:
         x = self.bX \
@@ -1687,10 +1778,13 @@ class Graph(ArgumentParser):
              + ((0 - max_x) * scale_x)
              + (self.delta_x * scale_x))
       if (x+wX)  <= (self.graph_right) and x >= self.graph_left - wX/2:
+        if any(x < r + gap and x + wX > l - gap for l, r in drawn):
+          continue
+        drawn.append((x, x + wX))
         self.draw.text((x, y), "%s" %txt, font=self.font_small, fill=self.axislabelColour)
         x = int(x + wX/2)
         y = y - self.imY * 0.005
-        y = self.graph_bottom
+        y = self.graph_bottom -1
         self.draw.line(((x, y),(x, y-self.ax_marker_length)), width=self.line_width, fill=self.outlineColour)
 
     if self.draw_origin:
@@ -1701,12 +1795,13 @@ class Graph(ArgumentParser):
     txt = self.metadata.get("x_label", "x Axis Label")
     txt = OV.correct_rendered_text(IT.get_unicode_characters(txt))
     wX, wY = get_text_size(self.draw, txt, font=self.font_small)
-    x = self.graph_right - wX - self.bSides + 6 * self.scale
+    # same gap to the box's right edge as the y label has to its top edge (wY/2)
+    x = self.graph_right - wX - wY/2
     y = self.boxY - self.imY * -0.002 * self.scale
 
+    # blank out the grid under the label, in the graph's colour like the y label
     box = (x, y, x+wX, y+wY)
-    fill = (256, 256, 256)
-    self.draw.rectangle(box, fill=fill)
+    self.draw.rectangle(box, fill=self.graphBgColour)
 
     self.draw.text((x, y), txt, font=self.font_small, fill=self.axislabelColour)
 
@@ -1756,7 +1851,7 @@ class Analysis(Graph):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
 
     ## This used to just be the filename; not so good for mulit-structure CIFs!
     _ = ""
@@ -1781,7 +1876,7 @@ class Analysis(Graph):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
     self.datadir = OV.DataDir()
     self.data = {}
     fun = f
@@ -1865,8 +1960,13 @@ class Analysis(Graph):
         var = li.split("=")[0].strip("#")
         var = var.strip()
         val = li.split("=")[1].strip()
+        # Fudge labels -- this is where the axis
         if "x_label" in var:
-           val = "ln(<mFo^2>m)/(Fexp^2)"
+          if val == 'ln(<Fo^2>)/(Fexp^2)':
+            val = "ln(<mI>m/<mE>m)"
+        if "y_label" in var:
+          if val == 'sin^2(theta)/lambda^2':
+            val = "(sintheta/lambda)^2"
         metadata.setdefault(var, val)
       else:
         xy = li.split(",")
@@ -1888,6 +1988,9 @@ class Analysis(Graph):
     self.metadata = metadata
 
   def popout(self, htm_location = None):
+    have_gui = olx.HasGUI() == 'true'
+    if not have_gui:
+      return
     use_plotly = False
     #if use_plotly:
       #url = htm_location
@@ -1915,15 +2018,23 @@ class Analysis(Graph):
     if olx.GetVar('no_diagnostics_pop', 'False') == 'True':
       return
 
+    # the window is a little larger than the picture (frame allowance below):
+    # give the space around it the picture's own page colour, not the skin's
+    page = self.im.getpixel((0, 0))
+    if isinstance(page, int):
+      page = (page, page, page)
+    page = '#%02x%02x%02x' % tuple(page[:3])
     s = '''
 <html>
-<body>
+<body bgcolor="%s">
+<center>
 <zimg border="0" src="%s.png">
 %s
 </zimg>
+</center>
 </body>
 </html>
-''' %(self.item, self.map_txt)
+''' %(page, self.item, self.map_txt)
     if not htm_location:
       htm_location = "%s.htm" %pop_html
       pop_name = htm_location
@@ -2045,7 +2156,7 @@ class Analysis(Graph):
   def output_data_as_csv(self, filename=None):
     from iotbx import csv_utils
     if filename is None:
-      filename = '%s-%s.csv' %(self.filename,self.item)
+      filename = '%s-%s.csv' %(OV.ModelSrc(),self.item)  # the structure, not a combined CIF
     filefull = '%s/%s' %(self.filepath,filename)
     f = open(filefull, 'w')
     for dataset in list(self.data.values()):
@@ -2214,18 +2325,18 @@ class WilsonPlot(Analysis):
       self.cctbx_wilson_statistics()
     else:
       olex.m('wilson -b=%i -p' %self.params.wilson_plot.n_bins)
-      filepath = "%s/%s.%s.csv" %(self.filepath,self.filename,"wilson")
+      filepath = "%s/%s.%s.csv" %(self.filepath,OV.FileName(),"wilson")
       self.get_simple_x_y_pair_data_from_file(filepath)
     self.make_empty_graph(axis_x = True)
     self.draw_pairs(reverse_y = True, no_negatives=False)
-    grad = self.make_gradient_box(size = ((int(self.imX * 0.64), int(self.imY * 0.1))))
-    #size = ((self.im.size[0]), (self.im.size[1] + grad.size[1]))
+    grad = self.make_gradient_box(size = ((int(self.imX * 0.64), int(self.imY * 0.06))))
     size = ((self.im.size[0]), self.im.size[1])
     colour = self.pageColour
     new = Image.new('RGB', size, colour)
     new.paste(self.im, (0,0))
-#    new.paste(grad, (int(self.xSpace+self.bSides),int(self.im.size[1]-20)))
-    new.paste(grad, (int(self.xSpace+self.bSides),int(self.im.size[1] - grad.size[1])))
+    x =  int(self.xSpace+self.bSides)
+    y =  int(self.im.size[1] - grad.size[1] - 15)
+    new.paste(grad, (x,y))
     draw = ImageDraw.Draw(new)
 
     imX, imY = new.size
@@ -2242,23 +2353,23 @@ class WilsonPlot(Analysis):
 #    left = grad.size[0] + self.xSpace + imX * 0.04
 #    top = self.im.size[1] - imY * 0.02
     left = grad.size[0] + self.xSpace + imX * 0.04
-    top = self.im.size[1] - grad.size[1] + 22
+    top = self.im.size[1] - grad.size[1] - 2 * self.scale
     top_original = top
     i = 0
     for txt in text:
       txt = OV.correct_rendered_text(IT.get_unicode_characters(txt))
       #unicode_txt = IT.get_unicode_characters(txt)
-      wX, wY = IT.textsize(draw, txt, font_size=self.font_size_tiny)
+      wX, wY = IT.textsize(draw, txt, font_size=self.font_size_tiny, font_name=self.font_name)
       if i == 0:
         first_wX = wX
-      colour = "#444444"
+      colour = self.graphColours.grey.hexadecimal
       if "E^2" in txt:
         if float(estats) < float(self.wilson_grad_begin):
           colour = "#ff0000"
         elif float(estats) > float(self.wilson_grad_end):
           colour = "#ff0000"
       top_left = (left, top)
-      IT.write_text_to_draw(draw, txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=colour)
+      IT.write_text_to_draw(draw, txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=colour, font_name=self.font_name)
 
       top += 18 * self.scale
       i += 1
@@ -2274,8 +2385,8 @@ class WilsonPlot(Analysis):
     metadata = {}
     metadata.setdefault("K", 1/wp.wilson_intensity_scale_factor)
     metadata.setdefault("B", wp.wilson_b)
-    metadata.setdefault("y_label", "sin^2(theta)/lambda^2")
-    metadata.setdefault("x_label", "ln(<mFo2>m).Fexp2)")
+    metadata.setdefault("y_label", "(sin(theta)/lambda)^2")
+    metadata.setdefault("x_label", "ln(<mFo2>m.Fexp2))")
     # convert axes in formula
     metadata.setdefault("fit_slope", 1/wp.fit_slope)
     metadata.setdefault("fit_y_intercept", -wp.fit_y_intercept/wp.fit_slope)
@@ -2284,15 +2395,13 @@ class WilsonPlot(Analysis):
     self.metadata = metadata
     self.data.setdefault('dataset1', Dataset(wp.y,wp.x,metadata=metadata))
 
-  def make_gradient_box(self, size = (320, 35)):
+  def make_gradient_box(self, size = (320, 25)):
     boxWidth = size[0]
     boxHeight = size[1]*0.4
     boxTopOffset = self.imY * 0.035
     colour = self.pageColour
     im = Image.new('RGB', size, colour)
     draw = ImageDraw.Draw(im)
-    #target_left = (0,0,255)
-    #target_right = (0,255,0)
     middle = boxWidth/2
     box = (0,boxTopOffset,boxWidth-1,boxTopOffset+boxHeight-1)
     draw.rectangle(box, fill=self.pageColour, outline=self.outlineColour)
@@ -2310,24 +2419,24 @@ class WilsonPlot(Analysis):
 
     if value < (0.736 - 0.736*0.2):
       max1 = 128.0
-      c1 = (255.0, 0 , 0)
+      c1 = (139, 34 , 34)
       max2 = 128.0
       c2 = (0, 0, 0)
     elif (0.736 - 0.736*0.1) < value < (0.736 + 0.736*0.1):
       max1 = 128.0
-      c1 = (0, 255.0 , 0)
+      c1 = (34, 139, 34)
       max2 = 128.0
       c2 = (0, 0, 0)
     elif (0.736 + 0.736*0.1) <= value <= (0.968 - 0.968*0.1):
       max1 = 128.0
-      c1 = (255.0, 0, 0)
+      c1 = (139, 34, 34)
       max2 = 128.0
       c2 = (255.0, 0, 0)
     elif (0.968 - 0.968*0.1) < value < (0.968 + 0.968*0.1):
       max1 = 128.0
       c1 = (0, 0, 0)
       max2 = 128.0
-      c2 = (0, 255.0, 0)
+      c2 = (34, 139, 34)
     elif value > (0.968 + 0.968*0.1):
       max1 = 128.0
       c1 = (0, 0, 0)
@@ -2344,21 +2453,23 @@ class WilsonPlot(Analysis):
       if i == margin_left:
         txt = "acentric"
         txt = OV.TranslatePhrase(txt)
-        wX, wY = IT.textsize(draw, txt, font_size=self.font_size_tiny)
-        top_left = (i - int(wX / 2), 0)
-        IT.write_text_to_draw(draw, txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.gui_html_highlight_colour)
-        txt = "0.736"
-        wX, wY = get_text_size(draw, txt, font=self.font_tiny)
-        draw.text((i - int(wX / 2), boxTopOffset + boxHeight), "%s" % txt, font=self.font_tiny, fill=self.titleColour)
+        txt = f"{txt} (0.736)"
+        wX, wY = IT.textsize(draw, txt, font_size=self.font_size_tiny, font_name=self.font_name)
+        top_left = (i - int(wX / 2), -5)
+        IT.write_text_to_draw(draw, txt=txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.grey, font_name=self.font_name)
+        #txt = "0.736"
+        #wX, wY = get_text_size(draw, txt, font=self.font_tiny)
+        #draw.text((i - int(wX / 2), boxTopOffset + boxHeight), "%s" % txt, font=self.font_tiny, fill=self.titleColour)
       if i == (margin_right):
         txt = "centric"
         txt = OV.TranslatePhrase(txt)
+        txt = f"{txt} (0.968)"
         wX, wY = get_text_size(draw, txt, font=self.font_tiny)
-        top_left = (i-int(wX/2), 0)
-        IT.write_text_to_draw(draw, txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.gui_html_highlight_colour)
-        txt = "0.968"
-        wX, wY = get_text_size(draw, txt, font=self.font_small)
-        draw.text((i - int(wX / 2), boxTopOffset + boxHeight), "%s" % txt, font=self.font_tiny, fill=self.titleColour)
+        top_left = (i-int(wX/2), -5)
+        IT.write_text_to_draw(draw, txt=txt, top_left=top_left, font_size=self.font_size_tiny, font_colour=self.grey, font_name=self.font_name)
+        #txt = "0.968"
+        #wX, wY = get_text_size(draw, txt, font=self.font_small)
+        #draw.text((i - int(wX / 2), boxTopOffset + boxHeight), "%s" % txt, font=self.font_tiny, fill=self.titleColour)
       top =  int(boxTopOffset+1)
       bottom = int(boxTopOffset+boxHeight-2)
       if i < margin_left:
@@ -2393,23 +2504,37 @@ class WilsonPlot(Analysis):
         draw.line(((i, top),(i, bottom)), fill=fill)
     val = int((value - begin) / scale)
     txt = chr(8226)
-    wX, wY = get_text_size(draw, txt, font=self.font_bold_normal)
-    draw.ellipse(((val-int(wX/2), boxTopOffset+3*self.scale),(val+int(wX/2), boxTopOffset+boxHeight-3*self.scale)), fill=(255,235,10))
-    draw.text((val-int(wX/2), boxTopOffset-self.imY*0.001), "%s" %txt, font=self.font_bold_normal, fill="#ff0000")
+    wX, wY = get_text_size(draw, txt, font=self.font_bold_large)
+    top =  boxTopOffset-self.imY*0.012
+    draw.line(((val, top),(val, top + 90)), fill="#ffffff", width=20)
+    draw.line(((val, top + 20),(val, top + 80)), fill=gui.red.hexadecimal, width=8)
     image_location = "%s.png" %("grad")
     OlexVFS.save_image_to_olex(im, image_location,  1)
     return im
 
-  def grad_fill(self, max, c1, col):
-    fill = []
-    for c in c1:
-      if not c:
-        c = col
-        fill.append(int(col))
-      else:
-        fill.append(int(c))
-    fill = tuple(fill)
+  def grad_fill(self, maxval, colour, col):
+    # col goes from ~255 (white) down to ~128 (peak colour)
+    t = (255.0 - col) / (255.0 - maxval)
+
+    t = max(0.0, min(1.0, t))
+
+    fill = tuple(
+        int(255 - (255 - c) * t)
+          for c in colour
+      )
+
     return fill
+
+  #def grad_fill(self, max, c1, col):
+    #fill = []
+    #for c in c1:
+      #if not c:
+        #c = col
+        #fill.append(int(col))
+      #else:
+        #fill.append(int(c))
+    #fill = tuple(fill)
+    #return fill
 
 class ChargeFlippingPlot(PrgAnalysis):
   def __init__(self):
@@ -2428,10 +2553,10 @@ class ChargeFlippingPlot(PrgAnalysis):
     if solving.state is solving.guessing_delta:
       if previous_state is not solving.guessing_delta:
         txt = "%s" %self.attempt
-        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name = "DefaultFont Bold")
+        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_large, font_name = self.font_name_bold)
         x = self.counter + marker_width + 5
         top_left = (x, self.graph_bottom -wY -3)
-        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_name = "DefaultFont Bold", font_colour=self.light_grey)
+        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_large, font_name = self.font_name_bold, font_colour=self.light_grey)
         self.attempt += 1
         if self.counter != 0:
           self.counter += 1
@@ -2447,10 +2572,10 @@ class ChargeFlippingPlot(PrgAnalysis):
         self.draw = ImageDraw.Draw(self.im)
         self.counter = self.bSides
         txt = "...continued"
-        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_normal)
+        wX, wY = IT.textsize(self.draw, txt, font_size=self.font_size_normal, font_name=self.font_name)
         x = width - wX - self.bSides - 3
         top_left = (x, 20)
-        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_normal, font_colour=self.light_grey)
+        IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_normal, font_colour=self.light_grey, font_name=self.font_name)
       x = self.counter
 
       ## Draw CC
@@ -2471,7 +2596,7 @@ class ChargeFlippingPlot(PrgAnalysis):
       R1 = height*(1-R1) + top
       box = (x,R1,x+marker_width,R1+2)
       self.draw.rectangle(box, fill=(rR, rG, rB), outline=(int(rR/2), int(rG/2), 0))
-      font_name = "DefaultFont"
+      font_name = self.font_name
       font_size = 10
       font = IT.registerFontInstance(font_name, font_size)
 
@@ -2487,19 +2612,19 @@ class ChargeFlippingPlot(PrgAnalysis):
       self.draw.rectangle(box, fill=(ccR, ccG, ccB), outline=(int(ccR/2), int(ccG/2), 0))
       tt = "CC"
       top_left = (10+marker_width+3, legend_top)
-      IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_normal, font_colour=self.light_grey)
+      IT.write_text_to_draw(self.draw, txt, top_left=top_left, font_size=self.font_size_normal, font_colour=self.light_grey, font_name=self.font_name)
 
 
       ## Draw R1 Legend
       box = (40,legend_top + m_offset + 1,40+marker_width,legend_top + m_offset + 3)
       self.draw.rectangle(box, fill=(rR, rG, rB), outline=(int(rR/2), int(rG/2), 0))
       tt = "R1"
-      self.draw.text((40+marker_width+3, legend_top), "%s" %tt, font=self.font_large, fill="#888888")
+      self.draw.text((40+marker_width+3, legend_top), "%s" %tt, font=self.font_large, fill=self.graphColours.light_grey.hexadecimal)
 
       ## Draw Current Numbers
       wX, wY = get_text_size(self.draw, txt, font=self.font_large)
       x = width - wX - self.bSides
-      self.draw.text((x, legend_top), "%s" %txt, font=self.font_large, fill="#888888")
+      self.draw.text((x, legend_top), "%s" %txt, font=self.font_large, fill=self.graphColours.light_grey.hexadecimal)
       self.update_image()
 
 class CumulativeIntensityDistribution(Analysis):
@@ -2574,13 +2699,11 @@ class CompletenessPlot(Analysis):
     self.graphInfo["pop_html"] = self.item
     self.graphInfo["pop_name"] = self.item
     self.graphInfo["TopRightTitle"] = self.TopRightTitle
-    self.reverse_x = self.params.completeness.resolution_as in ('d_spacing', 'd_star_sq')
+    self.reverse_x = self.params.completeness.resolution_as == 'd_star_sq'
     self.auto_axes = False
     if self.params.completeness.resolution_as == "d_spacing":
-      self.use_log=10
+      self.x_transform = ReciprocalResolutionAxis()
       self.auto_axes=True
-    else:
-      self.use_log=0
     self.cctbx_completeness_statistics()
     self.draw_pairs(reverse_x=self.reverse_x)
     self.draw_fitlines()
@@ -3031,29 +3154,66 @@ class AnomDispPlot(Analysis):
     max_y = 0
     colours = []
     colours_mark = []
+    import disp_radial
+    kc = None
+    src = disp_radial.anom_source()
+    if src in ('Sasaki', 'Henke'):
+      from cctbx.eltbx import sasaki, henke
+      br = sasaki if src == 'Sasaki' else henke
+      plot_src = src
+    if src == 'Kleemiss':
+      kc = disp_radial.kleemiss_curves(elements)
+      plot_src = "Kleemiss %s, 2theta %g" % (disp_radial._model(),
+        OV.GetParam('snum.DispRadial.anom_tth', 0))
+    exafs = {}
     for n, e in enumerate(elements):
-      y = flex.double(steps)
-      y2 = flex.double(steps)
-      t = br.table(e)
-      for i, v in enumerate(np.linspace(self.min_x, self.max_x, steps)):
-        try:
-          r = t.at_angstrom(v)
-          y[i] = r.fp()
-          y2[i] = r.fdp()
-        except:
-          print(f"Error getting Value for {e}; Switching to Sasaki; Carefull with interpreting the Plot for {e}!")
-          from cctbx.eltbx import sasaki
-          tables = sasaki
-          plot_src = "Sasaki"
-          t = tables.table(e)
-          r = t.at_angstrom(v)
-          y[i] = r.fp()
-          y2[i] = r.fdp()
-        min_y = min(min_y, y[i])
-        max_y = max(max_y, y2[i])
-      data = Dataset(self.x, y)
-      data_ = Dataset(self.x, y2)
       col = IT.decimalColorToRGB(int(olx.GetMaterial("{}.Sphere".format(e)).split(";")[1]))
+      c = kc.get(disp_radial._symbol(e)) if kc is not None else None
+      if c is not None:
+        xk = flex.double(c[0])
+        self.data.setdefault(e + "fp", Dataset(xk, flex.double(c[1])))
+        data2.setdefault(e + "fdp", Dataset(xk, flex.double(c[2])))
+        colours.append(col)
+        keys.append({'type': 'function', 'number': n + 1, 'label': e, 'colour': col})
+        min_y = min(min_y, min(c[1]))
+        max_y = max(max_y, max(c[2]))
+        # the structure's EXAFS rides on the element's curve
+        for site, (lx, dfp, dfdp) in sorted(
+            disp_radial.exafs_curves().get(disp_radial._symbol(e), {}).items()):
+          bp = np.interp(lx, c[0], c[1])
+          bdp = np.interp(lx, c[0], c[2])
+          exafs[site] = (flex.double(lx), flex.double((bp + np.array(dfp)).tolist()),
+                         flex.double((bdp + np.array(dfdp)).tolist()),
+                         tuple(int(v*0.6) for v in col))
+        continue
+      # points outside a table's range (Henke stops at 0.41 A) are left out
+      xs, y, y2 = flex.double(), flex.double(), flex.double()
+      from cctbx.eltbx import sasaki
+      for k, tab in enumerate((br, brennan(), sasaki)):
+        try:
+          t = tab.table(e)
+        except Exception:
+          continue
+        if k:
+          print(f"No {plot_src} values for {e}; plotting {('Brennan', 'Sasaki')[k-1]} for {e}!")
+        for v in self.x:
+          try:
+            r = t.at_angstrom(v)
+          except Exception:
+            continue
+          # cctbx tables return -9999 outside their range
+          if not getattr(r, 'is_valid', lambda: True)():
+            continue
+          xs.append(v)
+          y.append(r.fp())
+          y2.append(r.fdp())
+        if len(xs):
+          break
+      if len(xs):
+        min_y = min(min_y, flex.min(y))
+        max_y = max(max_y, flex.max(y2))
+      data = Dataset(xs, y)
+      data_ = Dataset(xs, y2)
       colours.append(col)
       self.data.setdefault(e + "fp", data)
       data2.setdefault(e + "fdp", data_)
@@ -3061,6 +3221,9 @@ class AnomDispPlot(Analysis):
                    'number': n + 1,
                    'label': e,
                    'colour': col})
+    for n, (site, ex) in enumerate(sorted(exafs.items())):
+      keys.append({'type': 'function', 'number': len(elements) + n + 1,
+                   'label': site + ' EXAFS', 'colour': ex[3]})
     self.min_y = min_y * 1.1
     self.max_y = max_y * 1.1
     for n, ref in enumerate(refined_disp):
@@ -3096,7 +3259,7 @@ class AnomDispPlot(Analysis):
     self.draw_x_axis()
     self.draw_y_axis()
     for i, wl in enumerate(self.common_wl):
-      if wl == wavelength:
+      if abs(wavelength - wl) / wl <= 2 / 100:
         colour = self.red
       else:
         colour = self.fitlineColour
@@ -3118,10 +3281,98 @@ class AnomDispPlot(Analysis):
     self.function_counter = 0
     for i,data in enumerate(data2.values()):
       self.plot_data_points(data.xy_pairs(), width=2, colour=colours[i])
+    for site, (lx, yp, ydp, col) in sorted(exafs.items()):
+      self.plot_data_points(Dataset(lx, yp).xy_pairs(), width=2, colour=col)
+      self.plot_data_points(Dataset(lx, ydp).xy_pairs(), width=2, colour=col)
     for i,data in enumerate(refined_data.values()):
       self.draw_data_points(data.xy_pairs(), colour=colours_mark[i], force_draw=True)
 
 OV.registerFunction(AnomDispPlot)
+
+class ExafsPlot(Analysis):
+  """The EXAFS window of one element on its own: the Kleemiss f'/f'' and each
+  site's EXAFS, on the wavelength range the EXAFS was calculated for."""
+  def __init__(self, element=None):
+    Analysis.__init__(self, scale=4)
+    self.item = "ExafsPlot"
+    self.graphInfo["pop_html"] = self.item
+    self.graphInfo["pop_name"] = self.item
+    self.graphInfo["TopRightTitle"] = self.TopRightTitle
+    self.scale = 4
+    self.auto_axes = True
+    self.params.n_divisions = 10
+    self.reverse_x = True
+    self.extend_x = False
+    self.draw_origin = True
+    if self.make_exafs_plot(element):
+      self.popout()
+
+  def make_exafs_plot(self, element):
+    import numpy as np
+    import disp_radial
+    from cctbx.array_family import flex
+    el = disp_radial._symbol(element or OV.GetVar('anom_disp_el', ''))
+    sites = disp_radial.exafs_curves().get(el)
+    if not sites:
+      print("DispRadial: no EXAFS for %s yet, press EXAFS first" % el)
+      return False
+    c = disp_radial.kleemiss_curves([el]).get(el)
+    if c is None:
+      print("DispRadial: no Kleemiss curve for %s" % el)
+      return False
+    # the pre-edge stays; above the edge, crop to where |df'|+|df''| is above 3 % of its maximum
+    lo, hi = None, None
+    for lx, dfp, dfdp in sites.values():
+      lx, d = np.array(lx), np.abs(dfp) + np.abs(dfdp)
+      on = lx[d > 0.03 * d.max()] if d.max() > 0 else lx
+      lo = min(on.min(), lo) if lo is not None else on.min()
+      hi = max(lx.max(), hi) if hi is not None else lx.max()
+    lo = max(lo - 0.1 * (hi - lo), min(min(s[0]) for s in sites.values()))
+    x0, fp0, fdp0 = (np.array(v) for v in c)
+    m = (x0 >= lo) & (x0 <= hi)
+    col = IT.decimalColorToRGB(int(olx.GetMaterial("{}.Sphere".format(el)).split(";")[1]))
+    curves = [(x0[m], fp0[m], fdp0[m], col)]
+    keys = [{'type': 'function', 'number': 1, 'label': el, 'colour': col}]
+    shades = [(0, 0, 0), (200, 40, 40), (40, 90, 200), (40, 150, 60), (150, 60, 160)]
+    for n, (site, (lx, dfp, dfdp)) in enumerate(sorted(sites.items())):
+      lx = np.array(lx)
+      k = (lx >= lo) & (lx <= hi)
+      sc = shades[n % len(shades)]
+      curves.append((lx[k], np.interp(lx[k], x0, fp0) + np.array(dfp)[k],
+                     np.interp(lx[k], x0, fdp0) + np.array(dfdp)[k], sc))
+      keys.append({'type': 'function', 'number': n + 2, 'label': site + ' EXAFS', 'colour': sc})
+    ys = np.concatenate([np.concatenate((cv[1], cv[2])) for cv in curves])
+    pad = 0.05 * (ys.max() - ys.min() or 1.0)
+    self.min_x, self.max_x = lo, hi
+    self.min_y, self.max_y = ys.min() - pad, ys.max() + pad
+    for i, (x, yp, ydp, sc) in enumerate(curves):
+      self.data.setdefault("%dfp" % i, Dataset(flex.double(x.tolist()), flex.double(yp.tolist())))
+    self.metadata.setdefault("x_label", IT.get_unicode_characters("Wavelength (Angstrom)"))
+    self.metadata.setdefault("y_label", "f' / f'' (electrons)")
+    self.graphInfo["Title"] = OV.TranslatePhrase("EXAFS") + " %s [Kleemiss %s, 2theta %g]" % (
+      el, disp_radial._model(), OV.GetParam('snum.DispRadial.anom_tth', 0))
+    self.make_empty_graph(axis_x=True, square=False)
+    self.ax_marker_length = int(self.imX * 0.006)
+    self.get_division_spacings_and_scale()
+    self.draw_x_axis()
+    self.draw_y_axis()
+    wavelength = float(olx.xf.exptl.Radiation())
+    if lo <= wavelength <= hi:
+      self.draw_fit_line(slope=0, y_intercept=0, x_intercept=wavelength, write_equation=False,
+                         write_text="data", rotate_text="top_linemiddle", width=1, colour=self.red)
+    key = self.draw_key(tuple(keys))
+    self.im.paste(key, (int(self.graph_right - (key.size[0] + 10 * self.scale)),
+                        int(self.graph_top + 12 * self.scale)))
+    for x, yp, ydp, sc in curves:
+      self.plot_data_points(Dataset(flex.double(x.tolist()), flex.double(yp.tolist())).xy_pairs(),
+                            width=2, colour=sc)
+    self.function_counter = 0
+    for x, yp, ydp, sc in curves:
+      self.plot_data_points(Dataset(flex.double(x.tolist()), flex.double(ydp.tolist())).xy_pairs(),
+                            width=2, colour=sc)
+    return True
+
+OV.registerFunction(ExafsPlot)
 
 class Xobs_Xcalc_plot(Analysis):
   def __init__(self, F_or_I, batch_number=None):
@@ -3175,16 +3426,69 @@ class Xobs_Xcalc_plot(Analysis):
 
     self.metadata["shapes"].append(equal_line)
 
+    use_hklf2_batch_colours = (
+      self.F_or_I == "F"
+      and getattr(xy_plot, "hklf_code", None) == 2
+      and self.batch_number is None
+      and getattr(xy_plot, "batch_numbers", None) is not None
+      and xy_plot.batch_numbers.size() > 0)
+
+    if use_hklf2_batch_colours:
+      self.omit_str = ""
+      self.omit_hkl_str = ""
+      self.shel_str = ""
+      self.shel_hkl_str = ""
+      keys = []
+      palette = [
+        "#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd",
+        "#17becf", "#8c564b", "#e377c2", "#bcbd22", "#7f7f7f"
+      ]
+      unique_batches = sorted(set(int(v) for v in xy_plot.batch_numbers))
+      for i, batch in enumerate(unique_batches):
+        colour = palette[i % len(palette)]
+        selection = (xy_plot.batch_numbers == batch)
+        metadata = {
+          "name": f"Batch {batch}",
+          "idx": i,
+          "colour": colour
+        }
+        data = Dataset(
+          xy_plot.f_calc.select(selection),
+          xy_plot.f_obs.select(selection),
+          indices=xy_plot.indices.select(selection),
+          metadata=metadata)
+        self.data.setdefault(f"dataset{i+1}", data)
+        keys.append({
+          'type': 'marker',
+          'number': i + 1,
+          'label': f"Batch {batch}",
+          'colour': colour
+        })
+
+      self.make_empty_graph(axis_x = True, square=False)
+      self.draw_fit_line(1, 0, colour="#ababab")
+      self.draw_pairs(marker_size_factor=0.55)
+      if keys:
+        key = self.draw_key(tuple(keys))
+        self.im.paste(key,
+                      (int(self.graph_right - (key.size[0] + 5 * self.scale)),
+                       int(self.graph_top + 8 * self.scale)))
+      return
+
     ## Included Data
     metadata["name"] = "Included Data"
     metadata["idx"] = 0
 
     if self.F_or_I == "F":
+      metadata.setdefault("fit_slope", xy_plot.fit_slope)
+      metadata.setdefault("fit_y_intercept", xy_plot.fit_y_intercept)
       data = Dataset(
       xy_plot.f_calc, xy_plot.f_obs, indices=xy_plot.indices, metadata=metadata)
     elif self.F_or_I == "I":
       data = Dataset(
       xy_plot.I_calc, xy_plot.I_obs, indices=xy_plot.indices, metadata=metadata)
+
+
 
     self.data.setdefault('dataset1', data)
 
@@ -3237,11 +3541,10 @@ class Xobs_Xcalc_plot(Analysis):
         data_common = self.get_common_data(xy_plot, metadata)
         if len(data_common.x) > 0:
           self.data.setdefault('dataset3', data_common)
-    self.draw_fit_line(1, 0, colour="#ababab")
+    self.draw_fit_line(1, 0, colour="#bbbbbb", write_equation=False, width=1)
     self.draw_pairs()
     if have_omitted:
       make_data_key(self)
-
 
   def get_common_data(self, xy_plot, metadata):
     from cctbx.array_family import flex
@@ -3330,7 +3633,9 @@ class Fobs_over_Fcalc_plot(Analysis):
       indices=indices, metadata=metadata)
 
 
-    reverse_x = params.resolution_as in ('d_spacing', 'd_star_sq')
+    reverse_x = params.resolution_as == 'd_star_sq'
+    if params.resolution_as == "d_spacing":
+      self.x_transform = ReciprocalResolutionAxis()
     self.data.setdefault('dataset1', data)
     self.make_empty_graph(axis_x=True)
     #self.plot_function("1")
@@ -3372,8 +3677,10 @@ class scale_factor_vs_resolution_plot(Analysis):
       xy_plot.x, xy_plot.y, metadata=metadata)
     self.data.setdefault('dataset1', data)
     self.make_empty_graph(axis_x=True)
+    if params.resolution_as == "d_spacing":
+      self.x_transform = ReciprocalResolutionAxis()
     self.draw_fit_line(slope=0, y_intercept=1, write_equation=False)
-    reverse_x = params.resolution_as in ('d_spacing', 'd_star_sq')
+    reverse_x = params.resolution_as == 'd_star_sq'
     self.draw_pairs(reverse_x=reverse_x)
 
 class item_vs_resolution_plot(Analysis):
@@ -3413,13 +3720,14 @@ class item_vs_resolution_plot(Analysis):
     params = getattr(self.params, self.item)
 
     if params.resolution_as == "d_spacing":
-      self.use_log=10
+      self.x_transform = ReciprocalResolutionAxis()
       self.auto_axes=True
 
     try:
       xy_plot = item_vs_resolution(item=self.item, n_bins=params.n_bins, resolution_as=params.resolution_as).xy_plot_info()
     except Exception as err:
-      print(err)
+      OV.PrintStackTrace()
+      olx.Echo("Failed to create XY_Plot", m="exception")
       return
     if not xy_plot:
       return None
@@ -3505,7 +3813,7 @@ class item_vs_resolution_plot(Analysis):
       if iucr == 0.84:
         iucr = uctbx.d_star_sq_as_two_theta(uctbx.d_as_d_star_sq(iucr),float(olx.xf.exptl.Radiation()),deg=True)
 
-    reverse_x = params.resolution_as in ('d_spacing', 'd_star_sq')
+    reverse_x = params.resolution_as == 'd_star_sq'
     plot_reflection_count = False
     scale = None
     max_y = None
@@ -3641,6 +3949,9 @@ class HistoryGraph(Analysis):
     self.i_bar = 0
     self.tree = history_tree
     self.item = "history"
+    # the bar sits in the panel, so it always takes the skin's colours, not
+    # the plain white of graph_colours() for the stand-alone graphs
+    self.graphColours = self.guiParams.graph
     self.green = OV.GetParam('gui.green').rgb[1]
     self.red = OV.GetParam('gui.red').rgb[0]
     self.blue = 0
@@ -3746,84 +4057,96 @@ def array_scalar_multiplication(array, multiplier):
   return [i * multiplier for i in array]
 
 
+def _gui_scale():
+  try:
+    from gui.theme.scale import current
+  except ImportError:  # an Olex2 without gui.theme: unscaled
+    return 1.0
+  return current()
+
+
 def makeReflectionGraphOptions(graph, name):
-  ### This is assuming that there are no more than FOUR option controls:
-  guiParams = OV.GuiParams()
-  width = int(OV.GetParam('gui.htmlpanelwidth') - OV.GetParam('gui.htmlpanelwidth_margin_adjust'))/4
-  value = graph.short_caption
-  options_gui = []
+  """The option controls of a graph in one line: each label in front of its
+  control, the controls only as wide as what they show."""
+  f = _gui_scale()
+  cells = []
   i = 1
   for obj in graph.active_objects():
+    if obj.caption is None: # internal parameter, e.g. the graph title
+      continue
     i += 1
     data_type = obj.type.phil_type
-    caption = obj.caption
+    caption = OV.Translate(obj.caption).strip()
     value = obj.extract()
-#    obj_name = name.upper() + "_" +  object.caption.upper().replace(" ","_").replace("%","").replace("-","_")
     obj_name = name.upper()
+    param = "user.graphs.reflections.%s.%s" %(graph.name, obj.name)
     if data_type == "int":
       ctrl_name = 'SPIN_%s' %(obj_name)
-      d = {'ctrl_name':ctrl_name,
-           'value':value,
-           'max':'30',
-           'width':'%s' %width,
-           'label':'%s ' %caption,
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))" %(
-             graph.name, obj.name,ctrl_name),
-           }
-      options_gui.append(htmlTools.make_spin_input(d))
+      width = int(46 * f)
+      html = htmlTools.make_spin_input({
+        'ctrl_name':ctrl_name,
+        'value':value,
+        'max':'30',
+        'width':width,
+        'label':'',
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))" %(param, ctrl_name),
+        })
 
     elif data_type in ("str", "float"):
       ctrl_name = 'TEXT_%s' %(obj_name)
-      d = {'ctrl_name':ctrl_name,
-           'value':value,
-           'width':'%s' %width,
-           'label':'%s ' %caption,
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))" %(
-             graph.name, obj.name,ctrl_name),
-           'readonly':'readonly',
-           }
-      options_gui.append(htmlTools.make_input_text_box(d))
+      width = int(60 * f)
+      html = htmlTools.make_input_text_box({
+        'ctrl_name':ctrl_name,
+        'value':value,
+        'width':width,
+        'label':'',
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))" %(param, ctrl_name),
+        'readonly':'readonly',
+        })
 
     elif data_type == "bool":
-      ctrl_name = 'TICK_%s' %(obj_name)
-      d = {'ctrl_name': ctrl_name,
-           'value': '%s ' % caption,
-           'checked': '%s' % value,
-           'oncheck': "spy.SetParam('user.graphs.reflections.%s.%s','True')" % (
-             graph.name, obj.name),
-           'onuncheck': "spy.SetParam('user.graphs.reflections.%s.%s','False')" % (
-             graph.name, obj.name),
-           'width': '%s' % width,
-           'bgcolor': '%s' % guiParams.html.table_bg_colour,
-           }
-      options_gui.append(htmlTools.make_tick_box_input(d))
+      width = int(20 * f)
+      # as gui/snippets/input-checkbox (Use theme colours, Save graph); a snippet block is not evaluated in here
+      html = '''
+<font size="$GetVar('HtmlFontSizeControls')">
+<input type="checkbox" name="TICK_%s_%s" label="" value="" width="0" %s
+  height="$GetVar('HtmlCheckboxHeight')" bgcolor="$GetVar('HtmlTableBgColour')" fgcolor="$GetVar('HtmlFontColour')"
+  oncheck="spy.SetParam('%s','True')" onuncheck="spy.SetParam('%s','False')"
+  custom="$GetVar('custom_button')"
+>
+</font>''' %(obj_name, obj.name.upper(), "checked='%s'" %value, param, param)
 
     elif data_type == "choice":
-      items_l = []
       ctrl_name = 'COMBO_%s' % (obj_name)
-      for thing in obj.words:
-        items_l.append(thing.value.lstrip('*'))
-      items = ";".join(items_l)
-      d = {'ctrl_name':ctrl_name,
-           'label':'%s ' %caption,
-           'items':items,
-           'value':obj.extract(),
-           'onchange':"spy.SetParam('user.graphs.reflections.%s.%s',html.GetValue('%s'))>>spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))" %(
-             graph.name, obj.name,ctrl_name),
-           'width':'%s' %width,
-           }
-      options_gui.append(htmlTools.make_combo_text_box(d))
+      items_l = [thing.value.lstrip('*') for thing in obj.words]
+      # about 5.6 px a character at scale 1, plus the arrow
+      width = int((5.6 * max(len(x) for x in items_l) + 28) * f)
+      html = htmlTools.make_combo_text_box({
+        'ctrl_name':ctrl_name,
+        'label':'',
+        'items':";".join(items_l),
+        'value':value,
+        'onchange':"spy.SetParam('%s',html.GetValue('%s'))>>spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))" %(
+          param, ctrl_name),
+        'width':width,
+        })
+    else:
+      continue
+    cells.append("<td width='%d' align='left'><b>%s&nbsp;</b></td>" %(int((5.7 * len(caption) + 5) * f), caption))
+    cells.append("<td width='%d' align='left'>%s</td>" %(width + int(12 * f), html))
 
-  options_gui = '\n<td>%s</td>\n' %'</td>\n<td>'.join(options_gui)
-  colspan = i
-  return options_gui, colspan
+  cells.append("<td></td>")  # takes the rest of the line
+  return '\n%s\n' %'\n'.join(cells), i
+
 
 def makeReflectionGraphGui():
   global GuiGraphChooserComboExists
   guiParams = OV.GuiParams()
 
   value = False
-  gui_d = {}
+  f = _gui_scale()
+  go_width = int(60 * f)
+  gui_d = {'go_width': go_width}
   gui_d.setdefault('colspan', '1')
   gui_d.setdefault('options_gui', "")
   gui_d.setdefault('make_graph_button', "")
@@ -3831,7 +4154,9 @@ def makeReflectionGraphGui():
 
   if GuiGraphChooserComboExists:
     try:
-      value = OV.GetControlValue('SET_REFLECTION_STATISTICS')
+      #must call directly - managed controls do not 'exist', but maybe they should?
+      #correction: updated in the exe - managed controls *do* exist now disregarding of the GUI
+      value = olx.html.GetValue('SET_REFLECTION_STATISTICS')
     except:
       value = None
   if not value:
@@ -3847,16 +4172,9 @@ def makeReflectionGraphGui():
     else:
       gui_d['options_gui'], gui_d['colspan'] = makeReflectionGraphOptions(graph, name)
       help_name = graph.help
-    onclick = 'spy.make_reflection_graph\(%s)' %name
-    d = {'name':'BUTTON_MAKE_REFLECTION_GRAPH',
-         'bgcolor':guiParams.html.input_bg_colour,
-         'onclick': onclick,
-         'width':'30',
-         'value':'Go',
-         'valign':'top',
-        }
-    #gui_d['make_graph_button'] = htmlTools.make_input_button(d)
-    gui_d['make_graph_button'] = "$spy.MakeHoverButton('button_small-go@MakeGraphs','%s')" %onclick
+    onclick = 'spy.make_reflection_graph(%s)' %name
+    from gui.htmltools.elements import go_input
+    gui_d['make_graph_button'] = go_input('BUTTON_MAKE_REFLECTION_GRAPH', onclick)
 
   gui_d['help'] = htmlTools.make_table_first_col(
     help_name=help_name, popout=False)
@@ -3881,10 +4199,12 @@ def makeReflectionGraphGui():
      'height': guiParams.html.combo_height,
      'bgcolor': guiParams.html.input_bg_colour,
      'value': value,
+     'onchangealways': True,
      'onchange': "spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))>>html.Update",
      'manage': 'manage',
      'readonly': 'readonly',
-     'width': '$math.eval(html.clientwidth(self)-140)',
+     # room for the Go button only when there is one; else up to the right edge of the row
+     'width': '$math.eval(html.clientwidth(self)-%d)' % (int(82 * f) + (go_width + 4 if gui_d['make_graph_button'] else 0)),
      'readonly': 'readonly',
        }
   gui_d['graph_chooser']=htmlTools.make_combo_text_box(d)
@@ -3895,13 +4215,20 @@ def makeReflectionGraphGui():
   gui_d['bgcolor'] = guiParams.html.table_firstcol_colour
 
 
-  txt = '''
-<td width='80%%'>
+  if gui_d['make_graph_button']:
+    txt = '''
+<td>
 %(graph_chooser)s
 </td>
 
-<td width='20%%' align='right'>
+<td width='%(go_width)s' align='right'>
 %(make_graph_button)s
+</td>
+''' % gui_d
+  else:
+    txt = '''
+<td width='100%%'>
+%(graph_chooser)s
 </td>
 ''' % gui_d
 
@@ -4023,12 +4350,23 @@ class HealthOfStructure():
       import time
       t1 = time.time()
 
+    # The refinement row needs a model; after a reset or a solution there are
+    # no atoms (or only Q-peaks), so show the data row only.
+    has_model = self.has_model()
+    if has_model != getattr(self, '_hos_had_model', None):
+      force = True
+    self._hos_had_model = has_model
+    if not has_model and self.scope == "refinement":
+      self.scope = "hkl"
+
     res = self.initialise_HOS(force=force)
 
     self.hos_text = ""
     if res[0]:
       if OV.GetParam('user.diagnostics.pin_scopes'):
         for scope in self.scopes:
+          if scope == "refinement" and not has_model:
+            continue
           self.scope = scope
           self.summarise_HOS()
           self.make_HOS_html()
@@ -4044,13 +4382,31 @@ class HealthOfStructure():
     if timing:
       print("HOS took %.4f seconds" %(time.time() - t1))
 
+  def has_model(self):
+    """True if the loaded structure has at least one atom that is not a Q-peak."""
+    if olx.IsFileLoaded() != 'true':
+      return False
+    for i in range(int(olx.xf.au.GetAtomCount())):
+      if olx.xf.au.IsPeak(i) == "false":
+        return True
+    return False
+
   def get_info_from_hkl_stats(self):
     #hkl_src = olx.HKLSrc() cannot rely purely on HklSrc as the file might have data (as CIF does)
     if 'Rsigma' not in self.hkl_stats:
       return
     try:
       self.hkl_stats['MeanIOverSigma'] = 1/self.hkl_stats['Rsigma'] if self.hkl_stats['Rsigma'] else 0
-      self.theta_max = math.asin(self.radiation/(2*self.hkl_stats['MinD']))*180/math.pi
+      min_d = self.hkl_stats['MinD']
+      # The core already filters by SHEL and OMIT s 2theta: MinD is the d min
+      # of the data used, and LimDmin its (sorted) high-resolution limit.
+      # Do not parse the INS line here: 'SHEL 0.85 41' (reversed order, which
+      # SHELXL accepts) made the last number, 41 A, the d min.
+      lim_d = self.hkl_stats.get('LimDmin', 0)
+      if lim_d and lim_d > 0:
+        min_d = max(min_d, lim_d)
+      self.hkl_stats['MinD'] = min_d
+      self.theta_max = math.asin(min(1, self.radiation/(2*min_d)))*180/math.pi if min_d else 180
       if olx.IsFileType("ires") == 'true':
         try:
           od_theta = OV.get_cif_item('_reflns_odcompleteness_theta')
@@ -4065,9 +4421,50 @@ class HealthOfStructure():
       # adjust to the dataset theta max if needed
       if self.theta_max < self.theta_full:
         self.theta_full = self. theta_max
+      # Completeness can come back as '-nan(ind)' (seen on a P-1 structure with
+      # an inversion TWIN after a failed refinement). Leave such a value out:
+      # make_hos_images shows "n/a" for it, and the rest of the stats survive.
+      bad_completeness = []
       for x in (('full', self.theta_full), ('max', self.theta_max)):
-        self.hkl_stats['Completeness_laue_%s' %x[0]] = float(olx.xf.rm.Completeness(x[1]*2,True))
-        self.hkl_stats['Completeness_point_%s' %x[0]] = float(olx.xf.rm.Completeness(x[1]*2,False))
+        for kind, laue in (('laue', True), ('point', False)):
+          key = 'Completeness_%s_%s' %(kind, x[0])
+          raw = olx.xf.rm.Completeness(x[1]*2, laue)
+          try:
+            val = float(raw)
+          except (TypeError, ValueError):
+            val = float('nan')
+          if math.isnan(val):
+            self.hkl_stats.pop(key, None)
+            bad_completeness.append(key)
+          else:
+            self.hkl_stats[key] = val
+      if bad_completeness:
+        print("HOS: data completeness could not be calculated for this "
+              "structure (got '%s'); it is shown as n/a." %raw)
+
+      # HKLF2 requires BASF-aware detwinning/scaling before merging statistics.
+      # HOS defaults to olex_core stats, so override here with adapter-based values.
+      try:
+        # the adapter's hklf_code is the model's (it only ever turns 5 into 4), so test that
+        # first and skip building a structure and reading the reflections for everything else
+        if OV.GetRefinementModel(False)['hklf']['value'] == 2:
+          from cctbx_olex_adapter import OlexCctbxAdapter
+          adapter = OlexCctbxAdapter()
+          one_h_function = None
+          if OV.IsNoSpherA2():
+            table_name = str(nsa2_get_param("file")).lstrip().rstrip()
+            one_h_function = adapter.get_one_h_function(table_name)
+          fo2, junk = adapter.get_fo_sq_fc(
+            one_h_function=one_h_function,
+            filtered=False,
+            merge=False)
+          merging = fo2.merge_equivalents(algorithm="shelx")
+          self.hkl_stats['Rint'] = float(merging.r_int())
+          self.hkl_stats['Rsigma'] = float(merging.r_sigma())
+          self.hkl_stats['MeanIOverSigma'] = (
+            1.0 / self.hkl_stats['Rsigma'] if self.hkl_stats['Rsigma'] else 0)
+      except Exception as err:
+        print("Could not override HKLF2 HOS stats from BASF-aware data: %s" %err)
     except Exception as err:
       print("Could not get info from hkl_stats: %s" %err)
 
@@ -4269,7 +4666,15 @@ class HealthOfStructure():
         l = ['_refine_ls_shift/su_max', '_refine_diff_density_max',
              '_refine_diff_density_min', '_refine_ls_goodness_of_fit_ref',
              '_refine_ls_abs_structure_Flack']
-        if olx.Cif('_refine_ls_abs_structure_Flack') == "n/a":
+        # Show the Flack/Hooft chip only for a non-centrosymmetric structure
+        # with a numeric value: an achiral CIF carries '?', '.' or nothing.
+        flack_cif = olx.Cif('_refine_ls_abs_structure_Flack').strip()
+        try:
+          float(flack_cif.split('(')[0])
+          has_flack = True
+        except ValueError:
+          has_flack = False
+        if not has_flack or self.hkl_stats.get('IsCentrosymmetric'):
           l.remove("_refine_ls_abs_structure_Flack")
 
       else:
@@ -4364,6 +4769,10 @@ class HealthOfStructure():
       raw_val = value
       bg_colour = None
       flack_esd_f = 0
+      # a box without a value: one grey that follows the look (was black or
+      # gui.grey, the dark look's pale text grey)
+      na_colour = OV.GetParam('gui.skin.diagnostics.colour_none', None)
+      na_colour = na_colour.hexadecimal if na_colour is not None else self.grey
       if item == "hooft_str":
         if OV.IsEDData():
           #value = OV.GetParam('snum.refinement.hooft_str', "ED")
@@ -4427,8 +4836,8 @@ class HealthOfStructure():
             _ = 0.63
 
           if len(flack_esd) == 0:
-            bg_val = "#000000"
-            bg_esd = "#000000"
+            bg_val = na_colour
+            bg_esd = na_colour
           else:
             bg_val = self.get_bg_colour('flack_val', flack_val)
           bg_colour = (bg_val,_,bg_esd)
@@ -4444,7 +4853,7 @@ class HealthOfStructure():
           value = None
       if value == None:
         value = "n/a"
-        bg_colour = "#000000"
+        bg_colour = na_colour
       else:
         try:
           if "%" in value_format:
@@ -4456,10 +4865,10 @@ class HealthOfStructure():
         if item == 'Rint':
           if raw_val == 0:
             value = "Merged!"
-            bg_colour = "#000000"
+            bg_colour = na_colour
           elif raw_val == -1:
             value = "MERG 0"
-            bg_colour = "#000000"
+            bg_colour = na_colour
           else:
             value_format = "%." + value_format
             value = value_format %value
@@ -4486,10 +4895,10 @@ class HealthOfStructure():
         elif raw_val is None:
           have_null = True
         if OV.GetParam("snum.refinement.max_cycles") == 0:
-          bg_colour = self.grey
+          bg_colour = na_colour
 
       if have_null:
-        bg_colour = self.grey
+        bg_colour = na_colour
         value = "n/a"
       ##========================
 
@@ -4522,6 +4931,8 @@ class HealthOfStructure():
 '''%(bg_colour, 100/len(l), display, ref_open, value, ref_close)
 
     txt += "</tr></table>"
+    if self.scope == "hkl":
+      txt += self.satellite_hos_row()
     if self.scope == "hkl" and 'Completeness' in self.hkl_stats:
       completeness = self.hkl_stats['Completeness']
       if type(completeness) == tuple and len(completeness) > 1:
@@ -4532,19 +4943,51 @@ class HealthOfStructure():
     OV.SetParam('snum.hkl.hkl_stat_file', OV.HKLSrc())
 
 
+  def satellite_hos_row(self):
+    """For an .hklm source a second row of boxes for the satellites (the row above then holds m = 0): d_min,
+    I/sigma, Rint and completeness, graded like their main-reflection counterparts (spy.modulation.stats prints
+    them per |m|); None from satellite_stats for every structure without hklm data and q."""
+    try:
+      import Modulation
+      st = Modulation.satellite_stats()
+    except Exception as err:
+      print("satellite statistics: %s" % err)
+      st = None
+    if not st or "sat" not in st:
+      return ""
+    s = st["sat"]
+    mmax = max(k for k in st if k != "sat")
+    boxes = (("SatMinD", "MinD", "Sat. |m|<=%d d" % mmax, s["d_min"], "%.3f" % s["d_min"]),
+             ("SatIOverSigma", "MeanIOverSigma", "Sat. I/sigma(I)", s["i_over_sigma"], "%.1f" % s["i_over_sigma"]),
+             ("SatRint", "Rint", "Sat. Rint", s["r_int"],
+              "n/a" if s["r_int"] is None else "%.2f%%" % (100 * s["r_int"])),
+             ("SatCompleteness", "Completeness", "Sat. complete", s["completeness"],
+              "n/a" if s["completeness"] is None else "%.1f" % (100 * s["completeness"])))
+    txt = "<table width='100%%' cellpadding='0' cellspacing='0'><tr>"
+    for item, graded_as, display, raw, shown in boxes:
+      colour = self.grey if raw is None else self.get_bg_colour(graded_as, raw)
+      txt += self.make_hos_images(item=item, colour=colour, display=display, value_raw=raw if raw is not None else "n/a",
+                                  value_display=shown, n=len(boxes))
+    return txt + "</tr></table>"
+
   def make_hos_images(self, item='test', colour='#ff0000', display='Display', value_display='10%', value_raw='0.1', n=1):
-    width = self.width
     scale = self.scale
-    font_name = "DefaultFont"
+    font_name = OV.GetParam('gui.timage.hos.font_name', None) or "DefaultFont"
     font_size =  round(OV.GetParam('gui.timage.hos.font_size'))
     value_display_extra = ""
-    targetWidth = round(width/n)
+    # gui.timage.hos.gap: the same space between the boxes and below them.  The
+    # table shares what the images leave of the panel width out evenly over
+    # its cells, so boxes that leave n gaps stand one gap apart.
+    gap = self.hos_gap()
+    targetWidth = max(10, (int(IT.skin_width) - n * gap) // n)
     targetHeight = round(OV.GetParam('gui.timage.hos.height'))
 
 
 
     href = OV.get_diag('%s.%s.href' %(self.scope,item))
-    if item == "Completeness":
+    if item == 'max_hole' and not href:
+      href = "spy.make_reflection_graph('fractal_dimension')"
+    elif item == "Completeness":
       target = OV.GetParam('snum.refinement.%s.target' %item.lower())
     elif item == "Rint":
       target = ["Internal R factors. Click to see the graph", " Multiplicity = %.2f" %self.hkl_stats.get('multiplicity', 0.0)]
@@ -4559,9 +5002,8 @@ class HealthOfStructure():
     if href:
       if href == "atom":
         href = "sel %s" %OV.GetParam('snum.refinement.%s_atom' %item)
-      if item != 'max_hole':
-        ref_open = '<a target="%s" href="%s">' %(target, href)
-        ref_close = "</a>"
+      ref_open = '<a target="%s" href="%s">' %(target, href)
+      ref_close = "</a>"
     txt += '''
 <td align='center'>%s<zimg src="%s"/>%s</td>''' %(ref_open, item, ref_close)
 
@@ -4571,14 +5013,12 @@ class HealthOfStructure():
     cache_image_large = self.im_cache.get(cache_entry_large,None)
 
     if cache_image and cache_image_large:
-      im = IT.resize_image(cache_image, (targetWidth, targetHeight), name=cache_entry)
-      OlexVFS.save_image_to_olex(im, item, 0)
+      OlexVFS.save_image_to_olex(self.hos_finish(cache_image, targetWidth, targetHeight, gap, cache_entry), item, 0)
       return txt
 
     boxWidth = int(targetWidth * scale)
     boxHeight = int(targetHeight * scale)
 
-    bgcolour=  OV.GetParam('gui.html.table_firstcol_colour').hexadecimal
     im = Image.new('RGBA', (boxWidth,boxHeight), (0,0,0,0))
     draw = ImageDraw.Draw(im)
 
@@ -4635,7 +5075,16 @@ class HealthOfStructure():
         self.hkl_stats[laue_name] = 0
         self.hkl_stats[point_name] = 0
 
-      value_display = "%.1f" %(self.hkl_stats[laue_name]*100)
+      completeness_missing = (laue_name not in self.hkl_stats
+                              or point_name not in self.hkl_stats)
+      if completeness_missing:
+        # not calculable (see get_info_from_hkl_stats): grey bar, "n/a"
+        self.hkl_stats.setdefault(laue_name, 0)
+        self.hkl_stats.setdefault(point_name, 0)
+        value_display_extra = ""
+        value_display = "n/a"
+      else:
+        value_display = "%.1f" %(self.hkl_stats[laue_name]*100)
       value_display = value_display.replace("100.0", "100")
       value_display_extra = value_display_extra.replace("100.0", "100")
       if self.resolution_type == "full":
@@ -4692,9 +5141,15 @@ class HealthOfStructure():
       y_s = 0 * scale
 
 
-    font = IT.registerFontInstance("DefaultFont", int(font_size * scale))
-    font_l = IT.registerFontInstance("DefaultFont", int(font_size * 1.3 * scale))
-    font_s = IT.registerFontInstance("DefaultFont", int(font_size * 0.65 * scale))
+    # the HOS font (gui.timage.hos.font_name), not the theme's All images font
+    font = IT.registerFontInstance(font_name, int(font_size * scale))
+    font_l = IT.registerFontInstance(font_name, int(font_size * 1.3 * scale))
+    font_s = IT.registerFontInstance(font_name, int(font_size * 0.65 * scale))
+    # capitals where Signika's would be, as on the other panel images
+    # (gui.theme.fontfiles): any HOS font then sits at the same height
+    # plus the fine shift of the HOS images (gui.timage.hos.text_shift, percent)
+    y_s -= int(round(IT.font_shift_px(font_s, display) + IT.type_shift_px(font_s, 'hos')))
+    y -= int(round(IT.font_shift_px(font, value_display) + IT.type_shift_px(font, 'hos')))
 
 
 
@@ -4721,9 +5176,13 @@ class HealthOfStructure():
         if z_known:
           _ = OV.GetHeaderParam('ED.z.deltaR1', '')
           if _:
-            _ = _.replace("-", "")
-            value_display_extra = f"DeltaR={float(_):.2f}%"
-            value_display_extra = IT.get_unicode_characters(value_display_extra)
+            # abs(), not stripping "-": a tiny value is stored as e.g. 5.06e-13,
+            # and removing its exponent sign turned it into 5.06e13.
+            try:
+              value_display_extra = f"DeltaR={abs(float(_)):.2f}%"
+              value_display_extra = IT.get_unicode_characters(value_display_extra)
+            except (TypeError, ValueError):
+              print("Unreadable ED.z.deltaR1 value: %r" % _)
 
     if item == "MinD":
       value_display_extra = "2Theta=%.1f%s" %(self.theta_max*2,self.deg)
@@ -4748,20 +5207,33 @@ class HealthOfStructure():
       ##draw.text((2, boxHeight - 2*8), "CIF", font=font_l, fill=fill)
 
 
-    _ = im.copy()
-    _ = IT.add_whitespace(im, 'right', 4*scale, "#ffffff")
-    _ = IT.add_whitespace(im, 'left', 4*scale, "#ffffff")
-    OlexVFS.save_image_to_olex(_, "%s_large" %item, 0)
-
-    #if self.image_position != "last":
-      #im = IT.add_whitespace(im, 'right', 4, bgcolour)
-    im = IT.add_whitespace(im, side='bottom', weight=2*scale, colour=bgcolour)
+    # The reports embed the full-scale "<item>_large" copy: ReportPlus/RPAC copy hooft_str_large to
+    # flack_str_image, and their image loader tries <item>_large first.  Its PNG encode is most of
+    # make_HOS, so only make it for them; they are the only callers that pass a supplied_cif.
+    if self.supplied_cif:
+      OlexVFS.save_image_to_olex(IT.add_whitespace(im, 'left', 4*scale, "#ffffff"), "%s_large" %item, 0)
 
     self.im_cache[cache_entry] = im
-    im = IT.resize_image(im, ((targetWidth),(targetHeight+2)), name=cache_entry)
-
-    OlexVFS.save_image_to_olex(im, item, 0)
+    OlexVFS.save_image_to_olex(self.hos_finish(im, targetWidth, targetHeight, gap, cache_entry), item, 0)
     return txt
+
+  @staticmethod
+  def hos_gap():
+    try:
+      return max(0, int(OV.GetParam('gui.timage.hos.gap', 4)))
+    except (TypeError, ValueError):
+      print("gui.timage.hos.gap must be a whole number of pixels")
+      return 4
+
+  @staticmethod
+  def hos_finish(im, width, height, gap, name):
+    """The box at panel size, the gap below it added after resizing so it is
+    sharp, in the colour the table shows between the boxes."""
+    im = IT.resize_image(im, (width, height), name=name)
+    if gap:
+      im = IT.add_whitespace(im, side='bottom', weight=gap,
+                             colour=OV.GetParam('gui.html.table_bg_colour').hexadecimal)
+    return im
 
   def get_bg_colour(self, item, val):
     return gui.tools.get_diagnostics_colour(self.scope, item, val)

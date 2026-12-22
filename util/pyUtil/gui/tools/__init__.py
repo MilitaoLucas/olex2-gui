@@ -14,6 +14,8 @@ import glob
 global have_found_python_error
 have_found_python_error = False
 
+from ImageTools import IT
+
 global last_formula
 last_formula = ""
 
@@ -25,6 +27,9 @@ current_sNum = ""
 
 global custom_scripts_d
 custom_scripts_d = {}
+
+global known_materials
+known_materials = {}
 
 haveGUI = OV.HasGUI()
 
@@ -43,12 +48,18 @@ regex_l = {}
 global cache
 cache = {}
 
-gui_green = OV.GetParam('gui.green')
-gui_orange = OV.GetParam('gui.orange')
-gui_red = OV.GetParam('gui.red')
-gui_grey = OV.GetParam('gui.grey')
-gui_yellow = OV.GetParam('gui.dark_yellow')
-gui_light_grey = OV.GetParam('gui.light_grey')
+from gui.theme.live import on_skin_change, survives_vfs_clear
+
+def _skin_colours():
+  # read again after every skin change (gui.theme.live)
+  global gui_green, gui_orange, gui_red, gui_grey, gui_yellow, gui_light_grey
+  gui_green = OV.GetParam('gui.green')
+  gui_orange = OV.GetParam('gui.orange')
+  gui_red = OV.GetParam('gui.red')
+  gui_grey = OV.GetParam('gui.grey')
+  gui_yellow = OV.GetParam('gui.dark_yellow')
+  gui_light_grey = OV.GetParam('gui.light_grey')
+on_skin_change(_skin_colours)
 
 import subprocess
 
@@ -212,10 +223,99 @@ def flash_gui_control(control, wait=300):
 
 olex.registerFunction(flash_gui_control, False, "gui.tools")
 
+_key_base = {'keep': False, 'value': None}
+
+def timage_key_base(keep):
+  """keep=True: _timage_key reads its common part (the gui phil, the fonts)
+  once for all the images that follow, until keep=False (theme.live)."""
+  _key_base.update(keep=keep, value=None)
+
+def _timage_key(img_txt, img_type):
+  import hashlib
+  common = _key_base['value']
+  if common is None:
+    common = _timage_key_common()
+    if _key_base['keep']:
+      _key_base['value'] = common
+  if not common:
+    return None
+  s = '\n'.join((img_txt, img_type, common))
+  return hashlib.sha1(s.encode('utf-8', 'surrogatepass')).hexdigest()
+
+def _timage_key_common():
+  # Everything make_timage reads for a plugin header: the gui phil (and gui.* values kept in
+  # structure_params), panel width, dpi scale, language encoding, Pillow, the drawing code and fonts.
+  # '' (no caching) when a value has no stable text form.
+  import PIL, PilTools, ImageTools, FontInstances
+  if not IT.dpi_scale:
+    IT.get_available_width() # what the first resize_image would do anyway
+  out = [PIL.__version__, repr(PilTools.TI.width), repr(IT.dpi_scale),
+         repr(ImageTools.dpi_scaling), str(IT.gui_language_encoding)]
+  # image labels are translated (PilTools.translate_label): the language and its dictionary
+  try:
+    out.append(str(olx.CurrentLanguage()))
+  except Exception as err:
+    print("Image cache key without the language: %s" % err)
+    if hasattr(sys, '_wing_debugger'):
+      raise
+  dictionary = os.path.join(OV.BaseDir(), 'dictionary.txt')
+  if os.path.exists(dictionary):
+    st = os.stat(dictionary)
+    out.append('%s %d %d' % (dictionary, st.st_mtime_ns, st.st_size))
+  out += sorted("%s=%s" % kv for kv in olx.structure_params.items() if kv[0].startswith('gui'))
+  def walk(o):
+    if isinstance(o, list):
+      out.append('[%d' % len(o))
+      for x in o:
+        walk(x)
+    elif '__phil_name__' in getattr(o, '__dict__', ()):
+      for k in sorted(o.__dict__):
+        if not k.startswith('__phil_'):
+          out.append(k)
+          walk(o.__dict__[k])
+    elif isinstance(o, (int, float, str, tuple, type(None))):
+      out.append(repr(o))
+    else:
+      out.append(str(o)) # colour -> hex, Auto -> 'Auto'
+  walk(OV.GuiParams())
+  from gui.theme import fontfiles
+  fonts = [e.path for d in fontfiles.font_dirs() if os.path.isdir(d)
+           for e in os.scandir(d) if e.is_file()]
+  for f in [PilTools.__file__, ImageTools.__file__, FontInstances.__file__, OlexVFS.__file__, __file__] +\
+           sorted(fonts):
+    st = os.stat(f)
+    out.append('%s %d %d' % (f, st.st_mtime_ns, st.st_size))
+  s = '\n'.join(out)
+  return '' if ' at 0x' in s else s
+
+@survives_vfs_clear
 def make_single_gui_image(img_txt="", img_type='h2', force=False):
   import PilTools
   import OlexVFS
+  import marshal
   TI = PilTools.TI
+  # The six PNGs depend only on _timage_key's inputs, so a start where none changed reuses the last
+  # start's bytes (~0.15 s per header on a Cortex-A53). One file per header and look (light, dark):
+  # a resize overwrites it, a look switch finds its own.
+  from gui.skin import skin_is_dark
+  cache = os.path.join(OV.DataDir(), 'gui_image_cache', '%s-%s%s.bin' % (
+    img_type, img_txt.lower(), '-dark' if skin_is_dark() else ''))
+  key = None if force or TI.advertise_new else _timage_key(img_txt, img_type)
+  if key:
+    try:
+      with open(cache, 'rb') as f:
+        k, files = marshal.load(f)
+    except Exception:
+      k = None
+    if k == key:
+      # the TI state make_timage would have left behind and other TI methods read
+      TI.params = OV.GuiParams()
+      TI.scale = OV.GetParam('gui.internal_scale')
+      TI.highlight_colour = TI.params.html.highlight_colour.rgb
+      for name, data in files:
+        olex.writeImage(name, data, 0)
+      return
+  files = []
   states = ["on", "off", "highlight", "", "hover", "hoveron"]
   alias = img_type
   for state in states:
@@ -228,7 +328,15 @@ def make_single_gui_image(img_txt="", img_type='h2', force=False):
     if image is None:
       continue
     name = "%s-%s%s.png" % (img_type, img_txt.lower(), state)
-    OlexVFS.save_image_to_olex(image, name, 0)
+    files.append((name, OlexVFS.save_image_to_olex(image, name, 0)))
+  if key:
+    try:
+      os.makedirs(os.path.dirname(cache), exist_ok=True)
+      with open(cache + '.%d' % os.getpid(), 'wb') as f:
+        marshal.dump((key, files), f)
+      os.replace(cache + '.%d' % os.getpid(), cache)
+    except OSError:
+      pass
 
 def inject_into_tool(tool, t, where, befaf='before'):
   import OlexVFS
@@ -248,6 +356,7 @@ def __inject_into_tool(tool, t, where, befaf='before'):
     txt = txt.replace(where, "%s%s" % (where, t))
   OlexVFS.write_to_olex('%s%s' % (OV.BaseDir(), tool), u, txt)
 
+@survives_vfs_clear
 def add_tool_to_index(scope="", link="", path="", location="", before="", filetype="", level="h2", state="2", image="", onclick=""):
   import OlexVFS
   if not OV.HasGUI:
@@ -293,7 +402,6 @@ def add_tool_to_index(scope="", link="", path="", location="", before="", filety
     t = r'''
 <!-- #includeif IsFileType('%s') %s-%s-%s-%s %s/%s.htm;gui\blocks\tool-off.htm;image=%s;onclick=%s;%s; -->''' % (filetype, level, location, scope, link, path, link, image, onclick, state)
 
-  index_text = ""
   if t not in txt:
     if before.lower() == "top":
       u = "%s\n%s" % (t, txt)
@@ -301,29 +409,29 @@ def add_tool_to_index(scope="", link="", path="", location="", before="", filety
       u = "%s\n%s" % (txt, t)
     else:
       u = ""
-      for line in txt.strip().split("\r\n"):
+      # splitlines: the index is written back below with \n only, so a second tool would otherwise see the whole
+      # index as one line and land at the very top of the tab (above the solve/refine toolbar)
+      placed = False   # once, before the first match: "history" is also in the name of History Lanes
+      for line in txt.strip().splitlines():
         if not line:
           continue
         li = line
         if r"<!-- #include" not in line:
           li = ""
-        if "%s-%s" % (location, before) in line:
-          u += "%s\n%s\n" % (t, li)
-        elif before in line:
+        if placed:
+          u += "%s\n" % line.strip()
+        elif "%s-%s" % (location, before) in line or before in line:
+          placed = True
           u += "%s\n%s\n" % (t, li)
         else:
           u += "%s\n" % line.strip()
     OlexVFS.write_to_olex(file_to_write_to, u, 0)
-    index_text = u
   else:
-    if run:
-      OlexVFS.write_to_olex(file_to_write_to, t, 0)
-    else:
-      if not index_text:
-        text = txt
-      else:
-        text = index_text
-      OlexVFS.write_to_olex(file_to_write_to, text, 0)
+    OlexVFS.write_to_olex(file_to_write_to, txt, 0)
+
+  # a user layout (gui.layout) may put this tool on another tab or hide it
+  from gui import layout
+  layout.tool_added()
 
   make_single_gui_image(link, img_type=level)
 
@@ -778,7 +886,11 @@ def makeFormulaForsNumInfo():
       bgcolor="%(bgcolor)s"
     >''' % d
 
-  update = '<table border="0" cellpadding="0" cellspacing="0"><tr><td>%s</td><td>%s</td></tr></table>' % (formula_string, refresh_button)
+  # the formula starts where the sNum title's text does (gui.timage.snumtitle.left),
+  # less the two cellspacing='1' of the tables around it (snum-info.htm)
+  indent = max(0, int(OV.GetParam('gui.timage.snumtitle.left') or 0) - 2)
+  spacer = "<td width='%i'><font size='1'>&nbsp;</font></td>" % indent if indent else ""
+  update = '<table border="0" cellpadding="0" cellspacing="0"><tr>%s<td>%s</td><td>%s</td></tr></table>' % (spacer, formula_string, refresh_button)
   #fn = "%s_snumformula.htm" %OV.ModelSrc()
   fn = "snumformula.htm"
   OV.write_to_olex(fn, update)
@@ -930,9 +1042,10 @@ def weightGuiDisplay():
       else:
         prec = min(3, max(0, 2 - int(math.floor(math.log10(_curr)))))
 
-      ## Sort out colours, black if upate is disabled
+      ## Sort out colours; no rating if the update is disabled: plain text in
+      ## a colour that reads on the button (was #000000, invisible on dark themes)
       if OV.GetParam('snum.refinement.update_weight') == False:
-        colour = "#000000"
+        colour = plain_text_on(gui_light_grey)
       else:
         if sugg >= curr * (1 - tol_green) and sugg <= curr * (1 + tol_green):
           colour = gui_green
@@ -970,6 +1083,55 @@ def weightGuiDisplay():
 
 OV.registerFunction(weightGuiDisplay, True, "gui.tools")
 
+def _luminance(colour):
+  try:
+    r, g, b = colour.rgb[:3]
+  except AttributeError:
+    c = str(colour).lstrip('#')
+    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+
+def plain_text_on(bg):
+  """The theme's text colour if it reads on bg, else black or white."""
+  fg = OV.GetParam('gui.html.font_colour')
+  try:
+    lb = _luminance(bg)
+    if abs(_luminance(fg) - lb) >= 0.4:
+      return fg.hexadecimal
+    return '#000000' if lb > 0.5 else '#ffffff'
+  except (ValueError, IndexError, AttributeError, TypeError) as err:
+    print("Weight text colour: %s" % err)
+    if hasattr(sys, '_wing_debugger'):
+      raise
+    return '#000000'
+
+_WEE_N = [0]
+
+def wee_button(text, onclick, hint="", colour=None, name=None, width=None):
+  """A 'wee button': a small flat button in the skin's link-button colours,
+  just wider than its label, sitting on the text line, for clickable values
+  in running text and tables (as CifPlus' manuscript buttons). colour: the
+  label colour (default the skin's link colour). The GUI's Enlarge factor
+  scales the size; the font is the small one."""
+  try:
+    from gui.theme.scale import current
+    f = current()
+  except Exception as err:  # an Olex2 without gui.theme: unscaled
+    print("wee_button: no GUI scale (%s)" % err)
+    f = 1.0
+  if name is None:
+    _WEE_N[0] += 1
+    name = "WEE_BTN_%d" % _WEE_N[0]
+  text = str(text)
+  if width is None:  # ~4.9 px a character at scale 1, plus a little padding
+    width = int((6 + 4.9 * len(text)) * f)
+  def esc(t):
+    return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;")
+  return ("<font size='-1'><input type='button' name='%s' value='%s' width='%d' height='%d' "
+          "flat valign='bottom' bgcolor='%s' fgcolor='%s' hint='%s' onclick='%s'></font>" % (
+            name, esc(text), width, int(10 * f), OV.GetVar('linkButton.bgcolor'),
+            colour or OV.GetVar('linkButton.fgcolor'), esc(hint), onclick.replace("'", "&apos;")))
+
 def user_input_weight():
   current_weight = olx.Ins("weight")
   if current_weight == "n/a":
@@ -1000,6 +1162,10 @@ def make_exti_swat_gui():
     exti = olx.xf.rm.Exti()
     if exti and exti != "n/a":
       html = gui.tools.TemplateProvider.get_template('exti_gui', force=debug)
+      from NoSpherA2.utilities import dev_features
+      from cctbx_olex_adapter import exti_aniso_correction
+      if dev_features() and exti_aniso_correction:
+        html += gui.tools.TemplateProvider.get_template('exti_aniso_gui', force=debug)
     else:
       swat = olx.xf.rm.SWAT()
       if swat and swat != "n/a":
@@ -1009,6 +1175,62 @@ def make_exti_swat_gui():
   return html
 
 OV.registerFunction(make_exti_swat_gui, True, "gui.tools")
+
+def exti_aniso_on():
+  return bool(OV.GetHeaderParam('exti.aniso'))
+
+OV.registerFunction(exti_aniso_on, True, "gui.tools")
+
+def set_exti_aniso_gui(on):
+  # the tensor starts from X = EXTI*I, the isotropic model; EXTI keeps tr(X)/3
+  if str(on).lower() == 'true':
+    from cctbx_olex_adapter import set_exti_aniso
+    x = float(olx.xf.rm.Exti().split('(')[0])
+    set_exti_aniso((x, x, x, 0, 0, 0))
+  else:
+    OV.ClearHeaderParam('exti.aniso')
+    OV.ClearHeaderParam('exti.aniso_su')
+
+OV.registerFunction(set_exti_aniso_gui, True, "gui.tools")
+
+def exti_aniso_str():
+  values = OV.GetHeaderParam('exti.aniso')
+  if not values:
+    return ''
+  values = [float(x) for x in values.split(',')]
+  names = ('11', '22', '33', '12', '13', '23')  # order of set_exti_aniso
+  sus = OV.GetHeaderParam('exti.aniso_su')
+  if not sus:
+    return ' '.join('X%s %.3g' % (n, v) for n, v in zip(names, values))
+  from libtbx.utils import format_float_with_standard_uncertainty as fmt
+  sus = [float(x) for x in sus.split(',')]
+  return ' '.join('X%s %s' % (n, fmt(v, s)) for n, v, s in zip(names, values, sus))
+
+OV.registerFunction(exti_aniso_str, True, "gui.tools")
+
+def exti_aniso_row():
+  # the tensor on a second line under EXTI: in the weight/EXTI/ACTA row it
+  # pushed the row past 100 % and squeezed the weight buttons flat
+  if olx.xf.rm.Exti() in ('', 'n/a'):
+    return ''
+  if OV.IsEDRefinement():
+    # the first line has the EDT here; EXTI is refined only on request (refinement.py)
+    if not OV.GetHeaderParamBool('ED.refinement.refine.exti'):
+      return ''
+    txt = "EXTI: <b>%s</b>" % refine_extinction()
+  else:
+    from NoSpherA2.utilities import dev_features
+    txt = exti_aniso_str()
+    if not txt or not dev_features():
+      return ''
+    txt = "X(EXTI): %s" % txt
+  # a table of its own: a colspan cell in the first line's table widened the
+  # Weight column; no bgcolor, the first line shows the panel colour.
+  # row_table_off closes the </tr></table> opened here
+  return ("</tr></table><table width='100%%' cellpadding='0' cellspacing='2'><tr>"
+          "<td align='left'>%s</td>" % txt)
+
+OV.registerFunction(exti_aniso_row, True, "gui.tools")
 
 def refine_swat():
   retVal = ""
@@ -1043,32 +1265,73 @@ def refine_swat():
 
 OV.registerFunction(refine_swat, True, "gui.tools")
 
-def refine_extinction():
+def parse_value_su(text):
+  """'0.00123(5)' -> (0.00123, 0.00005); '12.3' -> (12.3, None); None if no number.
+  The digits in brackets count in units of the value's last decimal."""
+  text = (text or '').strip()
+  value, _, su = text.partition('(')
+  try:
+    v = float(value)
+  except ValueError:
+    return None
+  su = su.rstrip(')').strip()
+  if not su:
+    return v, None
+  decimals = len(value.split('.')[1]) if '.' in value else 0
+  try:
+    return v, int(su) * 10.0 ** -decimals
+  except ValueError:
+    return v, None
 
+def format_value_su(value, su, eng_from=1000.0):
+  """value(su) by the crystallographic rule: the su keeps two digits if they
+  are 19 or less, else one; the value is rounded to the su's last digit.  From
+  eng_from on, engineering notation: the exponent a multiple of 3, the digits
+  in brackets counting in units of the mantissa's last digit (123(2)e3)."""
+  import math
+  if su is None or not (su > 0) or math.isinf(su) or math.isnan(value):
+    if abs(value) >= eng_from:
+      e = 3 * int(math.floor(math.log10(abs(value)) / 3))
+      return '%.4ge%d' % (value / 10.0 ** e, e)
+    return '%g' % value
+  p = int(math.floor(math.log10(su)))
+  n = int(round(su / 10.0 ** (p - 1)))
+  if n <= 19:
+    last = p - 1
+  else:
+    last = p
+    n = int(round(su / 10.0 ** p))  # 2 to 10
+  value = round(value / 10.0 ** last) * 10.0 ** last
+  e = 0
+  if value and abs(value) >= eng_from:
+    e = 3 * int(math.floor(math.log10(abs(value)) / 3))
+  shift = last - e
+  if shift >= 0:
+    txt = '%d(%d)' % (int(round(value / 10.0 ** e)), n * 10 ** shift)
+  else:
+    txt = '%.*f(%d)' % (-shift, value / 10.0 ** e, n)
+  return txt + ('e%d' % e if e else '')
+
+def refine_extinction():
   retVal = ""
   _ = olx.xf.rm.Exti()
 
   if "n/a" not in _.lower() and _ != '0':
-    if "(" in _:
-      _ = _.split('(')
-      exti = _[0]
-      esd = _[1].rstrip(')')
-      exti_f = float(exti)
-      _ = len(exti) - len(esd) - 2
-      esd_f = float("0.%s%s" % (_ * "0", esd))
-    else:
-      exti = _
-      esd = ""
+    parsed = parse_value_su(_)
+    if parsed is None:
+      return _
+    exti, su = parsed
+    if su is None:
       OV.SetParam('snum.refinement.refine_extinction', 1)
       OV.SetParam('snum.refinement.refine_extinction_tickbox', True)
-
-    exti = float(exti)
-    if exti > 99:
-      exti = int(exti)
-    if esd:
-      retVal = "%s(%i)" % (exti, int(esd))
-    else:
-      retVal = "%s" % (exti)
+      # EXTI loses its su when the file is loaded again, as Auto Stereochem does
+      # after an ED refinement; refinement.py keeps it in the header, with its value
+      kept = (OV.GetHeaderParam('exti.su') or '').split()
+      if len(kept) == 2 and abs(float(kept[0]) - exti) <= 1e-5 * abs(exti) + 1e-6:
+        su = float(kept[1])
+    # ED structures can have very large EXTI values and su's: rounded to the
+    # su, engineering notation from 1000 on (format_value_su)
+    retVal = format_value_su(exti, su)
   else:
     OV.SetParam('snum.refinement.refine_extinction', 0)
     OV.SetParam('snum.refinement.refine_extinction_tickbox', False)
@@ -1127,19 +1390,23 @@ def deal_with_gui_phil(action):
   if action == 'load':
     #OV.SetHtmlFontSize()
     OV.SetHtmlFontSizeControls()
-    olx.gui_phil_handler.reset_scope('gui')
+    skin_phils = []
     gui_skin_phil_path = "%s/etc/skins/%s.phil" % (OV.BaseDir(), skin_name)
     if not os.path.isfile(gui_skin_phil_path):
       gui_skin_phil_path = "%s/gui.params" % (OV.BaseDir())
     if os.path.isfile(gui_skin_phil_path):
-      gui_skin_phil = open(gui_skin_phil_path, 'r', encoding="utf-8").read()
-      olx.gui_phil_handler.update(phil_string=gui_skin_phil)
+      skin_phils.append(open(gui_skin_phil_path, 'r', encoding="utf-8").read())
 
     if skin_extension:
       gui_skin_phil_path = "%s/etc/skins/%s.phil" % (OV.BaseDir(), skin_extension)
       if os.path.isfile(gui_skin_phil_path):
-        gui_skin_phil = open(gui_skin_phil_path, 'r', encoding="utf-8").read()
-        olx.gui_phil_handler.update(phil_string=gui_skin_phil)
+        skin_phils.append(open(gui_skin_phil_path, 'r', encoding="utf-8").read())
+    # same layers as gui.skin.deal_with_gui_phil: skin, extension, overlay,
+    # scale (each plugin reloads the gui scope through here at start-up)
+    from gui.theme import overlay, scale
+    skin_phils.append(overlay.phil_for(skin_name))
+    skin_phils = scale.with_scaled(olx.gui_phil_handler, skin_name, skin_phils)
+    olx.gui_phil_handler.reset_scope_and_update('gui', skin_phils)
   else:
     olx.gui_phil_handler.save_param_file(
       file_name=gui_phil_path, scope_name='gui', diff_only=True)
@@ -1364,10 +1631,18 @@ def get_battery_image(colour, colourize=True):
 
   src_battery = os.path.join(OV.BaseDir(), "etc", "gui", "images", "src", "battery_rgb.png")
 
-  IM_battery = Image.open(src_battery)
+  IM_battery = Image.open(src_battery).convert('RGBA')
 
+  # only the shape is taken from the source, a dark case with a white inside:
+  # the inside shows the panel, the case has the colour of the theme's icons
+  from PIL import ImageChops
+  from gui.theme import flaticons
   bg = Image.new('RGBA', IM_battery.size, OV.GetParam('gui.html.table_bg_colour').rgb)
-  im = Image.alpha_composite(bg, IM_battery)
+  case = IM_battery.convert('L').point(lambda v: min(255, int((255 - v) * 255 / (255 - 89))))
+  ink = flaticons.resolved_colours(OV.GuiParams())['ink'][0]
+  im = bg.copy()
+  im.paste(Image.new('RGBA', bg.size, ink),
+           mask=ImageChops.multiply(case, IM_battery.getchannel('A')))
 
   draw = ImageDraw.Draw(im)
   width, height = bg.size
@@ -1386,8 +1661,10 @@ def get_battery_image(colour, colourize=True):
     left = int((width - boxWidth) / 2)
     box = (left, top, boxWidth + left, boxHeight + top)
     draw.rectangle(box, fill=col)
-  new_width = 18
-  new_height = int(im.size[1] / im.size[0] * 20)
+  # gui.battery_width (grows with the GUI scale, gui/theme/scale.py); the
+  # source is drawn a little squat, hence 20/18
+  new_width = max(8, int(OV.GetParam('gui.battery_width', 18) or 18))
+  new_height = int(im.size[1] / im.size[0] * new_width * 20 / 18)
   IM = im.resize((new_width, new_height), Image.LANCZOS)
   OlexVFS.save_image_to_olex(IM, name, 0)
   return name
@@ -1463,11 +1740,12 @@ def GetDPRInfo():
   dpr = None
   if data and parameters:
     dpr = data / parameters
-
   else:
     dpr = data
     parameters = 0
   if dpr:
+    if dpr > OV.GetParam('user.diagnostics.refinement.dpr.show_if_lower_than', 8):
+      return gui.tools.TemplateProvider.get_template('no_battery_gui', force=debug)
     if dpr in cache:
       return cache[dpr]
 
@@ -1561,6 +1839,7 @@ def has_digit(s):
 def parse_atominfo(atominfo):
   atom = atominfo.split(":")[0].strip()
   if not has_digit(atom):
+    import random
     atom += str(random.randint(100, 999))
   rs = atominfo.split(":")[1].split("(")[0].strip()
   try:
@@ -1581,13 +1860,40 @@ def format_chiral_atoms(chiral_list):
   description = "The chiral atoms in this structure are: %s" % ", ".join(chiral_list)
   return description, listing
 
+_rsa_cache = {'key': None, 'text': None}
+
+def _rsa_model_key():
+  """What the CIP descriptors depend on: cell, atom names and positions
+  (rounded to 0.01 in fractions, so refinement noise does not count; an
+  inversion, a new or renamed atom does)"""
+  key = [olx.xf.au.GetCell()]
+  for i in range(int(olx.xf.au.GetAtomCount())):
+    crd = tuple(round(float(v), 2) for v in olx.xf.au.GetAtomCrd(i).split(','))
+    key.append((olx.xf.au.GetAtomName(i), crd))
+  return tuple(key)
+
+def rsa_listing():
+  """The core's rsa() text, computed again only when the model changed.
+  rsa() is slow on big structures and prints its warnings ('RSA algorithms
+  do not agree ...') on every call; panels ask for it on each redraw (ED
+  chirality button: three times), so a refinement scan filled the console."""
+  try:
+    key = _rsa_model_key()
+  except Exception as err:
+    print("rsa: cannot read the model (%s), not cached" % err)
+    return olex.f("rsa()")
+  if key != _rsa_cache['key']:
+    _rsa_cache['text'] = olex.f("rsa()")
+    _rsa_cache['key'] = key
+  return _rsa_cache['text']
+
 def get_chiral_atom_info(return_what=""):
   l = []
   d = {}
   cmd = "RSA"
 
   try:
-    atominfos = olex.f("rsa()").split('\n')
+    atominfos = rsa_listing().split('\n')
     if not atominfos:
       t = "There are no chiral atoms in this structure"
       d.update({
@@ -1647,7 +1953,6 @@ def FormatRInfo(R1, wR2, d_format):
       if R1 == "n/a":
         col_R1 = gui.tools.get_diagnostics_colour('refinement', 'R1', 100)
       else:
-
         R1 = float(R1)
         col_R1 = gui.tools.get_diagnostics_colour('refinement', 'R1', R1)
         R1 = "%.2f" % (R1 * 100)
@@ -1675,11 +1980,15 @@ def FormatRInfo(R1, wR2, d_format):
         t = gett('R_factor_display') % d
     except:
       disp = R1
+      t = "ERROR!"
       if not R1:
-        disp = "No R factors!"
-      t = "<td colspan='2' align='center' rowspan='2' align='right'><font size='%s' color='%s'><b>%s</b></font></td>" % (font_size_wR2, gui_grey, disp)
+        disp = "ERROR!"
+      if R1 == "Solution":
+        disp = R1
+      d = {'font_size': font_size_wR2, 'colour': gui_grey, 'disp': disp} 
+      t =  gett('R_factor_display_no_R') % d
     finally:
-      retVal = t
+      return t
 
   elif d_format == 'float':
     try:
@@ -1749,6 +2058,8 @@ def get_twin_law_from_hklf5():
         htm = "This is not an HKLF5 format hkl file."
       elif "negative batch numbers" in " ".join(res):
         htm = "This is not an HKLF5 format hkl file (no negative batch numbers)."
+      elif len(res) < 9:  # HKLF5 says nothing about an ordinary hkl file
+        htm = "This is not an HKLF5 format hkl file."
       else:
         htm = "<b>Batch %s </b>: " % res[2][-1]
         htm += " | ".join([res[4], res[6], res[8]])
@@ -1795,122 +2106,6 @@ def show_nsff():
   return retVal
 
 OV.registerFunction(show_nsff, False, 'tools')
-
-class DisorderDisplayTools(object):
-  def __init__(self):
-    self.unique_selection = ""
-    ##self.haveHighlights = False
-    OV.registerFunction(self.hasDisorder, False, 'gui.tools')
-    OV.registerFunction(self.show_unique_only, False, 'gui.tools')
-    OV.registerFunction(self.make_unique, False, 'gui.tools')
-    OV.registerFunction(self.sel_part, False, 'gui.tools')
-    OV.registerFunction(self.make_disorder_quicktools, False, 'gui.tools')
-    OV.registerFunction(self.set_part_display, False, 'gui.tools')
-
-  def hasDisorder(self, num_return=False):
-    retVal = False
-    olx_atoms = olexex.OlexRefinementModel()
-    parts = olx_atoms.disorder_parts()
-    if parts:
-      sp = set(parts)
-      if len(sp) == 1 and 0 in sp:
-        if not num_return:
-          retVal = False
-      else:
-        retVal = True
-    if num_return:
-      _ = {True: 1, False: 0}
-      return _[retVal]
-    else:
-      return retVal
-
-  def show_unique_only(self):
-    if OV.GetParam('user.parts.keep_unique') == True:
-      self.make_unique(add_to=True)
-      if self.unique_selection:
-        olex.m('Sel -u')
-        olx.Uniq()
-        olx.Sel(self.unique_selection)
-        olx.Uniq()
-
-  def make_unique(self, add_to=False):
-    if not self.unique_selection:
-      add_to = True
-    if add_to:
-      olex.m('sel -a')
-    _ = " ".join(scrub('Sel'))
-    _ = _.replace('Sel', ' ')
-    while "  " in _:
-      _ = _.replace("  ", " ").strip()
-
-    _l = _.split()
-    if _:
-      if add_to and self.unique_selection:
-        _l += self.unique_selection.split()
-        _l = list(set(_l))
-      unique_selection = " ".join(_l)
-
-    olx.Sel(self.unique_selection)
-    olx.Uniq()
-
-  def sel_part(self, part, sel_bonds=True):
-    select = OV.GetParam('user.parts.select')
-    if not select:
-      return
-    else:
-      olex.m("sel part %s" % part)
-      if sel_bonds:
-        olex.m("sel bonds where xbond.a.selected==true||xbond.b.selected==true")
-
-  def make_disorder_quicktools(self, scope='main', show_options=True):
-    import olexex
-
-    if 'scope' in scope:
-      scope = scope.split('scope=')[1]
-    parts = set(olexex.OlexRefinementModel().disorder_parts())
-    select = OV.GetParam('user.parts.select')
-    display = OV.GetParam('user.parts.display')
-    parts_display = ""
-    sel = ""
-    d = {}
-    for item in parts:
-      _ = None
-      if item == 0:
-        continue
-      else:
-        d['part'] = item
-      d['parts'] = item
-      d['scope'] = scope
-      d['show_options'] = show_options
-      if select:
-        sel = ">>sel part %s" % item
-      parts_display += gui.tools.TemplateProvider.get_template('part_0_and_n', force=debug) % d
-
-    dd = {'parts_display': parts_display, 'scope': scope, 'show_options': show_options}
-    return self.load_disorder_tool_template(dd)
-
-  def load_disorder_tool_template(self, d):
-    if d['show_options']:
-      retVal = gui.tools.TemplateProvider.get_template('disorder_quicktool', force=debug) % d
-    else:
-      retVal = gui.tools.TemplateProvider.get_template('disorder_quicktool_no_options', force=debug) % d
-    return retVal
-
-  # def clear_higlights(self):
-    # if self.haveHighlights:
-      #olex.m("sel %s"%self.haveHighlights)
-      #olex.m("mask 48")
-      # olex.m("Individualise")
-      #self.haveHighlights = False
-
-  def set_part_display(self, parts, part):
-    self.show_unique_only()
-    olex.m("ShowP 0 %s -v=spy.GetParam(user.parts.keep_unique)" % parts)
-    if OV.GetParam('user.parts.select'):
-      olex.m('sel part %s' % parts)
-      olex.m('sel atom bonds -a')
-
-DisorderDisplayTools_instance = DisorderDisplayTools()
 
 def get_custom_scripts_combo(phil_scope):
   global custom_scripts_d
@@ -2073,21 +2268,42 @@ def load_res_from_cif():
   reapfile = "%s%s" % (olx.xf.DataName(olx.xf.CurrentData()), ".res")
   if not os.path.exists(reapfile):
     olex.m("export")
+    olex.m("spy.gui.cif.after_export()")
   olex.m("reap %s" % reapfile)
 
 OV.registerFunction(load_res_from_cif, False, 'gui.tools')
 
+def _is_etc_styles(path):
+  """True for the shipped styles folder (any Olex2 installation), whatever the
+  separators or a trailing slash: 'basedir()/etc/styles/' arrives with '/'."""
+  norm = os.path.normcase(os.path.normpath(str(path)))
+  return norm.endswith(os.path.normcase(os.path.join("etc", "styles")))
+
+
+def _copy_missing_files(src, dst):
+  """Copy the files of src that dst lacks; never overwrite one the user changed."""
+  os.makedirs(dst, exist_ok=True)
+  for fn in os.listdir(src):
+    s, d = os.path.join(src, fn), os.path.join(dst, fn)
+    if os.path.isfile(s) and not os.path.exists(d):
+      shutil.copyfile(s, d)
+
+
 def set_style_and_scene(style=None, scene=None, src_dir=None):
   ETC_STYLES = os.path.join("etc", "styles")
+  etc_dir = os.path.join(OV.BaseDir(), ETC_STYLES)
 
   # --- resolve source directory ---
-  if not src_dir or ETC_STYLES in src_dir:
-    src_dir = OV.GetParam('user.def_style_scene_src_dir')
-
-    if ETC_STYLES in src_dir:
-      dst_dir = os.path.join(OV.DataDir(), 'styles')
-      copy_directory(src_dir, dst_dir)
-      src_dir = dst_dir
+  # The shipped folder cannot be written to (Program Files), so styles are
+  # used from DataDir/styles, which gets whatever shipped file it lacks.
+  if not src_dir or _is_etc_styles(src_dir):
+    src_dir = OV.GetParam('user.def_style_scene_src_dir') or etc_dir
+    if _is_etc_styles(src_dir):
+      src_dir = os.path.join(OV.DataDir(), 'styles')
+      try:
+        _copy_missing_files(etc_dir, src_dir)
+      except OSError as err:
+        print("Could not copy the shipped styles to %s: %s" % (src_dir, err))
 
   os.makedirs(src_dir, exist_ok=True)
 
@@ -2106,24 +2322,15 @@ def set_style_and_scene(style=None, scene=None, src_dir=None):
   style_p = os.path.join(src_dir, f"{style}.glds")
   scene_p = os.path.join(src_dir, f"{scene}.glsp")
 
-  etc_dir = os.path.join(OV.BaseDir(), ETC_STYLES)
-
-  # --- ensure files exist ---
-  if not os.path.exists(style_p):
-    shutil.copyfile(
-          os.path.join(etc_dir, f"{style}.glds"),
-            style_p
-        )
-
-  if not os.path.exists(scene_p):
-    shutil.copyfile(
-          os.path.join(etc_dir, f"{scene}.glsp"),
-            scene_p
-        )
-
-  # --- load ---
-  olex.m(f"load style {style_p}")
-  olex.m(f"load scene {scene_p}")
+  # --- ensure files exist, then load ---
+  for path, kind in ((style_p, 'style'), (scene_p, 'scene')):
+    if not os.path.exists(path):
+      shipped = os.path.join(etc_dir, os.path.basename(path))
+      if not os.path.exists(shipped):
+        print("No %s file %s" % (kind, path))
+        continue
+      shutil.copyfile(shipped, path)
+    olex.m(f'load {kind} "{path}"')
 
 
 OV.registerFunction(set_style_and_scene, False, 'gui.tools')
@@ -2687,21 +2894,107 @@ def get_news_image_src():
   img_path = "news/news-1.5"
   disk_image = os.path.join(OV.BaseDir(), "etc", "news", "news-1.5.png")
   if olex_fs.Exists(img_path):
-    d = time.time() - olex_fs.Timestamp(img_path)
-    days = d / (60 * 60 * 24)
-    if days > 7:
-      OlexVFS.write_to_olex(img_path + "_tmp", open(disk_image, 'br').read(), 2)
+    # resize when the panel width or the downloaded image changed; the old 7-day check on
+    # olex_fs.Timestamp always fired (22000+ days) and cost 0.26 s per UpdateHtml on a tablet
+    key = (olx.html.ClientWidth('self'), os.path.getmtime(disk_image))
+    if key != getattr(get_news_image_src, "key", None):
+      import marshal, PIL, PilTools, ImageTools
       olx.SetVar('olex2.news_img_link_url', "www.olexsys.org")
-      from PilTools import TI
-      TI.resize_news_image(vfs=True)
+      # the resized PNG depends only on these, so a start where none changed reuses the last
+      # start's bytes (0.23 s on a Cortex-A53)
+      if not IT.dpi_scale:
+        IT.get_available_width() # what resize_image would do anyway
+      name = 'news/news-%s' % OV.GetBaseTag()
+      out = [name, PIL.__version__, key[0], repr(OV.GetParam('gui.htmlpanelwidth_margin_adjust')),
+             repr(IT.dpi_scale), repr(ImageTools.dpi_scaling)]
+      for f in (disk_image, PilTools.__file__, ImageTools.__file__, OlexVFS.__file__):
+        st = os.stat(f)
+        out.append('%s %d %d' % (f, st.st_mtime_ns, st.st_size))
+      # a start sees two panel widths (layout, then final), so keep the last few
+      cache = os.path.join(OV.DataDir(), 'gui_image_cache', 'news.bin')
+      try:
+        with open(cache, 'rb') as f:
+          entries = [e for e in marshal.load(f) if isinstance(e, tuple) and len(e) == 2]
+      except Exception:
+        entries = []
+      data = next((d for k, d in entries if k == out), None)
+      if data is not None:
+        OlexVFS.write_to_olex(name, data, 2)
+      else:
+        OlexVFS.write_to_olex(img_path + "_tmp", open(disk_image, 'br').read(), 2)
+        PilTools.TI.resize_news_image(vfs=True)
+        data = OlexVFS.read_from_olex(name)
+        if data:
+          try:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            with open(cache + '.%d' % os.getpid(), 'wb') as f:
+              marshal.dump([(out, bytes(data))] + list(entries[:3]), f)
+            os.replace(cache + '.%d' % os.getpid(), cache)
+          except OSError:
+            pass
+      get_news_image_src.key = key
     return img_path
   else:
     return disk_image
 
 olex.registerFunction(get_news_image_src, False, "gui.tools")
 
+def _blend(c1, c2, f):
+  """#rrggbb between c1 (f=0) and c2 (f=1)."""
+  a = [int(c1.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)]
+  b = [int(c2.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)]
+  return '#%02x%02x%02x' % tuple(int(round(x + (y - x) * f)) for x, y in zip(a, b))
+
+def panel_is_dark():
+  """True when the html panel (gui.html.bg_colour) is dark: a dark look."""
+  v = OV.GetParam('gui.html.bg_colour')
+  v = getattr(v, 'hexadecimal', v)
+  if not (isinstance(v, str) and v.startswith('#') and len(v) == 7):
+    return False
+  r, g, b = (int(v[i:i + 2], 16) for i in (1, 3, 5))
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 < 0.5
+
+def graphs_use_theme():
+  """Graphs (matplotlib and the Analysis ones) in the theme's colours: with
+  user.graphs.use_theme_bg_colour on, and by themselves in a dark look unless
+  user.graphs.dark_follows_theme is off."""
+  if OV.GetParam('user.graphs.use_theme_bg_colour', False):
+    return True
+  return bool(OV.GetParam('user.graphs.dark_follows_theme', True)) and panel_is_dark()
+olex.registerFunction(graphs_use_theme, False, "gui.tools")
+
+def set_graphs_use_theme(state):
+  """The 'Use theme colours' checkbox: on sets both switches, off clears both,
+  so a dark look then gives Olex2's own white graphs as well."""
+  on = str(state).lower() in ('true', '1', 'on')
+  OV.SetParam('user.graphs.use_theme_bg_colour', on)
+  OV.SetParam('user.graphs.dark_follows_theme', on)
+olex.registerFunction(set_graphs_use_theme, False, "gui.tools")
+
+def graph_theme_colours():
+  """The theme's graph colours (gui.graph) for matplotlib graphs, or None
+  when the graphs are not in the theme's colours (graphs_use_theme: Olex2's
+  own white graphs, as the Analysis graphs do)."""
+  if not graphs_use_theme():
+    return None
+  def colour(name, default):
+    v = OV.GetParam('gui.graph.%s' % name)
+    v = getattr(v, 'hexadecimal', v)
+    return v if isinstance(v, str) and v.startswith('#') and len(v) == 7 else default
+  bg = colour('graph_bg_colour', '#ffffff')
+  label = colour('axislabel_colour', '#888888')
+  return {'page': colour('page_colour', bg), 'bg': bg,
+          'outline': colour('outline_colour', '#666666'), 'axislabel': label,
+          'title': colour('title_colour', '#777777'), 'filename': colour('filename_colour', '#bbbbbb'),
+          'grid': _blend(bg, label, 0.3)}
+
 class PlotIt():
   def __init__(self):
+    self.theme = None
+    # size factor for text, lines and markers (plot_it: figure width / fig_width
+    # times user.graphs.matplotlib.size_scale): a "gui" graph is drawn about
+    # twice the panel width and shown shrunk to it
+    self.s = 1.0
     self.plt_params = OV.GetParam('user.graphs.matplotlib')
     self.fontname_proc = self.plt_params.font_name
     if self.fontname_proc == "default":
@@ -2710,34 +3003,74 @@ class PlotIt():
     if self.fontsizetitle_proc == "default":
       self.fontsizetitle_proc = None
 
+  def use_style(self):
+    """The matplotlib style of user.graphs.matplotlib, the fonts, and, with
+    user.graphs.use_theme_bg_colour on, the theme's graph colours (gui.graph)
+    over it, so graphs sit on the panel in light and dark looks alike."""
+    # from the defaults each time: the style sets only some keys, and the
+    # scaling below must not pile up when get_ax calls this again
+    self.plt.rcdefaults()
+    self.plt.style.use(self.plt_params.style)
+    rc = self.plt.rcParams
+    s = self.s
+    rc['xtick.labelsize'] = self.plt_params.tick_fontsize * s
+    rc['ytick.labelsize'] = self.plt_params.tick_fontsize * s
+    rc['axes.labelsize'] = self.plt_params.axis_fontsize * s
+    rc['legend.fontsize'] = self.plt_params.axis_fontsize * s
+    rc['font.family'] = [self.plt_params.font_name]
+    # lines, frames and ticks of the style, to the size of the figure
+    for key in ('lines.linewidth', 'lines.markersize', 'lines.markeredgewidth',
+                'axes.linewidth', 'grid.linewidth', 'patch.linewidth',
+                'xtick.major.size', 'xtick.major.width', 'xtick.minor.size', 'xtick.minor.width',
+                'ytick.major.size', 'ytick.major.width', 'ytick.minor.size', 'ytick.minor.width',
+                'xtick.major.pad', 'ytick.major.pad', 'axes.labelpad'):
+      if key in rc:
+        rc[key] = rc[key] * s
+    self.theme = graph_theme_colours()
+    if not self.theme:
+      return
+    t = self.theme
+    rc.update({
+      'figure.facecolor': t['page'], 'savefig.facecolor': t['page'],
+      'axes.facecolor': t['bg'], 'axes.edgecolor': t['outline'],
+      'axes.labelcolor': t['axislabel'], 'text.color': t['title'],
+      'xtick.color': t['axislabel'], 'ytick.color': t['axislabel'],
+      'grid.color': t['grid'],
+      'legend.facecolor': t['bg'], 'legend.edgecolor': t['outline'],
+    })
+    if 'legend.labelcolor' in rc:  # matplotlib 3.5 on
+      rc['legend.labelcolor'] = t['axislabel']
+
+  def size(self, v, factor=1.0):
+    """A marker size or line width of the parameters, to the figure's size
+    (numbers only: 'default' and None stay as they are)."""
+    try:
+      return float(v) * self.s * factor
+    except (TypeError, ValueError):
+      return v
+
   def plot_it(self, dd):
+    dpi = 100
     if OV.HasGUI():
       import olex_gui
       dpi = olex_gui.GetPPI()[0]
 
     try:
       self.plt = load_matplotlib()
-    except:
+    except Exception as err:
+      print("PlotIt: matplotlib could not be loaded: %s" % err)
       return
 
-    self.plt.rcParams['xtick.labelsize'] = self.plt_params.tick_fontsize
-    self.plt.rcParams['ytick.labelsize'] = self.plt_params.tick_fontsize
-    self.plt.rcParams['font.family'] = self.plt_params.font_name
-    self.plt.rcParams['legend.fontsize'] = 14
-    self.plt.rcParams['font.family'] = [self.plt_params.font_name]
-#    self.plt.yticks(fontname=self.fontname_proc, fontsize=self.plt_params.tick_fontsize)
-#    self.plt.xticks(fontname=self.fontname_proc, fontsize=self.plt_params.tick_fontsize)
-
-    #print(self.plt.style.available)
-
-    self.plt.style.use(self.plt_params.style)
     plt_size = dd.get("plt_size")
     if not plt_size:
       plt_size = (self.plt_params.fig_width, self.plt_params.fig_height)
     elif plt_size == "gui":
       w = OV.GetParam('gui.htmlpanelwidth') - OV.GetParam('gui.htmlpanelwidth_margin_adjust')
-      h = w
-      plt_size = (2 * w / dpi, 2 * h / dpi)
+      plt_size = (2 * w / dpi, 2 * w / dpi)
+    W, H = plt_size
+    ref_width = float(self.plt_params.fig_width or 8)  # the width the sizes are meant for
+    self.s = s = W / ref_width * float(getattr(self.plt_params, 'size_scale', 1.0) or 1.0)
+    self.use_style()
 
     filename = dd["filename"]
     title = dd["title"]
@@ -2748,63 +3081,63 @@ class PlotIt():
       byline = dd.get('byline', "")
 
     n_plots = len(dd['data'])
-    if n_plots > 1:
-      gap = self.plt_params.subplot_top_gap
-      gap_facor = 0.05
-      if comment:
-        gap = gap - gap * 0.05
+    if dd.get("stack_type") == "stacked":
+      subplot_ratio = dd.get("subplot_ratio") or []
+      if n_plots != len(subplot_ratio):
+        subplot_ratio = [1] * n_plots
+      self.fig, axes = self.plt.subplots(n_plots, 1, sharex=True, figsize=plt_size, dpi=dpi,
+                                         gridspec_kw={'height_ratios': subplot_ratio})
+      if n_plots == 1:
+        axes = [axes]
     else:
-      gap = self.plt_params.subplot_top_gap
-      gap_facor = 0.05
-      if comment:
-        gap = gap - gap * 0.05
+      self.fig, ax = self.plt.subplots(figsize=plt_size, dpi=dpi)
+      axes = [ax]
 
-    stack_type = dd.get("stack_type", None)
-    if stack_type:
-      if stack_type == "stacked":
-        subplot_ratio = dd["subplot_ratio"]
-        if n_plots != len(subplot_ratio):
-          subplot_ratio = [1] * n_plots
-        self.fig, axes = self.plt.subplots(n_plots, 1, sharex=True, figsize=plt_size, dpi=dpi, gridspec_kw={'height_ratios': subplot_ratio})  #plots them on top of each other.
-
-      elif stack_type == "combined":
-        pass
-    else:
-      self.fig, axes = self.plt.subplots(figsize=plt_size, dpi=dpi)
-      axes = [axes]
-
-    if len(dd['data']) > 1:
-      self.fig.suptitle(f"{title}", fontsize=self.fontsizetitle_proc, fontname=self.fontname_proc, y=0.96)
-
-    else:
-      self.plt.suptitle(title, fontsize=self.plt_params.title_fontsize, fontname=self.fontname_proc, y=0.96)
-      axes = [axes]
-
-    i = 0
-    for series in dd['data']:
+    for i, series in enumerate(dd['data']):
+      d = dd['data'][series]
+      if i >= len(axes) or not isinstance(d, dict):
+        continue  # one panel per series; an unstacked graph has one
+      d['lim_x'] = dd.get('lim_x', 1)
       try:
-        d = dd['data'][series]
-        d['lim_x'] = dd.get('lim_x', 1)
-        try:
-          self.get_ax(axes[0][i], **d)
-        except:
-          self.get_ax(axes[i], **d)
-        i += 1
-      except:
-        d['lim_x'] = 1
+        self.get_ax(axes[i], **d)
+      except Exception as err:
+        print("PlotIt: %s not drawn: %s" % (series, err))
+        if OV.IsDebugging():
+          raise
 
-    self.plt.tight_layout(rect=[0, 0, 0.96, gap])
-    self.fig.text(.5, 0.91, second_title, transform=self.fig.transFigure, horizontalalignment='center', fontname=self.fontname_proc, fontsize=self.plt_params.subtitle_fontsize)
+    # title, subtitle and comment on top, each in the room its size needs
+    def height(pt):
+      return pt * s * 1.4 / 72.0 / H
+    title_pt = self.plt_params.title_fontsize
+    sub_pt = self.plt_params.subtitle_fontsize
+    pad = 0.015
+    y = 1 - pad
+    # fig.text, not suptitle: tight_layout would keep room for a suptitle again
+    self.fig.text(.5, y, title, ha='center', va='top', fontsize=title_pt * s, fontname=self.fontname_proc)
+    y -= height(title_pt)
+    if second_title:
+      self.fig.text(.5, y, second_title, ha='center', va='top', fontname=self.fontname_proc,
+                    fontsize=sub_pt * s)
+      y -= height(sub_pt)
     if comment:
-      self.fig.text(.5, gap - (gap * gap_facor / 2), comment, transform=self.fig.transFigure, horizontalalignment='center', fontname=self.fontname_proc, fontsize=self.plt_params.subtitle_fontsize - 2)
+      self.fig.text(.5, y, comment, ha='center', va='top', fontname=self.fontname_proc,
+                    fontsize=(sub_pt - 2) * s)
+      y -= height(sub_pt - 2)
+    # the byline runs up the right-hand side of the graph
+    byline_pt = max(sub_pt - 2, 6)
+    right = 1.0
+    if byline:
+      right = 1 - byline_pt * s * 2.0 / 72.0 / W
+    self.plt.tight_layout(rect=[0, 0, right, y - pad])
 
     if byline:
-      self.plt.rcParams['font.family'] = 'Arial'
-      self.plt.rcParams['font.stretch'] = 'condensed'
-
-      axes = self.fig.get_axes()      # all axes in the figure
-      bottom = min(ax.get_position().y0 for ax in axes)
-      self.fig.text(0.96, bottom, byline, rotation=90, verticalalignment='bottom', horizontalalignment='center', fontname="Arial", fontsize=self.plt_params.subtitle_fontsize - 2, color="#bebebe")
+      all_axes = self.fig.get_axes()
+      x1 = max(a.get_position().x1 for a in all_axes)
+      top = max(a.get_position().y1 for a in all_axes)
+      byline_colour = self.theme['filename'] if self.theme else "#bebebe"
+      self.fig.text(x1 + byline_pt * s * 0.5 / 72.0 / W, top, byline, rotation=90,
+                    va='top', ha='left', fontname="Arial", fontstretch='condensed',
+                    fontsize=byline_pt * s, color=byline_colour)
 
     self.fig.align_ylabels()
 
@@ -2813,12 +3146,13 @@ class PlotIt():
       if type(_) != list:
         _ = [_]
       for x in _:
-        self.plt.axvline(x=x, color='lightgray', linestyle='dashdot', linewidth=1.5)
+        self.plt.axvline(x=x, color=self.theme['grid'] if self.theme else 'lightgray',
+                         linestyle='dashdot', linewidth=1.5 * s)
 
     p = filename
     if not ":\\" in filename:
       p = os.path.join(OV.FilePath(), filename)
-    self.plt.savefig(p, bbox_inches='tight', pad_inches=0.2)
+    self.plt.savefig(p, bbox_inches='tight', pad_inches=0.2 * s)
     self.plt.close()
     return p
 
@@ -2861,10 +3195,10 @@ class PlotIt():
     import matplotlib.ticker as ticker
     import numpy as np
     self.plt_params = OV.GetParam('user.graphs.matplotlib')
-    self.plt.style.use(self.plt_params.style)
+    self.use_style()
     self.plt.grid(self.plt_params.grid)
 
-    ax_colour = self.plt_params.ax_colour
+    ax_colour = self.theme['axislabel'] if self.theme else self.plt_params.ax_colour
 
     if not marker:
       marker = self.plt_params.ax1.marker
@@ -2897,6 +3231,7 @@ class PlotIt():
     c_count = 0
     y_list = []
     x_list = []
+    legend_handles = []  # the scatter path makes none
 
     j = 0
     if use_highlight:
@@ -2922,7 +3257,7 @@ class PlotIt():
 
         # Make a smooth set of x values for the trendline
         x_fit = np.linspace(min(x), max(x), 200)
-        ax.plot(x_fit, trend(x_fit), linestyle="--", lw=line_width, label="_nolegend_")
+        ax.plot(x_fit, trend(x_fit), linestyle="--", lw=self.size(line_width, 1.5), label="_nolegend_")
         ## --- compute R² ---
         y_pred = trend(x)
         ss_res = np.sum((y - y_pred)**2)
@@ -2933,9 +3268,11 @@ class PlotIt():
         y = np.asarray(y)
         ss_res_id = np.sum((y - x) ** 2)
         r2_identity = 1.0 - ss_res_id / ss_tot if ss_tot != 0 else (1.0 if ss_res_id == 0 else 0.0)
-        label = f"{legend[i]} (R²={r2:.3f} R²(identity)={r2_identity:.3f}"
-        ax.scatter(x, y, s=markersize, label=label)
-      ax.axline((0, 0), slope=1, color="gray", linestyle="--", label="_nolegend_")
+        label = f"{legend[i]} (R²={r2:.3f}, R²(identity)={r2_identity:.3f})"
+        # s is an area (points²): the marker size times the figure's size, squared
+        ax.scatter(x, y, s=float(markersize) * 2.5 * self.s ** 2, linewidths=0, label=label)
+      ax.axline((0, 0), slope=1, color=self.theme['outline'] if self.theme else "gray",
+                linestyle="--", lw=self.size(line_width, 1.2), label="_nolegend_")
 
       if xlim:
         ax.set_xlim(0, xlim)
@@ -2952,16 +3289,15 @@ class PlotIt():
       )
 
       #self.plt.tight_layout()
-      self.plt.xlabel(labels[0], fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize)
-      self.plt.ylabel(labels[1], fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize)
-      self.plt.legend()
+      ax.set_xlabel(labels[0], fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize * self.s)
+      ax.set_ylabel(labels[1], fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize * self.s)
+      ax.legend(markerscale=2)
 
     else:
       lines_labels = [ax.get_legend_handles_labels() for ax in self.fig.axes]
       lines, labels = [sum(lol, []) for lol in zip(*lines_labels)]
       lenx = len(xs)
       labl = None
-      legend_handles = []
       lw = self.plt_params.ax1.line_width
       i = 0
       for x, y in zip(xs, ys):
@@ -2988,13 +3324,13 @@ class PlotIt():
         _, = ax.plot(x,
                      y,
                      marker=get_property(marker, i),
-                     markersize=get_property(markersize, i),
+                     markersize=self.size(get_property(markersize, i)),
                      color=colour_proc,
-                     linewidth=get_property(line_width, i),
+                     linewidth=self.size(get_property(line_width, i), 1.5),
                      linestyle=get_property(linestyle, i),
                      markerfacecolor=self.plt_params.ax1.marker_face_colour,
                      markeredgecolor=get_property(colour, i),
-                     markeredgewidth=self.plt_params.ax1.marker_edge_width,
+                     markeredgewidth=self.size(self.plt_params.ax1.marker_edge_width),
                      label=labl
                      )
         if j and lenx - i <= j:
@@ -3013,59 +3349,38 @@ class PlotIt():
 
 
       colour = None
-      ax.set_xlabel(xlabel, fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize, labelpad=7)
-      ax.set_ylabel(ylabel, fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize, labelpad=7)
+      ax.set_xlabel(xlabel, fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize * self.s, labelpad=7 * self.s)
+      ax.set_ylabel(ylabel, fontname=self.fontname_proc, fontsize=self.plt_params.axis_fontsize * self.s, labelpad=7 * self.s)
       #ax.xaxis.set_major_locator(MaxNLocator(max_major_ticks))
       #ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
-    try:
-      if lim_x:
-        if lim_x == "auto":
-          lim_x = 1
-        else:
-          lim_x = float(lim_x)
-
-        margin = 0.03  # Add 3% margin
-        data_min = min(min(y) for y in y_list)
-        data_max = max(max(y) for y in y_list)
-        # Adjust for margin if necessary
-        data_min -= margin * (data_max - data_min)
-        data_max += margin * (data_max - data_min)
-
-        _ = data_max - data_min
-        if _:
-          self.plt.ylim(data_min - margin * (_), data_max + margin * (_))
-
+    if lim_x and y_list:  # the limits of THIS panel (plt.ylim would set the last one's)
+      try:
+        lim_x = 1 if lim_x == "auto" else float(lim_x)
+        margin = 0.06
+        lo = min(min(y) for y in y_list)
+        hi = max(max(y) for y in y_list)
+        span = (hi - lo) or (abs(hi) * 0.1) or 1.0  # a flat series: some room around it
+        # room above the data for a legend in the upper right
+        top = 0.45 if (legend and not legend_handles) else margin
+        ax.set_ylim(lo - margin * span, hi + top * span)
         if lim_x != 1:
-          self.plt.xlim(-0.94 * lim_x, 0.95 * lim_x)
-
+          ax.set_xlim(-0.94 * lim_x, 0.95 * lim_x)
         else:
-          ax.margins(x=0.15)
-          data_min = min(min(x) for x in x_list)
-          data_max = max(max(x) for x in x_list)
-          # Adjust for margin if necessary
-          data_min -= margin * (data_max - data_min)
-          data_max += margin * (data_max - data_min)
-          _ = data_min - margin * (data_max - data_min), data_max + margin * (data_max - data_min)
-          if _[0] != _[1]:
-            self.plt.xlim(_)
-    except:
-      pass
+          xlo = min(min(x) for x in x_list)
+          xhi = max(max(x) for x in x_list)
+          if xhi > xlo:
+            ax.set_xlim(xlo - margin * (xhi - xlo), xhi + margin * (xhi - xlo))
+      except (TypeError, ValueError) as err:  # non-numeric data: matplotlib's own limits
+        print("PlotIt: no axis limits for %s: %s" % (ylabel, err))
 
     if legend_handles:
       ax.legend(handles=legend_handles, loc='upper right', ncol=1)
-      legend = ""
-    if legend:
-      ax.margins(y=0.45)
-      ax.legend(legend, loc='upper right', ncol=2)
+    elif legend and plot_type != "scatter":  # the scatter legend (with R²) is made above
+      ax.legend(legend, loc='best', ncol=2)
     ax.tick_params(axis='y', labelcolor=ax_colour, rotation=y_tick_rotation)
     ax.tick_params(axis='x', labelcolor=ax_colour, rotation=x_tick_rotation)
- #   ax.yaxis.set_major_formatter(ticker.FormatStrFormatter('%i'))
     ax.grid(self.plt_params.grid)
-
-    if legend:
-      for j in range(len(legend)):
-        self.plt.plot([], [], color=get_property(colours, j), label=legend[j])
 
 def get_property(prop, i):
   retVal = prop
@@ -3088,3 +3403,6 @@ def on_sg_change(args):
   olx.html.Refresh("SNUMTITLE")
 
 OV.registerCallback("sgchange", on_sg_change)
+
+
+

@@ -6,15 +6,7 @@
 </p>
 
 <p class="journal">
-  Single crystals of %$xf.getFormula(html,2)%
-  <span class=replaceThisChar>[%$spy.GetParam(snum.report.title)%]</span>
-	were
-  <span class=replaceThisChar>[%$spy.get_cif_item('_exptl_crystal_recrystallization_method')%]</span>.
-  A suitable crystal was selected and
-  <span class=replaceThisChar>[%$spy.get_cif_item(_olex2_exptl_crystal_mounting_method)%]</span>
-  on a 
-  <span class=replaceThisChar>%$spy.GetParam(snum.report.diffractometer)%</span>
-  diffractometer. The crystal was kept at %27% K during data collection.
+  %$spy.report.experimental_html()%
   Using Olex2 [1], the structure was solved with the
   %$spy.history.get(solution,program)%
   [2] structure solution program using
@@ -23,13 +15,9 @@
   %$spy.history.get(refinement,program)%
   [3] refinement package using
   %$spy.history.get(refinement,method)%
-  minimisation.</p>
+  minimisation.%$spy.report.further_references()%</p>
 
-<ol class="journal_reference">
-	<li>%$GetVar(olex2_reference_long)%</li>
-	<li>%$GetVar(solution_reference_long)%</li>
-	<li>%$GetVar(refinement_reference_long)%</li>
-</ol>
+%$spy.report.references_html()%
 
 
 <p class="journal_h2">

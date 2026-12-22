@@ -1,114 +1,150 @@
 <!-- #include tool-top gui\blocks\tool-top.htm;image=#image;onclick=#onclick;1; -->
 
-<!-- FIRST ROW -->
+<!-- Selection tool. Buttons and commands come from gui/selection (spy.gui.selection.*);
+     every pick is a tested 'sel atoms|bonds where ...' condition, echoed in the console. -->
+
+<!-- ELEMENTS -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_ATOMS';help_ext=Select_Atoms;1 -->
-
-  <td width = "30%">
-    %Exclusive%:
-
-    $+
-    html.Snippet(GetVar(default_link),
-    "value=Sucrose",
-    "onclick=reap GetVar(sample_dir)/sucrose/sucrose",
-    )$-
-
-
-    <a href="sel -u>> sel $C">C</a>&nbsp;
-    <a href="sel -u>> sel $H">H</a>&nbsp;
-    <a href="sel -u>> sel $N">N</a>&nbsp;
-    <a href="sel -u>> sel $O">O</a>&nbsp;
-  </td>
-  <td width = "30%" colspan = 2>
-    %Additive%:
-    <a href="sel -a">%All%</a>&nbsp;
-    <a href="sel $C">C</a>&nbsp;
-    <a href="sel $H">H</a>&nbsp;
-    <a href="sel $N">N</a>&nbsp;
-    <a href="sel $O">O</a>&nbsp;
-  </td>
-
-  <td width = "40%" align='right' colspan = 2>
+  <td width='22%' valign='center'><b>Elements&nbsp;</b></td>
+  <td width='78%' valign='center'>
 $spy.MakeElementButtonsFromFormula('select', 'select')
+    &nbsp;$spy.gui.selection.row(elements)
   </td>
-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-
-<!-- SECOND ROW -->
+<!-- WITH THE SELECTION -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECTIONS';help_ext=Selections;1 -->
-
-  <td width='100%'>
-    <b>%With Selection%:</b>
-    <a href="sel -i">%Invert%</a> |
-    <a href="sel -u">%Deselect%</a> |
-    <a href="kill sel">%Delete%</a> |
-    <a href="selback">%Previous%</a>
+  <td width='22%' valign='center'><b>Selection&nbsp;</b></td>
+  <td width='63%' valign='center'>
+    $spy.gui.selection.selection_buttons()
+  </td>
+  <td width='15%' align='right' valign='center'>
+$+
+    html.Snippet("gui/snippets/input-checkbox",
+      "name=SELECT_ADD",
+      "label=Add&nbsp;",
+      "checked=GetVar(gui_selection_add)",
+      "oncheck=spy.gui.selection.set_add(true)",
+      "onuncheck=spy.gui.selection.set_add(false)",
+      "right=true",
+    )
+$-
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- THIRD ROW -->
+<!-- QUICK PICKS -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_HYDROGEN';help_ext=Select-Hydrogen;1 -->
+  <td width='22%' valign='center'><b>Hydrogen&nbsp;</b></td>
+  <td width='78%' valign='center'>$spy.gui.selection.row(hydrogen)</td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_FIND';help_ext=Select-Find;1 -->
+  <td width='22%' valign='center'><b>Find&nbsp;</b></td>
+  <td width='78%' valign='center'>$spy.gui.selection.row(check)</td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_BONDS';help_ext=Select-Bonds;1 -->
+  <td width='22%' valign='center'><b>Bonds&nbsp;</b></td>
+  <td width='78%' valign='center'>$spy.gui.selection.row(bonds)</td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- BY VALUE (replaces the old Uiso row) -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_CRITERIA';help_ext=Select-Criteria;1 -->
-  <td width='30%' VALIGN='center' >
-    %Select atoms where% <b>U<sub>iso</sub></b>
-  </td>
-
-
-  <td VALIGN='center' width='8%'>
+  <td width='22%' valign='center'><b>Where&nbsp;</b></td>
+  <td width='34%' valign='center'>
 $+
-    html.Snippet(
-      "gui/snippets/input-combo",
-      "name=COMPARE_OPERATOR",
-      "items=>;=;<",
+    html.Snippet("gui/snippets/input-combo",
+      "name=SELECT_PROPERTY",
+      "items=spy.gui.selection.property_items()",
+      "value=Ueq",
+      "manage=True"
+    )
+$-
+  </td>
+  <td width='12%' valign='center'>
+$+
+    html.Snippet("gui/snippets/input-combo",
+      "name=SELECT_OPERATOR",
+      "items=spy.gui.selection.operator_items()",
       "value=>",
       "manage=True"
     )
 $-
   </td>
-
-
-  <td VALIGN='center' width='10%'>
+  <td width='14%' valign='center'>
 $+
-    html.Snippet(
-      "gui/snippets/input-text",
-      "name=UISO",
+    html.Snippet("gui/snippets/input-text",
+      "name=SELECT_VALUE",
       "value=0.06",
+      "manage=True",
+      "onreturn=spy.gui.selection.by_value()"
     )
 $-
   </td>
-
-  <td width='20%' align='right'>
-  $spy.MakeHoverButton('small-Select@uiso',"sel atoms where xatom.uiso html.getvalue(COMPARE_OPERATOR) html.getvalue(UISO)&&xatom.type!='Q'")
-  </td>
+$+
+  html.Snippet(GetVar(default_link),
+    "value=Select",
+    "name=SELECT_BY_VALUE",
+    "hint=Select the atoms (or bonds) whose value passes the comparison",
+    "onclick=spy.gui.selection.by_value()",
+    "td1=<td width='18%' align='right'>"
+  )
+$-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-
-
-<!-- FOURTH ROW -->
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_RINGS';help_ext=Select_Rings;1 -->
-  <td width='25%' VALIGN='center' >
-    %Select Rings%
+<!-- FREE CONDITION -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_CONDITION_ROW';help_ext=Select-Condition;1 -->
+  <td width='22%' valign='center'><b>Condition&nbsp;</b></td>
+  <td width='48%' valign='center'>
+$+
+    html.Snippet("gui/snippets/input-text",
+      "name=SELECT_CONDITION",
+      "value=GetVar(gui_selection_condition)",
+      "onreturn=spy.gui.selection.where(atoms)"
+    )
+$-
   </td>
+$+
+  html.Snippet(GetVar(default_link),
+    "value=Atoms",
+    "name=SELECT_WHERE_ATOMS",
+    "hint=sel atoms where <condition>",
+    "onclick=spy.gui.selection.where(atoms)",
+    "td1=<td width='15%' align='right'>"
+  )
+$-
+$+
+  html.Snippet(GetVar(default_link),
+    "value=Bonds",
+    "name=SELECT_WHERE_BONDS",
+    "hint=sel bonds where <condition>",
+    "onclick=spy.gui.selection.where(bonds)",
+    "td1=<td width='15%' align='right'>"
+  )
+$-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-  <td VALIGN='center' width='30%'>
+<!-- RINGS -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SELECT_RINGS';help_ext=Select_Rings;1 -->
+  <td width='22%' valign='center'><b>Rings&nbsp;</b></td>
+  <td width='34%' valign='center'>
     <font size='$GetVar(HtmlFontSizeControls)'>
     <input
       type="combo"
       height="$GetVar(HtmlComboHeight)"
       bgcolor="$GetVar(HtmlInputBgColour)"
       name="RINGSELECT"
-      items="'--;C6;C5N;C5;C5O;'"
+      items="'--;C6;C5N;C5;C5O;C4N2;C3N2'"
       width="100%"
       onchange="if strcmp(html.GetValue(~name~),'--') then html.SetFocus('~name~') else 'sel -u'>>sel rings html.GetValue('~name~')"
       value=""
     >
     </font>
   </td>
-  <td ALIGN='right' width='45%'>
-    <a href="sel rings C6"><b>%Phenyl%</b></a>&nbsp;
-    <a href="sel rings C5N"><b>%Pyridine%</b></a>
+  <td width='44%' align='right' valign='center'>
+    <a href="sel -u>>sel rings C6">%Phenyl%</a>&nbsp;|
+    <a href="sel -u>>sel rings C5N">%Pyridine%</a>
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- #include tool-footer gui\blocks\tool-footer.htm;colspan=2;1; -->
-
-<!-- %select@uiso-target% -->

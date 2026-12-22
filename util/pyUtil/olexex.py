@@ -21,8 +21,8 @@ _is_online = False
 
 import History
 
-import ExternalPrgParameters
-SPD, RPD = ExternalPrgParameters.get_program_dictionaries()
+SPD = None
+RPD = None
 
 from olexFunctions import OV
 import variableFunctions
@@ -41,6 +41,13 @@ if haveGUI:
 
 import Report
 import random
+
+
+def _ensure_program_dictionaries():
+  global SPD, RPD
+  if SPD is None or RPD is None:
+    import ExternalPrgParameters
+    SPD, RPD = ExternalPrgParameters.get_program_dictionaries()
 
 
 def txt():
@@ -353,14 +360,23 @@ class OlexRefinementModel(object):
     fixed_adp = [] # fixed or constrained
     fixed_xyz = set()
     adp_atoms = set()
+    from cctbx import crystal
+    from cctbx_controller import symmetry_implied_variables
+    cs = crystal.symmetry(unit_cell=self.getCell(),
+      space_group_symbol="hall: " + str(olx.xf.au.GetCellSymm("hall")))
     for i, a in enumerate(self._atoms):
       behaviour_of_variable = [True]*12
       fixed_vars = self._fixed_variables.get(i)
       if fixed_vars is not None:
+        # as create_cctbx_xray_structure: a fix the site symmetry implies does
+        # not make the atom's ADP fixed (its ADP restraints were dropped)
+        implied = symmetry_implied_variables(cs, a['crd'][0])
         for var in fixed_vars:
-          behaviour_of_variable[var['index']] = False
-      if not all(behaviour_of_variable[:3]):
+          if var['index'] not in implied:
+            behaviour_of_variable[var['index']] = False
+      if not all(behaviour_of_variable[1:4]):  # catom_var_name_X..Z; 0 is Scale
         fixed_xyz.add(i)
+      # old: [:3] read Scale, X, Y - an atom with only z fixed was not "fixed"
       if not all(behaviour_of_variable[-6:]):
         fixed_adp.append(i)
       if a.get('adp') != None:
@@ -398,6 +414,8 @@ class OlexRefinementModel(object):
     #     raise Exception("Cyclic constraint located for: %s and %s" \
     #        %(self._atoms[k]['label'], self._atoms[v]['label']))
 
+    # what the filters below leave out, reported once at the end (was debug-only or silent)
+    n_geom_skipped, n_geom_trimmed, n_adp_atoms_dropped = 0, 0, 0
     for shelxl_restraint in self.restraint_types:
       restraints = self.model.get(shelxl_restraint, ())
       restrained_set = set()
@@ -421,6 +439,7 @@ class OlexRefinementModel(object):
             break
           else:
             new_i_seqs = [x for x in i_seqs if x not in restrained_set and x not in fixed_adp]
+            n_adp_atoms_dropped += len(i_seqs) - len(new_i_seqs)
             if not new_i_seqs:
               continue
             restrained_set.update(new_i_seqs)
@@ -448,11 +467,13 @@ class OlexRefinementModel(object):
             st += restrain_def[0]
             ac -= restrain_def[0]
           if len(filtered_atoms) < restrain_def[0] * restrain_def[1]:
+            n_geom_skipped += 1
             if OV.IsDebugging():
               print("Skipping geometrical restraint (all atoms have fixed coordinates): %s %s" %(
                 restraint_type, " ".join([self._atoms[i[0]]['label'] for i in restraint['atoms']])))
             continue
           elif distilled_atoms:
+            n_geom_trimmed += 1
             if OV.IsDebugging():
               print("Skipping %s in: %s %s" %(
                 " ".join([self._atoms[i[0]]['label'] for i in distilled_atoms]),
@@ -461,10 +482,24 @@ class OlexRefinementModel(object):
           kwds['sym_ops'] = [
             (sgtbx.rt_mx(flat_list(i[1][:-1]), i[1][-1]) if i[1] is not None else None)
             for i in filtered_atoms]
+          if distilled_atoms and restraint_type in ('bond', 'angle', 'dihedral', 'bond_similarity'):
+            # sym_ops cover filtered_atoms only; with i_seqs still holding every atom the pairs
+            # (triples, ...) after a dropped group took the next group's operator and the
+            # last ones got none, and the "skipped" fixed group was restrained anyway
+            i_seqs = kwds['i_seqs'] = [a[0] for a in filtered_atoms]
           if restraint_type in ('angle', 'dihedral'):
             esd_val = restraint['esd1']*180/math.pi
           else:
             esd_val = restraint['esd1']
+          if esd_val <= 0:
+            # the weight is 1/esd^2: an esd of 0 used to stop the refinement
+            # with a bare ZeroDivisionError
+            from olexFunctions import ModelError
+            raise ModelError("%s %s %s: the esd is %s - give it an esd, e.g. %s %s 0.02 %s" % (
+              shelxl_restraint.upper(), restraint['value'],
+              " ".join(self._atoms[i[0]]['label'] for i in restraint['atoms']),
+              restraint['esd1'], shelxl_restraint.upper(), restraint['value'],
+              " ".join(self._atoms[i[0]]['label'] for i in restraint['atoms'])))
           kwds['weight'] = 1/math.pow(esd_val,2)
         elif redundant_adp: # filter out shared ADP
           i_seqs = [redundant_adp.get(i, i) for i in i_seqs]
@@ -584,6 +619,11 @@ class OlexRefinementModel(object):
         else:
           yield restraint_type, kwds
 
+    if n_geom_skipped or n_geom_trimmed or n_adp_atoms_dropped:
+      print("Restraints left out: %d geometric restraint(s) on fixed atoms only, %d trimmed of fixed"
+            " atom groups, %d atom(s) dropped from repeated ADP restraints of one type"
+            " (details with debugging on)" % (n_geom_skipped, n_geom_trimmed, n_adp_atoms_dropped))
+
   def same_iterator(self):
     groups = self.model.get('same', None)
     if not groups:
@@ -677,36 +717,6 @@ class OlexRefinementModel(object):
 
   def getExpectedPeaks(self):
     return self.getExpectedPeaks_and_AtomsPresent()[0]
-
-def get_refine_ls_hydrogen_treatment():
-  afixes_present = []
-  afixes = {0:'refall',
-            1:'noref',
-            2:'refxyz',
-            3:'constr',
-            4:'constr',
-            5:'constr',
-            7:'constr',
-            8:'constr',
-            }
-  for atom  in OlexRefinementModel().atoms():
-    if atom['type'] == 'H':
-      afix = atom['afix']
-      n = int(afix[-1])
-      if len(afix) > 1:
-        m = int(afix[:-1])
-      else:
-        m = 0
-      if not afixes[n] in afixes_present:
-        afixes_present.append(afixes[n])
-  if len(afixes_present) == 0:
-    return 'undef'
-  elif len(afixes_present) == 1:
-    return afixes_present[0]
-  else:
-    return 'mixed'
-
-OV.registerFunction(get_refine_ls_hydrogen_treatment)
 
 def OnMatchStart(argStr):
   OV.write_to_olex('match.htm', "<b>RMS (&Aring;)&nbsp;Matched Fragments</b><br>")
@@ -858,7 +868,7 @@ def SetAtomicVolumeInSnumPhil(totalcount):
     OV.SetParam('snum.solution.current_atomic_volume',None)
 
 def GetHklFileList():
-  reflection_file_extensions = ["hkl", "hkp", "raw", 'hklf5', 'hkc']
+  reflection_file_extensions = ["hkl", "hkp", "raw", 'hklf5', 'hkc', 'hklm']
   g = OV.ListFiles(OV.FilePath(), ';'.join(reflection_file_extensions))
   g.sort()
   try:
@@ -990,6 +1000,7 @@ if haveGUI:
   OV.registerFunction(setAllMainToolbarTabButtons)
 
 def onRefinementProgramChange(prg_name, method=None, scope='snum'):
+  _ensure_program_dictionaries()
   if prg_name == 'Auto':
     OV.SetParam('%s.refinement.method' %scope, 'Auto')
     return
@@ -1005,6 +1016,7 @@ def onRefinementProgramChange(prg_name, method=None, scope='snum'):
   onRefinementMethodChange(prg_name, method)
 
 def onRefinementMethodChange(prg_name, method):
+  _ensure_program_dictionaries()
   if method in RPD.programs[prg_name].methods:
     programSettings.doProgramSettings(prg_name, method)
     OV.SetParam('user.refinement.default_method', method)
@@ -1012,7 +1024,8 @@ def onRefinementMethodChange(prg_name, method):
     print("Please choose a valid method for the refinement program %s" %prg_name)
 OV.registerFunction(onRefinementMethodChange)
 
-def onSolutionProgramChange(prg_name, method=None, scope='snum'):
+def onSolutionProgramChange(prg_name, method=None, scope='snum', update=True):
+  _ensure_program_dictionaries()
   if prg_name == "Auto":
     OV.SetParam('%s.solution.method' %scope, 'Auto')
     return
@@ -1029,10 +1042,11 @@ def onSolutionProgramChange(prg_name, method=None, scope='snum'):
     cl = OV.GetParam("snum.solution.%s.command_line" %prg_name)
     if cl:
       cl = "<font color='red'>Warning: %s</font>" %cl
-    gui.get_default_notification(cl, txt_col="red_text")
+    gui.get_default_notification(cl, txt_col="red_text", update=update)
     onSolutionMethodChange(prg_name, method)
 
 def onSolutionMethodChange(prg_name, method):
+  _ensure_program_dictionaries()
   if method in SPD.programs[prg_name].methods:
     programSettings.doProgramSettings(prg_name, method)
     OV.SetParam('user.solution.default_method', method)
@@ -1051,7 +1065,11 @@ def sortDefaultMethod(prg):
   return default
 
 def get_solution_programs(scope='snum'):
+  _ensure_program_dictionaries()
   global available_solution_programs
+  if 'PhAI' not in SPD:
+    import ExternalPrgParameters
+    ExternalPrgParameters.add_phai_if_installed()
   if available_solution_programs is None:
     p = []
     for prg in SPD:
@@ -1070,8 +1088,10 @@ def get_solution_programs(scope='snum'):
 OV.registerFunction(get_solution_programs)
 
 def get_solution_methods(prg, scope='snum'):
+  _ensure_program_dictionaries()
   retval = ""
-  if prg == '?' or prg == 'Unknown': return retval
+  if not prg or prg == '?' or prg == 'Unknown':
+    return retval
   if prg == 'Auto':
     OV.SetParam("%s.solution.method" %scope,'Auto')
     return 'Auto'
@@ -1085,7 +1105,11 @@ def get_solution_methods(prg, scope='snum'):
 OV.registerFunction(get_solution_methods)
 
 def which_program(prg):
+  _ensure_program_dictionaries()
   if "olex2" in prg.name.lower():
+    return True
+  # in-process programs (PhAI) have no executable
+  if prg.name in SPD and not prg.execs:
     return True
   if prg.name in SPD or prg.name in RPD:
     exec_l = prg.execs
@@ -1115,6 +1139,7 @@ available_refinement_programs = None
 available_solution_programs = None
 
 def get_refinement_programs(scope='snum'):
+  _ensure_program_dictionaries()
   global available_refinement_programs
   if available_refinement_programs is None:
     p = []
@@ -1134,15 +1159,32 @@ def get_refinement_programs(scope='snum'):
   return retval
 OV.registerFunction(get_refinement_programs)
 
+# Refinement methods that are not offered unless
+# user.refinement.show_experimental is set. They are registered as ordinary
+# methods, so the filter is here rather than in ExternalPrgParameters: a method
+# that is not in RPD at all cannot be selected by a script or reloaded from a
+# structure that was refined with it.
+experimental_refinement_methods = ('MLF', 'MLI')
+
 def get_refinement_methods(prg, scope='snum'):
+  _ensure_program_dictionaries()
   retval = ""
-  if prg == '?' or prg == 'Unknown': return retval
+  if not prg or prg == '?' or prg == 'Unknown': return retval
   if prg == 'Auto':
     OV.SetParam("%s.refinement.method" %scope,'Auto')
     return 'Auto'
   p = [x.name for x in RPD.programs[prg]]
   p.sort()
+  # The one already selected is always listed, whatever the switch says.
+  # Dropping it would leave the combo showing a value that is not among its
+  # items, and the next thing to touch the control would quietly refine with
+  # something else.
+  show_experimental = bool(OV.GetParam('user.refinement.show_experimental'))
+  current = OV.GetParam("%s.refinement.method" %scope)
   for item in p:
+    if (item in experimental_refinement_methods
+        and not show_experimental and item != current):
+      continue
     display = RPD.programs[prg].methods[item].display
     retval += "%s<-%s;" %(display,item)
   OV.SetControlItems(f'SET_{scope}_refinement_METHOD', retval)
@@ -1351,8 +1393,8 @@ def GetTwinLawAndBASF(html=False):
       txt = "<b><font color='%s'>TWIN%s</font></b>" %(
         OV.GetParam('gui.green_text').hexadecimal, txt)
     else:
-      txt = "<b><font color='%s'>HKLF 5 %s</font></b>" %(
-        OV.GetParam('gui.green_text').hexadecimal, txt)
+      txt = "<b><font color='%s'>HKLF %s %s</font></b>" %(
+        OV.GetParam('gui.green_text').hexadecimal, olx.HKLF(), txt)
   return txt
 OV.registerFunction(GetTwinLawAndBASF)
 
@@ -1404,6 +1446,7 @@ if haveGUI:
   OV.registerFunction(AvailableSkins)
 
 def AvailableExternalPrograms(prgType):
+  _ensure_program_dictionaries()
   if prgType == 'refinement':
     dict = RPD
   elif prgType == 'solution':
@@ -1502,7 +1545,7 @@ def getReportExtraCIFItems(name_td_class, value_td_class, type='html'):
     return rv
   try:
     import iotbx
-    with open(cf_name, "rUb") as fo:
+    with open(cf_name, "r") as fo: # "rUb" is an invalid mode since Python 3.11
       reader = iotbx.cif.reader(file_object=fo)
     models = []
     for k, v in reader.model().items():
@@ -1591,6 +1634,7 @@ def getReportImageData(size='w400', imageName=None):
   else:
     imagePath_l = imagePath
 
+  html = ''
   for imagePath in imagePath_l:
 
     IM = Image.open(imagePath)
@@ -1619,11 +1663,13 @@ def getReportImageData(size='w400', imageName=None):
 
     out = io.BytesIO()
     IM.save(out, "PNG")
-    data = base64.b64encode(out.getvalue())
-    html = b'''
-  <!--[if IE]><img width='%s' src='%s'><![endif]-->
-  <![if !IE]><img width='%s' src='data:image/png;base64,%b'><![endif]>
-    '''%(bytes(size//2), os.path.split(imagePath)[1].encode(), bytes(size//2), data)
+    # Olex2 functions must return str (bytes gave "TypeError: argument must be
+    # str, not bytes" in the HTML report, and bytes(n) is n zero bytes, not 'n')
+    data = base64.b64encode(out.getvalue()).decode('ascii')
+    html += '''
+  <!--[if IE]><img width='%d' src='%s'><![endif]-->
+  <![if !IE]><img width='%d' src='data:image/png;base64,%s'><![endif]>
+    '''%(size//2, os.path.split(imagePath)[1], size//2, data)
   return html
 OV.registerFunction(getReportImageData)
 
@@ -1985,3 +2031,161 @@ def pip(package:str):
     os.get_terminal_size = os_get_terminal_size
     locale.setlocale(locale.LC_CTYPE, saved_locale)
 OV.registerFunction(pip, False)
+
+#-----------------------------------------------------------------------------
+# Polymers
+#-----------------------------------------------------------------------------
+def IsPolymer():
+  """Whether the renderer traced a backbone through the loaded structure.
+
+  Set by on_polymer_loaded below and cleared by on_polymer_absent, so the
+  answer rests on a backbone actually having been traced rather than on a
+  residue count: a structure carrying RESI instructions but no peptide chain
+  does not qualify. Held in a snum parameter, so it belongs to the structure.
+
+  Compared as text rather than passed to bool(). GetParam returns whatever is
+  in olx.structure_params when the value has been set this session, and that
+  can be the string it was written as - at which point bool('False') is True,
+  which is the wrong answer with no way to notice it.
+  """
+  try:
+    return str(OV.GetParam('snum.is_polymer')).lower() in ('true', '1')
+  except Exception:
+    return False
+OV.registerFunction(IsPolymer)
+
+
+def on_polymer_absent():
+  """No backbone was traced. Called from the renderer on every model change.
+
+  The flag is stored with the structure, so leaving it alone here is not
+  neutral: a small molecule that was once mistaken for a polymer keeps saying
+  it is one, in its own settings file, across sessions. Only written when it
+  is actually set, since this runs on every model change and a write means
+  touching the structure's phil.
+  """
+  try:
+    if IsPolymer():
+      OV.SetParam('snum.is_polymer', False)
+  except Exception as e:
+    print("on_polymer_absent: %s" % str(e))
+OV.registerFunction(on_polymer_absent)
+
+
+def _count_free_h_uiso():
+  """ Isotropic H/D atoms whose U_iso is a free parameter (no riding owner). """
+  n = 0
+  for name, xyz, occu, u, anh, uiso_owner, element, fixed in \
+      OlexRefinementModel(False).iterator():
+    if element in ('H', 'D') and len(u) == 1 and uiso_owner is None:
+      n += 1
+  return n
+
+
+def _has_backbone(min_residues=3):
+  """True when at least min_residues residues carry a backbone: N, CA and C (peptide) or P, C4' and O3'/C3'
+  (nucleic acid), by atom name. The renderer traces a 'chain' through any set of RESI residues, so a small
+  molecule with its copies in residues (RESI MOL 1..n, for SAME) passes there; it must not be refined and drawn
+  as a protein."""
+  import olex_core
+  n = 0
+  for r in olex_core.GetRefinementModel(False)['aunit']['residues']:
+    if r.get('number') is None:
+      continue   # the catch-all residue, atoms outside any RESI
+    names = set()
+    for a in r['atoms']:
+      label = a['label']
+      names.add((label.split('_')[0] if '_' in label else label).upper())
+    if {"N", "CA", "C"} <= names or ({"P", "C4'"} <= names and names & {"O3'", "C3'"}):
+      n += 1
+      if n >= min_residues:
+        return True
+  return False
+
+
+def on_polymer_loaded():
+  """Pick refinement settings suited to a polymer. Called from the renderer.
+  Only for a real polymer (_has_backbone): residues made for SAME on a small molecule are traced as a 'chain'
+  too, and got CGLS-J, a solvent mask and a cartoon. For those it acts as on_polymer_absent and puts the
+  atoms back on screen.
+
+  Idempotent, and it never overrides a choice: each setting is moved only
+  while it still holds the value it is given by default, so a user who picks
+  something else keeps it, and the repeated calls that come with every model
+  change do nothing after the first.
+
+  These are snum parameters, so they are saved with the structure and reach
+  no other one.
+  """
+  try:
+    if not _has_backbone():
+      on_polymer_absent()
+      # the renderer has drawn a cartoon already; scheduled for the same reason as apply_stored below
+      olx.Schedule(0, "cartoon off", g=True)
+      return
+    OV.SetParam('snum.is_polymer', True)
+    # an mmCIF/PDB import passes here first as that file; an existing .ins/.res
+    # opened directly never does, and keeps its hydrogen U as they are
+    if not OV.IsFileType('ires'):
+      OV.SetParam('snum.polymer_from_import', True)
+    if OV.GetParam('snum.refinement.method') == 'Gauss-Newton':
+      OV.SetParam('snum.refinement.method', 'CGLS-J')
+      olx.Echo("Polymer: refining with CGLS-J, which does not form the "
+               "normal matrix. 'Gauss-Newton' in the refinement settings "
+               "restores the usual method.")
+      # The final full-matrix build that standard uncertainties need is the
+      # one step whose memory scales with the square of the parameter count,
+      # which is exactly what CGLS-J was chosen to avoid. Off while the model
+      # is being worked on; turn it back on for a structure to be published.
+      if OV.GetParam('snum.refinement.cgls.standard_uncertainties'):
+        OV.SetParam('snum.refinement.cgls.standard_uncertainties', False)
+        olx.Echo("  standard uncertainties are off: switch them on in the "
+                 "refinement settings for a final run.")
+      # Half of a protein crystal is disordered solvent, and a model without
+      # it is wrong at low angle in a way the refinement cannot fix by moving
+      # atoms - so it absorbs the residual into the ADPs instead. Measured on
+      # lysozyme: with the solvent unmodelled the ADPs go negative in the
+      # second cycle, and dropping the 0.7% of reflections beyond 5 A - the
+      # ones the solvent dominates - is enough on its own to keep them
+      # positive and let R1 fall. The mask is the proper fix and Olex2
+      # already has it.
+      if not OV.GetParam('snum.refinement.use_solvent_mask'):
+        OV.SetParam('snum.refinement.use_solvent_mask', True)
+        olx.Echo("  solvent mask on: without a bulk-solvent model the "
+                 "low-angle residual ends up in the ADPs.")
+    # Once per structure. Without restraints an anisotropic protein diverges
+    # in the first cycle, and the entry it came from carries none. Not while
+    # the model is still the mmCIF, where AddIns is refused: the refinement
+    # reloads it as an .ins, and that load comes back here.
+    if (OV.GetParam('snum.auto_protein_restraints') and
+        not OV.GetParam('snum.protein_restraints_done') and
+        OV.IsFileType('ires')):
+      OV.SetParam('snum.protein_restraints_done', True)
+      import ProteinRestraints
+      ProteinRestraints.restrain()
+    # Once per structure: hydrogens on riding positions arrive from an mmCIF with
+    # free U_iso - 30OR: ~550 extra parameters, several ran to U = 1.0 A^2.
+    # Phenix idealises H ADPs (regHadp); here the existing
+    # 'fix HUiso' makes each H with one non-metal neighbour ride on it (1.5 x U on O,
+    # else 1.2). Reported, and undone per atom like any other U constraint.
+    if (OV.GetParam('snum.auto_protein_h_uiso', True) and
+        OV.GetParam('snum.polymer_from_import') and
+        not OV.GetParam('snum.protein_h_uiso_done') and
+        OV.IsFileType('ires')):
+      OV.SetParam('snum.protein_h_uiso_done', True)
+      n_before = _count_free_h_uiso()
+      if n_before:
+        olex.m("fix HUiso")
+        n_after = _count_free_h_uiso()
+        olx.Echo("Polymer: %d hydrogen U_iso set to ride on their carrier atom (fix HUiso);"
+                 " %d left free" % (n_before - n_after, n_after))
+    # The renderer draws a cartoon by itself above a residue count, but knows
+    # nothing of the representation and colour this user settled on. Scheduled
+    # rather than called: this runs from inside CreateObjects, which is in the
+    # middle of building the very objects a representation change would
+    # rebuild. Every default in user.cartoon is the value the renderer already
+    # holds, so a user who has changed nothing pays for no rebuild.
+    olx.Schedule(0, "spy.cartoon.apply_stored()", g=True)
+  except Exception as e:
+    print("on_polymer_loaded: %s" % str(e))
+OV.registerFunction(on_polymer_loaded)

@@ -2,11 +2,11 @@
 
 <!-- FIRST ROW -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='REFLECTION_FILE';help_ext=reflection-file;1 -->
-  <td name=REFLECTION_FILE_LABEL width="10%">
-    <b>%hkl File%</b>
+  <td name=REFLECTION_FILE_LABEL width="12%">
+    <b>%hkl File%&nbsp;</b>
   </td>
 
-  <td name=REFLECTION_FILE_INPUT align='left' width="25%">
+  <td name=REFLECTION_FILE_INPUT align='left' width="32%">
 <!-- #include reflection-file gui\snippets\snippet-reflection-file.htm;1; -->
   </td>
 
@@ -23,11 +23,20 @@
     <!--$--->
   <!--</td>-->
 
-  <td align='right' width="25%">
+  <td align='right' width="28%">
+    <b>Use theme colours&nbsp;</b>
   </td>
 
-  <td align='right' width="25%">
-  Write graphics file?
+  <td name=USE_SKIN_COLOURS align='left' width="5%">
+    $+
+    html.Snippet("gui/snippets/input-checkbox", "name=USE_SKIN_COLOURS",
+    "checked=spy.gui.tools.graphs_use_theme()",
+    "onclick=spy.gui.tools.set_graphs_use_theme(html.GetState('~name~'))>>spy.make_reflection_graph(html.GetValue('SET_REFLECTION_STATISTICS'))")
+    $-
+  </td>
+
+  <td align='right' width="18%">
+    <b>Save graph&nbsp;</b>
   </td>
 
   <td name=SAVE_FILE align='left' width="5%">

@@ -39,13 +39,13 @@ def makeProgramSettingsGUI(program, method, prgtype):
     wFilePath = 'refinement-settings-extra.htm'
 
   authors = program.author
-  reference = program.reference
+  reference = program.reference.replace(";\n", "<br>")
   help = OV.TranslatePhrase(method.help)
   # this is included into <table> </table> but renders 2 tables
   txt = r"""
 <!-- #include tool-h3 gui\blocks\tool-h3.htm;image=#image;colspan=1;1; -->
     </table>
-    <table border="0" width="$GetVar(HtmlTableWidth)" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableFirstcolColour)">
+    <table border="0" width="100%" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableFirstcolColour)">
 <!-- #include lists-thread gui\tools\lists-threads.htm;1; -->
 """
 # mind first %s formatting - as it could be <!-- icnlude etc!
@@ -66,6 +66,16 @@ def makeProgramSettingsGUI(program, method, prgtype):
 
   OlexVFS.write_to_olex(wFilePath, txt)
   return
+
+# instructions whose options are phil parameters rather than .ins arguments
+_PARAM_ROOTS = (('settings_cf_', 'programs.solution.smtbx.cf.'),
+                ('settings_phai_', 'programs.solution.phai.'))
+
+def _param_path(varName):
+  for prefix, root in _PARAM_ROOTS:
+    if varName.startswith(prefix):
+      return root + varName[len(prefix):]
+  return None
 
 def makeArgumentsHTML(program, method, instruction):
   import htmlTools
@@ -126,9 +136,10 @@ def makeArgumentsHTML(program, method, instruction):
         param, name.upper())
       value = "spy.GetParam('%s', '')" %(param)
 
-    if "settings_cf" in varName:
-      value = "$spy.GetParam('programs.solution.smtbx.cf.%s')" %(varName.lstrip('settings_cf'))
-      onchange = "spy.SetParam('programs.solution.smtbx.cf.%s',html.GetValue('%s'))" %(varName.lstrip('settings_cf'), ctrl_name)
+    param_path = _param_path(varName)
+    if param_path:
+      value = "$spy.GetParam('%s')" %param_path
+      onchange = "spy.SetParam('%s',html.GetValue('%s'))" %(param_path, ctrl_name)
 
     if option.name == 'nls':
       onchange = "%s>>spy.SetParam('snum.refinement.max_cycles',html.GetValue('SET_SETTINGS_%s_NLS'))>>html.Update" %(onchange, name.upper())
@@ -160,9 +171,10 @@ def makeArgumentsHTML(program, method, instruction):
            'oncheck':"SetVar('%s','True')" %(varName),
            'onuncheck':"SetVar('%s','False')" %(varName),
            'width':'100%',
-           'bgcolor':"",
-           'fgcolor':"",
            }
+      if param_path:
+        d['oncheck'] = "spy.SetParam('%s','True')" %param_path
+        d['onuncheck'] = "spy.SetParam('%s','False')" %param_path
       input_txt = htmlTools.make_tick_box_input(d)
 
     elif data_type == "choice":
@@ -179,6 +191,8 @@ def makeArgumentsHTML(program, method, instruction):
            }
       input_txt = htmlTools.make_combo_text_box(d)
 
+    if count > 1 and count % 3 == 1:
+      row_txt += '</tr><tr>'
     row_txt += '''<td valign='bottom' align='left'>%s</td>''' %input_txt
 
   txt ='''%s<tr>%s<td><table width='100%%'><tr>%s</tr></table></td></tr>''' \

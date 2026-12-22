@@ -1,10 +1,10 @@
   <tr>
-    <td bgcolor="#cccccc">
+    <td bgcolor="$GetVar(HtmlTableBgColour)">
 
 <table border="0" VALIGN='center' width="100%" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableBgColour)">
 
 <tr align = 'center' name=EDIT_CIF width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-1;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Edit-and-Merge-CIF;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
 $+
   html.Snippet(
@@ -43,7 +43,7 @@ $-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <tr align = 'center' name=EDIT_CIF width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-2;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=checkCIF-and-CCDC-Deposition;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
 
 
@@ -52,7 +52,7 @@ $+
     GetVar(default_link),
     "value=IUCr checkCIF",
     "onclick=spy.cif.GetCheckCifReport()",
-    "td1=<td width='33%'>"
+    "td1=<td width='21%'>"
   )
 $-
 
@@ -70,6 +70,16 @@ $+
 $-
 </td>
 
+<td name=GET_CHECKCIF_VALOUT align='left' VALIGN='center' width='15%'>
+  <snippet src="gui/snippets/input-combo"
+    name="SET_CHECKCIF_VALOUT"
+    items="A alerts only<-vrfa;A and B alerts<-vrfab;A, B and C alerts<-vrfabc;None<-vrfno"
+    value="spy.GetParam('user.cif.checkcif.valout')"
+    readonly="True"
+    onchange="spy.SetParam('user.cif.checkcif.valout',html.GetValue('~name~'))"
+  />
+</td>
+
 <td width='20%' align='center'>
 <zimg border="0" src="gui/images/src/CCDC_tiny.png">
 </td>
@@ -78,15 +88,14 @@ $+
   html.Snippet(
     GetVar(default_link),
     "value=Request CCDC Number",
-    "onclick=spy.ccdc_submit()",
-    "td1=<td width='30%'>"
+    "onclick=spy.ccdc_submit()"
   )
 $-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 
 <tr align = 'center' name=EDIT_CIF width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-3;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Files-to-Merge;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
 
 <td name=AUTO_MERGE_CIF align='right' VALIGN='right' width='5%'>
@@ -119,7 +128,7 @@ Merge CIF:
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <tr align = 'center' width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-4;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Merge-Options;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
   <td name="Force metacif" align='right' VALIGN='right' width='5%'>
     <input
@@ -131,13 +140,26 @@ Merge CIF:
       right='false'
     >
   </td>
-  <td>
+  <td align='left' width='45%'>
     Merge metacif items even if marked for skipping
-  <td>
+  </td>
+  <td name="HKLF5 as loop" align='right' VALIGN='right' width='5%'>
+    <input
+      type='checkbox'
+      bgcolor="GetVar('HtmlTableBgColour')"
+      name = "HKLF5_AS_LOOP"
+      checked = "spy.GetParam(user.cif.hklf5_as_loop)"
+      onclick = "spy.SetParam(user.cif.hklf5_as_loop,html.GetState(~name~))"
+      right='false'
+    >
+  </td>
+  <td align='left' width='45%'>
+    HKLF 5 also as _twin_refln loop
+  </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <tr align = 'center' width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-HTAB;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Hydrogen-Bond-Table;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
   <td width="10%"><b>HTAB:</b><td>
   <td width="20%">Max D-A</td>
@@ -170,7 +192,7 @@ Merge CIF:
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <tr align = 'center' width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Part-4;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=CIF-Tables-and-Data-Name;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
    <td width="5%" align="right">$+
      html.Snippet("gui/snippets/input-checkbox-plain", "name=report_rtabs",
@@ -204,7 +226,7 @@ Merge CIF:
 
 <!-- #ignoreif sg('%c')
 <tr align = 'center' name=EDIT_CIF width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=ABS-STR;1; -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Absolute-Structure;1; -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
   <td width="50%">Absolute structure determination
     <br>Flack parameter: $spy.GetParam('snum.refinement.flack_str')

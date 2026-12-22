@@ -44,9 +44,10 @@ def makeHtmlTable(dlist):
   """
   text = ''
 
+  translate = OlexVFS.html_filter or (lambda s: s)  # gui.lang, non-English GUI
   for input_d in dlist:
     row_d = {}
-    row_d.setdefault('itemName',input_d['itemName'])
+    row_d.setdefault('itemName', translate(input_d['itemName']))
     row_d.setdefault('ctrl_name', "SET_%s" %str.upper(input_d['varName']).replace('.','_'))
 
     if input_d['varName'] == "InfoLine":
@@ -236,6 +237,8 @@ def makeHtmlTableRow(dictionary):
       count += 1
       field_d = dictionary[field]
       field_d.setdefault('itemName', '')
+      if field == 'field1' and OlexVFS.html_filter:  # gui.lang, non-English GUI
+        field_d['itemName'] = OlexVFS.html_filter(field_d['itemName'])
       field_d.setdefault('fieldVALIGN','center')
       field_d.setdefault('fieldALIGN','left')
       if field == 'field1':
@@ -748,8 +751,27 @@ def reg_command(self, txt):
     s = txt
   return s
 
+MISSING_INPUT_LIGHT = "#FFDCDC"
+
+def missing_input_colour():
+  """Background of an input box that still needs a value: the light pink
+  #FFDCDC on light skins; on dark skins the input background with a share of
+  gui.red mixed in, so the box stays dark and its text readable."""
+  from gui.theme.glcolours import to_hex
+  base = to_hex(OV.GetParam('gui.html.input_bg_colour')) or '#ffffff'
+  r, g, b = (int(base[i:i + 2], 16) for i in (1, 3, 5))
+  if 0.299 * r + 0.587 * g + 0.114 * b >= 128:
+    return MISSING_INPUT_LIGHT
+  red = to_hex(OV.GetParam('gui.red')) or '#ff0000'
+  share = 0.3
+  mixed = [int(round(c * (1 - share) + int(red[i:i + 2], 16) * share))
+           for c, i in zip((r, g, b), (1, 3, 5))]
+  return '#%02x%02x%02x' % tuple(mixed)
+
 def changeBoxColour(ctrl_name,colour):
   if OV.GetControlValue(ctrl_name) in ('?',''):
+    if colour.upper() == MISSING_INPUT_LIGHT:
+      colour = missing_input_colour()
     OV.SetControlBG(ctrl_name,colour)
   else:
     OV.SetControlBG(ctrl_name,OV.FindValue('gui_html_input_bg_colour'))
@@ -771,7 +793,7 @@ OV.registerFunction(switchButton)
 def bgcolor(ctrl_name):
   value = OV.GetControlValue(ctrl_name)
   if value in ('?',''):
-    colour = "#FFDCDC"
+    colour = missing_input_colour()
   else:
     #colour = '#ff0000'
     colour = OV.GetParam('gui.html.input_bg_colour').hexadecimal
@@ -1181,12 +1203,32 @@ def CheckForImage(name):
     if "logo" in name:
       TI.create_logo()
     elif "sNumTitle" in name:
-      sNum = OV.FileName()
+      sNum = OV.StructureName()
       image = TI.make_timage('snumtitle', sNum, 'on', titleCase=False)
       name = r"sNumTitle.png"
       OlexVFS.save_image_to_olex(image, name, 1)
       OV.CopyVFSFile(name, 'SNUMTITLE',2)
 OV.registerFunction(CheckForImage)
+
+def hover_button_bg(btn_bg='HtmlTableGroupBgColour'):
+  """Background of an image button: btn_bg names an Olex variable set by the
+  skin (gui/skin export_parameters, e.g. HtmlTableGroupBgColour = the colour of
+  the rows the buttons sit in), or a gui.* param.  The button paints this colour
+  behind the transparent icon, so it must match the row on dark skins too."""
+  if btn_bg.startswith('gui.'):
+    v = OV.GetParam(btn_bg)
+    return getattr(v, 'hexadecimal', v) or ''
+  if btn_bg.startswith('#'):
+    return btn_bg
+  return OV.GetVar(btn_bg, '')
+
+def _inline_button_image(tool_img):
+  """Settings buttons sit inline in a row: they use the settings icon at the
+  height of the html buttons (made with the toolbar icons in PilTools) when
+  it is there."""
+  if tool_img == 'toolbar-settings' and olx.fs.Exists('toolbar_inline-settingsoff.png') == 'true':
+    return 'toolbar_inline-settings'
+  return tool_img
 
 def MakeHoverButton(name, cmds, onoff="off", btn_bg='HtmlTableGroupBgColour'):
   from PilTools import TI
@@ -1228,7 +1270,7 @@ def MakeHoverButtonOff(name, cmds, btn_bg='HtmlTableGroupBgColour'):
   global hover_buttons
   click_console_feedback = False
   n = name.split("-")
-  d = {'bgcolor': OV.GetParam('gui.html.%s' %btn_bg)}
+  d = {'bgcolor': hover_button_bg(btn_bg)}
   if len(n) > 1:
     target=" ".join(n[1:])
   else:
@@ -1237,7 +1279,7 @@ def MakeHoverButtonOff(name, cmds, btn_bg='HtmlTableGroupBgColour'):
     tool_img = name.split('@')[0]
   else:
     tool_img = name#.lower()
-  d.setdefault('tool_img', tool_img)
+  d.setdefault('tool_img', _inline_button_image(tool_img))
   d.setdefault('nameupper', name.upper())
   d.setdefault('name', name)
   #d.setdefault('bt', n[0])
@@ -1296,13 +1338,13 @@ def MakeHoverButtonOn(name,cmds,btn_bg='HtmlTableGroupBgColour'):
 
   click_console_feedback = False
   n = name.split("-")
-  d = {'bgcolor': OV.GetParam('gui.html.%s' %btn_bg)}
+  d = {'bgcolor': hover_button_bg(btn_bg)}
   target=" ".join(n[1:])
   if '@' in name:
     tool_img = name.split('@')[0]
   else:
     tool_img = name#.lower()
-  d.setdefault('tool_img', tool_img)
+  d.setdefault('tool_img', _inline_button_image(tool_img))
   d.setdefault('nameupper', name.upper())
   d.setdefault('cmds', cmds.replace("\(","("))
   if "cbtn" in cmds.lower():

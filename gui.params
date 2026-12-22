@@ -5,6 +5,7 @@
 
 gui
   {
+  
   dpi_scaling = False
     .type = bool
   font_size_steps = 950 750 540 450 420 0
@@ -13,10 +14,17 @@ gui
     .type = strings
   font_top_system_adjust = 0
     .type = int
-  console_offset = 6
+  centre_image_text = True
+    .type = bool
+    .help = "Centre the text of panel images (tabs, buttons, headers) from the font's own measures, instead of the skin's top values"
+  console_offset = 10
     .type = int
+    .help = Left indent of the console text in pixels (macro console.offset)
   battery_font_adjust = -1
     .type = int
+  battery_width = 18
+    .type = int
+    .help = "Width in pixels of the data/parameter battery next to the cell"
   ppi_font_adjust_amount = -2
     .type = int
   internal_scale = 2
@@ -84,6 +92,60 @@ gui
   GuiImages {
     action = None
     .type=str
+  }
+
+  icons
+    .help = "Colours of the flat icon set. None means the skin colour named in each help. Skins may set them, spy.gui.theme.designer() edits them live."
+  {
+    ink = #383838
+      .type = colour
+      .help = "Lines and glyphs. None: gui.html.font_colour"
+    accent = None
+      .type = colour
+      .help = "The one element that carries the meaning. None: gui.html.highlight_colour"
+    secondary = #008080
+      .type = colour
+      .help = "A second distinct element (atoms, axes, arrows). None: gui.action_colour"
+    muted = #7c7c7c
+      .type = colour
+      .help = "Quiet fill behind outlines. None: the ink colour, see muted_opacity"
+    muted_opacity = 25
+      .type = int
+      .help = "Opacity of the muted fill in percent"
+    red = None
+      .type = colour
+      .help = "Accent of delete/stop/less. None: gui.red"
+    green = None
+      .type = colour
+      .help = "Accent of OK/more. None: gui.green"
+    dark
+      .help = "The icon colours on a dark panel (gui.html.bg_colour dark). None follows the skin colour, never the light value above."
+    {
+      ink = None
+        .type = colour
+        .help = "Lines and glyphs. None: gui.html.font_colour"
+      accent = None
+        .type = colour
+        .help = "The one element that carries the meaning. None: gui.html.highlight_colour"
+      secondary = None
+        .type = colour
+        .help = "A second distinct element (atoms, axes, arrows). None: gui.action_colour"
+      muted = None
+        .type = colour
+        .help = "Quiet fill behind outlines. None: the ink colour"
+      muted_opacity = None
+        .type = int
+        .help = "Opacity of the muted fill in percent. None: gui.icons.muted_opacity"
+      red = None
+        .type = colour
+        .help = "Accent of delete/stop/less. None: gui.red"
+      green = None
+        .type = colour
+        .help = "Accent of OK/more. None: gui.green"
+    }
+    border = True
+      .type = bool
+      .help = "Draw the thin frame round toolbar icons (gui.skin.icon_border_colour)"
   }
   
   notification{
@@ -154,6 +216,9 @@ gui
       .type = bool
     size_factor = 1.0
       .type = float
+    scale = 1.0
+      .type = float
+      .help = "Enlarges the whole GUI: 1.0, 1.25, 1.5, 1.75 or 2.0 (gui/theme/scale.py)"
     clearcolor = 8404992
       .type = int
     icon_size = 30
@@ -192,6 +257,9 @@ gui
         .type = colour
       colour_grade5 = #660066
         .type = colour
+      colour_none = #555555
+        .type = colour
+        .help = "Indicator boxes without a value (n/a)"
       }
     }
 
@@ -235,7 +303,7 @@ gui
       .type = int
     combo_width_2 = 50
       .type = int
-      .help = Width of a combobox that is to take 2 digits and a decimal point.
+      .help = "Width of a combobox that is to take 2 digits and a decimal point."
     combo_height = 20
       .type = int
     spin_height = 18
@@ -289,12 +357,18 @@ gui
       .type = str
     font_size = 12
       .type = int
+    text_nudge = 0
+      .type = float
+      .help = "Screen pixels up for all centred text in the panel images; set per GUI scale (gui/theme/scale.py)"
     adval = 13
       .type = int
     info_size_scale = 4
       .type = int
 
     snumtitle{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = None
@@ -317,6 +391,9 @@ gui
         .type = int
       left = 5
         .type = int
+      text_nudge = 1.5
+        .type = float
+        .help = "Screen pixels up for the title, added to gui.timage.text_nudge"
       bg_colour_L = 1.4
         .type = float
       grad_step = 0.1
@@ -349,10 +426,34 @@ gui
         .type = str
       buttonmark = None
         .type = str
+      type_band_height = 4
+        .type = int
+        .help = "Height of the striped file-type band under the title (0 = off)"
+      type_band_period = 8
+        .type = int
+        .help = "Distance between the stripes of the file-type band"
+      type_colour_ins = None
+        .type = colour
+        .help = "Stripes for res/ins files (None = gui.blue)"
+      type_colour_cif = None
+        .type = colour
+        .help = "Stripes for cif files (None = gui.green)"
+      type_colour_oxm = None
+        .type = colour
+        .help = "Stripes for oxm files (None = gui.orange)"
+      type_colour_other = None
+        .type = colour
+        .help = "Stripes for other files (None = gui.grey)"
+      type_colour_ed = None
+        .type = colour
+        .help = "Second stripe colour for electron diffraction data (None = gui.ed_fg)"
     }
 
 
     tab{
+      text_shift = 4.0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = #aaaaaa
@@ -363,7 +464,7 @@ gui
         .type = colour
       height = 30
         .type = int
-      corner_rad = 3
+      corner_rad = 5
         .type = int
       grad_step = 0.3
         .type = float
@@ -381,12 +482,18 @@ gui
         .type = int
       top = 3
         .type = int
-      left = 6
+      left = 4
         .type = int
-      rounded = 1100
+      rounded = 0100
         .type = str
       arrows = "bar:top:4"
         .type = str
+      bar_hover_L = 1.15
+        .type = float
+        .help = "The top bar under the mouse: its resting colour times this (tabs and split buttons)"
+      gap = 0
+        .type = int
+        .help = "Pixels of panel colour to the right of each tab image, so neighbours do not run together (dark skins)"
 
       off_L = 0.9
         .type = float
@@ -403,6 +510,9 @@ gui
     }
 
     cbtn{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #444444
@@ -415,7 +525,7 @@ gui
         .type = colour
       height = 24
         .type = int
-      corner_rad = 2
+      corner_rad = 6
         .type = int
       bg_colour_L = 1.8
         .type = float
@@ -429,12 +539,15 @@ gui
         .type = int
       top = 3
         .type = int
-      left = 4
+      left = 5
         .type = int
       rounded = 0101
         .type = str
       arrows = "bar:right:26,arrow_right:onup:offdown:hoverdown:hoveronup"
         .type = str
+      gap = 0
+        .type = int
+        .help = "Pixels of panel colour to the right of each Solve/Refine/Draw/Report image, so neighbours do not run together (dark skins)"
       buttonmark = None
         .type = str
 
@@ -453,10 +566,43 @@ gui
         .type = int
       dot_left = 1
         .type = int
+      disc_margin = 1
+        .type = int
+        .help = "Screen pixels between the open/close disc and the edges of the space below a top bar (cbtn style tab)"
+      disc_nudge = 1
+        .type = int
+        .help = "Screen pixels up for the open/close disc below a top bar (cbtn style tab)"
+      disc_top = 1
+        .type = int
+        .help = "Screen pixels taken off the top of the open/close ring below a top bar; its bottom and right edges stay (cbtn style tab)"
+      disc_fill = True
+        .type = bool
+        .help = "Fill the inside of the open/close ring; False: the button background shows through"
+      disc_L = None
+        .type = float
+        .help = "Luminosity factor for the inside of the open/close ring (lower is darker): of the button background on light buttons, of the bar colour on dark ones. None: 0.93 light, 0.85 dark"
+      ring_mix = None
+        .type = float
+        .help = "Colour of the open/close ring: the button background mixed this far (0 to 1) towards the button text colour; ring and arrow take the highlight colour when open. None: 0.65 on light buttons, 0.45 on dark ones"
+      arrow_mix = None
+        .type = float
+        .help = "Colour of the open/close arrow while closed: a grey, the button background mixed this far (0 to 1) towards the button text colour; open, the highlight colour. None: 0.8 on light buttons, 0.75 on dark ones"
       dot_colour_off = #dedede
         .type = colour
       dot_colour_on = #444444
         .type = colour
+      disc_bar = True
+        .type = bool
+        .help = "cbtn style tab: fill the disc behind the open/close arrow with the colour of the bar on top. False: the state colour (darker)."
+      arrow_disc = True
+        .type = bool
+        .help = "Fill only the disc behind the open/close arrow with the state colour; the rest of the arrow box shows the button background. False: solid square as before."
+      style = tab
+        .type = str
+        .help = "arrows: open/close mark on the right part; tab: drawn like the Home/Work tabs (bar on top, their rounded corner); the click areas stay the same"
+      outline = 0
+        .type = float
+        .help = "The button outline, 1 screen pixel: the button colour mixed this far towards the font colour (0 = no outline)."
       shadow = False
         .type = bool
       border = 1
@@ -466,6 +612,9 @@ gui
     }
 
     button{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #e1e1e1
@@ -530,6 +679,9 @@ gui
     }
 
     tinybutton{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       base_colour = #e1e1e1
@@ -577,13 +729,25 @@ gui
     }
 
     hos{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       height = 22
         .type = int
       font_size = 16
         .type = int
+      font_name = 'Noto Sans'
+        .type = str
+        .help = "Font of the HOS images, kept apart from the All images font of the theme"
+      gap = 4
+        .type = int
+        .help = "Pixels between the HOS boxes, across and down"
     }
 
     h1{
+      text_shift = 4.0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 1
         .type = int
       base_colour = #aaaaaa
@@ -604,7 +768,7 @@ gui
         .type = int
       top = 1
         .type = int
-      left = 8
+      left = 10
         .type = int
       bg_colour_L = 1.3
         .type = float
@@ -614,7 +778,7 @@ gui
         .type = float
       font_colour = #555555
         .type = colour
-      arrows = "bar:left:5"
+      arrows = "bar:left:6"
         .type = str
       off_L = 1.2
         .type = float
@@ -631,6 +795,9 @@ gui
     }
 
     h3{
+      text_shift = 0
+        .type = float
+        .help = "Fine shift of the text of this type: percent of its font size, up, negative down. Scales with the font size and the GUI scale"
       scale = 2
         .type = int
       height = 19
@@ -660,14 +827,17 @@ gui
         .type = int
       rounded = 1111
         .type = str
-      font_size = 14
+      font_size = 13
         .type = int
       top = 1
         .type = int
-      left = 6
+      left = 8
         .type = int
-      arrows = "bar:left:4"
+      arrows = "bar:left:5"
         .type = str
+      text_nudge = 0
+        .type = float
+        .help = "Screen pixels up for the text of this type, added to gui.timage.text_nudge, set per GUI scale (gui/theme/scale.py)"
       off_L = 1.0
         .type = float
       on_L = 1.0
@@ -702,12 +872,106 @@ gui
     .type = str
   labels_font = #olex2.fnt:frb_20
     .type = str
+  console_colours
+    .help = "Text colours of the console in the 3D view. None keeps Olex2's own. Skins may set them; spy.gui.theme.designer() edits them. Info and warning lines are orange, set in Olex2's core and not changeable here."
+  {
+    text = None
+      .type = colour
+      .help = "Typed commands and ordinary output. None: gui.infobox_text"
+    output = None
+      .type = colour
+      .help = "Output of programs Olex2 runs, e.g. SHELXL during a refinement. None: yellow"
+    error = None
+      .type = colour
+      .help = "Error messages. None: orange"
+    exception = None
+      .type = colour
+      .help = "Program faults. None: red"
+    help = None
+      .type = colour
+      .help = "Help text. None: cyan"
+    help_command = None
+      .type = colour
+      .help = "Command names in the help. None: yellow"
+  }
+  label_colours
+    .help = "Text colours of labels in the 3D view. None keeps the colours of the 3D style."
+  {
+    all = None
+      .type = colour
+      .help = "Labels of all atoms, the cell and the axes (style material Labels.Text)"
+    atoms = None
+      .type = colour
+      .help = "Single atom labels (style material PLabels.Text)"
+  }
+  console_colours_light
+    .help = "The same console colours on a light 3D background (plain colour or gradient). None uses the value above."
+  {
+    text = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    output = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    error = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    exception = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    help = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    help_command = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+  }
+  label_colours_light
+    .help = "The same colours on a light 3D background (plain colour or gradient). None uses the value above."
+  {
+    all = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+    atoms = None
+      .type = colour
+      .help = "Used on a light background; None: the dark-background value"
+  }
+  element_buttons
+    .help = "Element buttons below the formula: model count below, equal to or above the formula. None takes the colour from the skin."
+  {
+    neutral = None
+      .type = colour
+      .help = "Plain button; None: gui.html.input_bg_colour"
+    under = None
+      .type = colour
+      .help = "Fewer atoms than the formula; None: input background with gui.purple mixed in"
+    ok = None
+      .type = colour
+      .help = "As in the formula; None: input background with gui.green mixed in"
+    over = None
+      .type = colour
+      .help = "More atoms than the formula; None: input background with gui.red mixed in"
+    font_colour = None
+      .type = colour
+      .help = "Element symbol; None: gui.html.font_colour"
+    tint = 0.25
+      .type = float
+      .help = "Share of the status colour on a light input background, 0 to 1"
+    tint_dark = 0.45
+      .type = float
+      .help = "Share of the status colour on a dark input background, 0 to 1"
+  }
   htmlpanelwidth = 500
     .type = int
   htmlpanelwidth_margin_adjust = 21
     .type = int
   htmlpanel_side = right
     .type = str
+    .help = left or right: the side of the HTML panel (macro htmlpanelswap)
+  appearance = skin
+    .type = str
+    .help = Native controls: skin (dark when the skin's panel is dark), light, dark or system. Applied on the fly by the Olex2 function Appearence (gui.skin.apply_appearance), in builds that have it
+
   grad_top_left = #1f3257
     .type = colour
   grad_top_right = #1f3257
@@ -757,16 +1021,16 @@ gui
   help_box{
     width = 450
       .type = int
-      .help = Width of the help popup boxes
+      .help = "Width of the help popup boxes"
     height_factor = 60
       .type = int
-      .help = A factor that helps estimating the height of the help box by the total number of characters in the help text
+      .help = "A factor that helps estimating the height of the help box by the total number of characters in the help text"
     height_constant = 60
       .type = int
-      .help = Number of pixels to add per row to the height of a help box
+      .help = "Number of pixels to add per row to the height of a help box"
     height_max = 500
       .type = int
-      .help = Maximum height of the help popup boxes
+      .help = "Maximum height of the help popup boxes"
 
     }
 
@@ -810,7 +1074,7 @@ gui
       .type = colour
     outline_colour = #666666
       .type = colour
-    fitline_colour = #b40000
+    fitline_colour = #888888
       .type = colour
     page_colour = #ffffff
       .type = colour
@@ -852,6 +1116,32 @@ gui
           .type = str
       }
     }
+  }
+
+    materials{
+    # PART colours are not set here: gui/disorder/palette.py
+    ghost = "1109;4290822336;2143338688;16777215;128"
+      .type = str
+    blue = "1039;2147450880;16744448;2138535799;2139127936"
+      .type = str
+    green = "1039;2130771712;65280;2138535799;2139127936"
+      .type = str
+    orange = "1039;2130739455;33023;2138535799;2139127936"
+      .type = str
+    yellow = "1039;2130739455;33023;2138535799;2139127936"
+      .type = str
+    dp1 = "1109;4290822336;2143338688;16777215;128"
+      .type = str
+    dp2 = "1039;2147450880;16744448;2138535799;2139127936"
+      .type = str
+    dp3 = "1039;2130771712;65280;2138535799;2139127936"
+      .type = str
+    dp4 = "1039;2130739455;33023;2138535799;2139127936"
+      .type = str
+    dp5 = "1039;2130771967;33023;2130771967;2139127936"
+      .type = str
+    dp6 = "1039;2130771967;33023;2130771967;2139127936"
+      .type = str
   }
 }
 

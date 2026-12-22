@@ -33,10 +33,29 @@ class PluginTools(VFSDependent):
       try:
         #gui.help.gh.git_help(quick=True, specific=self.p_path)
         t = gui.file_open(p, 'r')
+        if t is None:
+          print(f"Missing GUI: {p}")
+          return
         OlexVFS.write_to_olex(p, t)
+        self.page_in_vfs = True
         OV.UpdateHtml()
-      except:
-        print("No GUI available")
+      except Exception as e:
+        if OV.IsDebugging():
+          import sys
+          sys.stderr.formatExceptionInfo()
+        print(str(e))
+
+  def load_ressources(self):
+    """After a skin change cleared the virtual file system (gui.skin
+    change_skin, after live.restore_vfs).  A plugin with p_onclick (kickstart)
+    loads its page on the first click: add_tool_to_index puts an empty page in
+    its place, and endKickstarter the real one.  Replaying add_tool_to_index
+    brings the empty page back, but a plugin kickstarted already does not run
+    endKickstarter again, so the opened panel was empty and the entry vanished
+    until a restart.  Put the real page back."""
+    if getattr(self, 'page_in_vfs', False) and getattr(self, 'p_onclick', ''):
+      p = os.path.join(self.p_path, self.p_htm + ".htm")
+      OlexVFS.write_to_olex(p, gui.file_open(p, 'r'))
 
   def get_plugin_date(self):
     return time.ctime(os.path.getmtime(self.p_path))
@@ -56,7 +75,6 @@ class PluginTools(VFSDependent):
       phil_file.close()
 
       olx.phil_handler.adopt_phil(phil_string=phil)
-      olx.phil_handler.rebuild_index()
 
       if os.path.exists(gui_phil_file_p):
         gui_phil = open(gui_phil_file_p, 'r', encoding="utf-8").read()

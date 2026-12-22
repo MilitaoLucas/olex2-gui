@@ -54,7 +54,14 @@ class initpy_funcs():
     sys.path.append(os.path.join(self.datadir, "site-packages%s" %py_version))
 
   def onexit(self):
-    sps = self.OV.GetVar("launched_server.ports", "")
+    try:
+      import gui.demo
+      gui.demo.on_exit()  # info box and its font back before Olex2 keeps them
+    except Exception as err:
+      print("Could not switch demo mode off: %s" % err)
+      if hasattr(sys, '_wing_debugger'):
+        raise
+    sps =self.OV.GetVar("launched_server.ports", "")
     host = self.OV.GetParam("user.Server.host")
     share = self.OV.GetParam("user.Server.shared_localhost")
     if not share and host == "localhost" and sps:
@@ -107,38 +114,101 @@ class initpy_funcs():
     return retval
 
   def set_olex_paths(self):
-    sys.path.append("%s" %self.basedir)
-    sys.path.append(os.path.join(self.basedir, "etc", "scripts"))
+    def _append_unique(path):
+      if path not in sys.path:
+        sys.path.append(path)
+
+    _append_unique("%s" %self.basedir)
+    _append_unique(os.path.join(self.basedir, "etc", "scripts"))
     up = os.path.join(self.basedir, "util", "pyUtil")
-    sys.path.append(up)
-    sys.path.append(os.path.join(up, "misc"))
-    sys.path.append(os.path.join(up, "PyToolLib"))
-    sys.path.append(os.path.join(up, "PyToolLib", "FileReaders"))
-    sys.path.append(os.path.join(up, "CctbxLib"))
-    sys.path.append(os.path.join(up, "HAR"))
-    sys.path.append(os.path.join(up, "NoSpherA2"))
-    sys.path.append(os.path.join(up, "PluginLib"))
+    _append_unique(up)
+    _append_unique(os.path.join(up, "misc"))
+    _append_unique(os.path.join(up, "PyToolLib"))
+    _append_unique(os.path.join(up, "PyToolLib", "FileReaders"))
+    _append_unique(os.path.join(up, "CctbxLib"))
+    _append_unique(os.path.join(up, "HAR"))
+    _append_unique(os.path.join(up, "NoSpherA2"))
+    #_append_unique(os.path.join(up, "NoMoRe"))
+    _append_unique(os.path.join(up, "DispRadial"))
+    _append_unique(os.path.join(up, "PluginLib"))
     self.olx.VFSDependent = set()
 
   def set_plugins_paths(self):
-    import olexex
-    plugins = olexex.InstalledPlugins()
+    import olex_core
+    plugins = olex_core.GetPluginList() or []
+    plugins = list(dict.fromkeys(plugins))
     self.olx.InstalledPlugins = set()
 
-    self.olx.stopwatch.start("import AC7", False)
-    import AC7
-    self.olx.stopwatch.stop()
+    def _append_unique(path):
+      if path not in sys.path:
+        sys.path.append(path)
+
+    def _timed_import(module_name):
+      self.olx.stopwatch.start("import " + module_name, False)
+      __import__(module_name)
+      self.olx.stopwatch.stop()
 
     if not self.OV.HasGUI() and not os.environ.get("LOAD_HEADLESS_PLUGINS"):
       return
 
-    self.olx.stopwatch.exec("import PluginTools")
-    self.olx.stopwatch.exec("import FragmentDB")
     for plugin in plugins:
-      sys.path.append("%s/util/pyUtil/PluginLib/plugin-%s" %(self.basedir,plugin))
+      _append_unique("%s/util/pyUtil/PluginLib/plugin-%s" %(self.basedir,plugin))
+
+    self._startup_plugins = plugins
+    if os.environ.get("OLEX2_DEFER_PLUGIN_IMPORTS"):
+      import olex
+      olex.registerFunction(self.import_startup_plugins_deferred, False, "initpy")
+      self.olx.Schedule(1, "spy.initpy.import_startup_plugins_deferred()", g=True)
+      return
+
+    self.import_startup_plugins_deferred()
+
+  def import_startup_plugins_deferred(self):
+    if getattr(self, "_startup_plugins_loaded", False):
+      return
+    self._startup_plugins_loaded = True
+
+    plugins = getattr(self, "_startup_plugins", [])
+
+    def _append_unique(path):
+      if path not in sys.path:
+        sys.path.append(path)
+
+    def _timed_import(module_name):
+      self.olx.stopwatch.start("import " + module_name, False)
+      __import__(module_name)
+      self.olx.stopwatch.stop()
+
+    # Register the AC7 predicates the GUI depends on *before* deciding how AC7
+    # itself is loaded. The refinement settings page evaluates
+    # `spy.ac.isMEDEnabled()` in an `ignoreif`, unconditionally, so the name has
+    # to exist from startup whether AC7 loads now, loads later, or never loads
+    # at all. AC7 registers the real implementations over these when it arrives.
+    self._register_ac7_fallbacks()
+
+    if os.environ.get("OLEX2_DEFER_AC7_IMPORTS"):
+      import olex
+      olex.registerFunction(self.import_ac7_deferred, False, "initpy")
+      self.olx.Schedule(1, "spy.initpy.import_ac7_deferred()", g=True)
+    else:
+      self.import_ac7_deferred()
+
+    _timed_import("PluginTools")
+    if os.environ.get("OLEX2_LAZY_FRAGMENTDB"):
+      # Hybrid lazy mode: keep GUI/tool registration intact, but rely on
+      # FragmentDB's own runtime guards to defer heavy DB setup until first use.
+      if os.environ.get("OLEX2_LAZY_FRAGMENTDB_KEEP_GUI", "True").lower() in ("1", "true", "yes"):
+        _timed_import("FragmentDB")
+      else:
+        self._register_lazy_fragmentdb_proxies()
+    else:
+      _timed_import("FragmentDB")
+
     for plugin in plugins:
+      if plugin in sys.modules:
+        continue
       try:
-        self.olx.stopwatch.exec("import " + plugin)
+        _timed_import(plugin)
       except Exception as err:
         if self.OV.IsDebugging():
           sys.stdout.formatExceptionInfo()
@@ -146,11 +216,114 @@ class initpy_funcs():
           print("Failed to load plugin '%s': %s" %(plugin, err))
       ##Dependencies
       if plugin == "plugin-SQLAlchemy":
-        sys.path.append("%s/util/pyUtil/PythonLib/sqlalchemy" %self.basedir)
+        _append_unique("%s/util/pyUtil/PythonLib/sqlalchemy" %self.basedir)
+
+  def import_ac7_deferred(self):
+    if getattr(self, "_ac7_loaded", False):
+      return
+    self._ac7_loaded = True
+    self.olx.stopwatch.start("import AC7", False)
+    try:
+      import AC7
+    except ImportError as err:
+      # AC7 is distributed as version-specific bytecode.  Let a development
+      # runtime with a different Python minor version, or an installation that
+      # does not ship AC7 at all, start without it, but do not mask unrelated
+      # AC7 import errors.  Re-raising here aborts initpy before RunPrg and
+      # leaves a half-initialised session.
+      if "bad magic number" not in str(err) and err.name != "AC7":
+        raise
+      self._ac7_unavailable_reason = str(err)
+      # The GUI predicates are registered unconditionally at startup by
+      # `_register_ac7_fallbacks`, so nothing has to be re-registered here.
+      if "bad magic number" in str(err):
+        print("AC7 is disabled: its bytecode is incompatible with Python %s.%s (%s)"
+          %(sys.version_info.major, sys.version_info.minor, err))
+      else:
+        print("AC7 is disabled: it is not installed (%s)" %err)
+    finally:
+      self.olx.stopwatch.stop()
+
+  def _register_ac7_fallbacks(self):
+    """ Stand-ins for the AC7 predicates the GUI evaluates unconditionally.
+
+    `etc/gui/tools/refine-settings.htm` guards three blocks with
+    `#ignoreif not spy.ac.isMEDEnabled()`. An `ignoreif` cannot itself be
+    guarded, so the function has to exist before any page renders -- including
+    when AC7 is deferred and has not been imported yet, and when AC7 is not
+    installed at all.
+
+    Registered before the import is attempted, and harmless when AC7 does load:
+    AC7 registers the real implementation into the same namespace and wins.
+    """
+    if getattr(self, "_ac7_fallbacks_registered", False):
+      return
+    self._ac7_fallbacks_registered = True
+    try:
+      import olex
+
+      def isMEDEnabled():
+        return False
+
+      olex.registerFunction(isMEDEnabled, False, "ac")
+    except Exception as err:
+      # Never let a fallback registration stop startup -- it exists to make
+      # startup more robust, not less.
+      print("Could not register AC7 fallbacks: %s" % err)
+
+  def _register_lazy_fragmentdb_proxies(self):
+    if getattr(self, "_lazy_fragmentdb_registered", False):
+      return
+    self._lazy_fragmentdb_registered = True
+
+    import olex
+
+    def _call_fragmentdb(method_name, *args):
+      try:
+        import FragmentDB
+        if method_name == "results":
+          target_obj = getattr(FragmentDB, "ref", None)
+        else:
+          target_obj = getattr(FragmentDB, "fdb", None)
+        if target_obj is None:
+          print("FragmentDB lazy load failed: plugin instance is unavailable")
+          return None
+        target = getattr(target_obj, method_name, None)
+        if target is None:
+          print("FragmentDB lazy load failed: method '%s' is unavailable" % method_name)
+          return None
+        return target(*args)
+      except Exception as e:
+        print("FragmentDB lazy load failed: %s" % str(e))
+        return None
+
+    methods = [
+      "det_refmodel", "set_id", "imagedisp", "prepare_selected_atoms", "exportfrag",
+      "init_plugin", "get_fvar_occ", "search_fragments", "show_reference", "make_selctions_picture",
+      "set_frag_atoms", "open_edit_fragment_window", "list_all_fragments", "get_fragments", "fit_db_fragment",
+      "get_resi_class", "find_free_residue_num", "get_frag_for_gui", "set_occu", "set_resiclass",
+      "store_new_fragment", "set_fragment_picture", "get_chemdrawstyle", "add_new_frag", "update_fragment",
+      "delete_fragment", "display_large_image", "save_picture", "store_picture", "display_image",
+      "revert_last", "make_history", "clear_mainvalues"
+    ]
+    def _register_proxy(method_name):
+      def _proxy(*args):
+        return _call_fragmentdb(method_name, *args)
+      _proxy.__name__ = method_name
+      olex.registerFunction(_proxy, False, "FragmentDB")
+      olex.registerFunction(_proxy, False, "fragmentdb")
+
+    for method_name in methods:
+      _register_proxy(method_name)
+
+    _register_proxy("results")
 
   def setup_cctbx(self):
     import path_utils
     path_utils.setup_cctbx()
+
+    if os.environ.get("OLEX2_SKIP_CCTBX_WARM_IMPORTS"):
+      return
 
     # Import these files now to reduce time taken on running cctbx for the first time
     import my_refine_util
@@ -164,6 +337,35 @@ class initpy_funcs():
     except Exception as e:
       self.olx.Echo(e, m="error")
       print("Failed to load NoSpherA2. Please check your installation.")
+      return
+
+  def NoMoRe(self):
+    # NoMoRe is unfinished, and its directory is deliberately left off
+    # sys.path in set_olex_paths. Importing it regardless printed "Failed to
+    # load NoMoRe. Please check your installation." on every single startup -
+    # about an installation that is fine. Skip while it is off the path, so
+    # putting that _append_unique back is all that is needed to re-enable it.
+    try:
+      import importlib.util
+      if importlib.util.find_spec("nomore") is None:
+        return
+    except Exception:
+      return
+    try:
+      self.olx.stopwatch.exec("import nomore")
+    except Exception as e:
+      self.olx.Echo(e, m="error")
+      print("Failed to load NoMoRe. Please check your installation.")
+      return
+
+  def DispRadial(self):
+    if not self.OV.GetParam('user.refinement.dispradial', False):
+      return
+    try:
+      self.olx.stopwatch.exec("import disp_radial")
+    except Exception as e:
+      self.olx.Echo(e, m="error")
+      print("Failed to load DispRadial. Please check your installation.")
       return
 
   def onstartup(self):
@@ -205,6 +407,17 @@ class initpy_funcs():
     sys.stdout = StreamRedirection(sys.stdout, self.basedir, self.datadir, True)
     sys.stderr = StreamRedirection(sys.stderr, self.basedir, self.datadir,
       'OLEX_DBG_NO_STDERR_REDIRECTION' not in os.environ)
+    # Python warnings as Olex2 warning lines instead of a file:line + source
+    # dump on stderr; cctbx's (dropped restraints, atoms a table does not
+    # cover) every time, not once per session
+    import warnings
+    warnings.filterwarnings("always", module=r"(cctbx|smtbx|iotbx)\.")
+    def show_warning(message, category, filename, lineno, file=None, line=None):
+      try:
+        self.olx.Echo("%s: %s" % (category.__name__, message), m="warning")
+      except Exception:
+        print("%s: %s" % (category.__name__, message))
+    warnings.showwarning = show_warning
 
   def import_gui(self):
     self.olx.stopwatch.exec("from gui.tools import *")
@@ -218,13 +431,51 @@ class initpy_funcs():
       self.olx.stopwatch.exec("from gui.maps import *")
       self.olx.stopwatch.exec("from gui.images import *")
       self.olx.stopwatch.exec("from gui.db import *")
-      self.olx.stopwatch.exec("from  gui.help import *")
+      self.olx.stopwatch.exec("import gui.moiety")
+      self.olx.stopwatch.exec("import gui.proto")
+      self.olx.stopwatch.exec("import gui.symdisorder")
+      self.olx.stopwatch.exec("import gui.symsnap")
+      self.olx.stopwatch.exec("import gui.naming")   # spy.gui.naming.iupac(): IUPAC-style labels
+      self.olx.stopwatch.exec("import gui.selection")   # Work > Select: quick picks, sel ... where
+      self.olx.stopwatch.exec("import gui.lanes")
+      self.olx.stopwatch.exec("import gui.checking")
+      self.olx.stopwatch.exec("import gui.fromoxm")
+      self.olx.stopwatch.exec("import gui.login")
+      self.olx.stopwatch.exec("import gui.theme")
+      self.olx.stopwatch.exec("import gui.demo")
+      self.olx.stopwatch.exec("import gui.lang")
+      if os.environ.get("OLEX2_DEFER_HEAVY_GUI_IMPORTS"):
+        self._register_heavy_gui_proxies()
+        import olex
+        olex.registerFunction(self.import_gui_heavy_deferred, False, "initpy")
+        self.olx.Schedule(1, "spy.initpy.import_gui_heavy_deferred()", g=True)
+      else:
+        self.olx.stopwatch.exec("from  gui.help import *")
+        self.olx.stopwatch.exec("import Analysis")
       #import Tutorials
       #load_user_gui_phil()
       #export_parameters()
-      self.olx.stopwatch.exec("import Analysis")
       if self.OV.IsDeveloping():
         self.olx.stopwatch.exec("from gui import dimas")
+
+  def _register_heavy_gui_proxies(self):
+    if getattr(self, "_heavy_gui_proxies_registered", False):
+      return
+    self._heavy_gui_proxies_registered = True
+
+    def _make_hos_proxy(*args):
+      import Analysis
+      return Analysis.HOS_instance.make_HOS(*args)
+
+    _make_hos_proxy.__name__ = "make_HOS"
+    self.OV.registerFunction(_make_hos_proxy)
+
+  def import_gui_heavy_deferred(self):
+    if getattr(self, "_gui_heavy_imports_loaded", False):
+      return
+    self._gui_heavy_imports_loaded = True
+    self.olx.stopwatch.exec("from  gui.help import *")
+    self.olx.stopwatch.exec("import Analysis")
 
   def import_custom_and_user_sripts(self):
     try:
@@ -242,7 +493,7 @@ class initpy_funcs():
       return
     import stat
     # leave olex2c as the last one!
-    to_check = ["pyl", "NoSpherA2", "hart", "hart_mpi",
+    to_check = ["pyl", "NoSpherA2", "ptb", "hart", "hart_mpi",
                 "etc/bin/restart.sh",
                 "etc/bin/restart-mac.sh",
                 "olex2c"]

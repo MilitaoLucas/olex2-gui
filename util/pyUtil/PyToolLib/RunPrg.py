@@ -11,44 +11,117 @@ import olex
 from ArgumentParser import ArgumentParser
 from History import hist
 from olexex import OlexRefinementModel
-from olexFunctions import OV, SilentException
+from olexFunctions import OV, SilentException, ModelError
+from variableFunctions import nsa2_get_param, nsa2_set_param
 debug = OV.IsDebugging()
-green = OV.GetParam('gui.green')
-red = OV.GetParam('gui.red')
-orange = OV.GetParam('gui.orange')
+from gui.theme.live import on_skin_change
+
+def _skin_colours():
+  # read again after every skin change (gui.theme.live)
+  global green, red, orange
+  green = OV.GetParam('gui.green')
+  red = OV.GetParam('gui.red')
+  orange = OV.GetParam('gui.orange')
+on_skin_change(_skin_colours)
 white = "#ffffff"
 black = "#000000"
 table = OV.GetVar('HtmlTableFirstcolColour')
 import ExternalPrgParameters
-from CifInfo import MergeCif
+from CifInfo import MergeCif, ED_NBEAM_DOI
+import References
+NOSPHERA2_DOI = References.doi('nosphera2')
 import time
 import shutil
-# The listeners expect a function
+from contextlib import contextmanager
+
+
 class ListenerManager(object):
+  """Tells listeners when a refinement or solution starts and ends.
+
+  Listeners are functions or methods taking the RunPrg object, registered
+  for "onStart" or "onEnd". Each run is announced once: RunRefinementPrg.run
+  and RunSolutionPrg.run are whole runs, and the startRun/endRun calls made
+  inside them -- one pair per refinement step of a NoSpherA2 refinement, or a
+  start without an end when a solution stops early -- are not passed on. The
+  end of a whole run is always announced, however the run stops. A listener
+  that raises is reported and does not stop the run."""
+
+  # Plugins check this before relying on the above. Older versions announced
+  # every startRun/endRun call and could miss the end of a run.
+  whole_runs = True
 
   def __init__(self):
     self.onStart_listeners = []
     self.onEnd_listeners = []
+    self._current_run = None  # the caller of the whole run in progress
 
-  def register_listener(self, listener,event):
+  def _listeners(self, event):
     if event == "onEnd":
-      for l in self.onEnd_listeners:
-        if type(l.__self__) == type(listener.__self__):
-          return False
-      self.onEnd_listeners.append(listener)
-    elif event == "onStart":
-      for l in self.onStart_listeners:
-        if type(l.__self__) == type(listener.__self__):
-          return False
-      self.onStart_listeners.append(listener)
+      return self.onEnd_listeners
+    if event == "onStart":
+      return self.onStart_listeners
+    raise ValueError("unknown run event %r" % event)
+
+  @staticmethod
+  def _key(listener):
+    """Identity that survives a reload of the listener's module."""
+    owner = getattr(listener, '__self__', None)
+    if owner is None:
+      return (listener.__module__, listener.__qualname__)
+    t = type(owner)
+    return (t.__module__, t.__qualname__, listener.__name__)
+
+  def register_listener(self, listener, event):
+    """Add a listener; one registered before from the same place (e.g.
+    before its module was reloaded) is replaced."""
+    listeners = self._listeners(event)
+    key = self._key(listener)
+    listeners[:] = [l for l in listeners if self._key(l) != key]
+    listeners.append(listener)
+    return True
+
+  def unregister_listener(self, listener, event):
+    listeners = self._listeners(event)
+    if listener in listeners:
+      listeners.remove(listener)
+      return True
+    return False
+
+  @contextmanager
+  def whole_run(self, caller):
+    """Announce the start of a run on entry and its end on exit."""
+    if self._current_run is not None:  # inside a run that is already announced
+      yield
+      return
+    self._current_run = caller
+    self._notify(self.onStart_listeners, caller)
+    try:
+      yield
+    finally:
+      self._current_run = None
+      self._notify(self.onEnd_listeners, caller)
 
   def startRun(self, caller):
-    for item in self.onStart_listeners:
-      item(caller)
+    if self._current_run is None:
+      self._notify(self.onStart_listeners, caller)
 
   def endRun(self, caller):
-    for item in self.onEnd_listeners:
-      item(caller)
+    if self._current_run is None:
+      self._notify(self.onEnd_listeners, caller)
+
+  def _notify(self, listeners, caller):
+    for item in list(listeners):
+      try:
+        item(caller)
+      except Exception:
+        report = getattr(sys.stderr, 'formatExceptionInfo', None)
+        if report is not None:
+          report()
+        else:
+          import traceback
+          traceback.print_exc()
+
+
 LM = ListenerManager()
 class RunPrg(ArgumentParser):
   running = None
@@ -70,6 +143,9 @@ class RunPrg(ArgumentParser):
     self.isAllQ = False #If all atoms are q-peaks, this will be assigned to True
     self.his_file = None
     self.please_run_auto_vss = False
+    # Set by a solution method to a zero-argument callable; invoked once the
+    # run has finished and `RunPrg.running` is clear, so it may start programs.
+    self.please_tidy_solution = None
     self.demo_mode = OV.FindValue('autochem_demo_mode',False)
     self.broadcast_mode = OV.FindValue('broadcast_mode',False)
     if self.demo_mode:
@@ -129,7 +205,9 @@ class RunPrg(ArgumentParser):
       return True
     except Exception as e:
       e_str = str(e)
-      if ("stoks.size() == scatterer" not in e_str)\
+      if isinstance(e, ModelError):   # the user can fix it: what and how, no traceback
+        print("Refinement stopped: %s" % e_str)
+      elif ("stoks.size() == scatterer" not in e_str)\
         and ("Error during building of normal equations using OpenMP" not in e_str)\
         and ("fsci != sc_map.end()" not in e_str):
         sys.stdout.formatExceptionInfo()
@@ -146,8 +224,49 @@ class RunPrg(ArgumentParser):
       if self.please_run_auto_vss:
         self.run_auto_vss()
       stopwatch.log()
+      # Deferred work that starts *another program* runs here, last of all.
+      #
+      # It has to be after `RunPrg.running = False`, because anything invoking
+      # `refine` earlier is refused with "Already running. Please wait..." --
+      # and refused without raising, so the caller carries on and acts on
+      # results that were never produced.
+      #
+      # It also has to be after `stopwatch.log()`. A nested run is itself a
+      # RunPrg and resets the shared stopwatch, so logging afterwards found
+      # `self.root` cleared and died with `AttributeError: 'NoneType' object
+      # has no attribute 'log'` -- after the tidy-up had already succeeded,
+      # which makes it look like the tidy-up failed when it did not.
+      if getattr(self, "please_tidy_solution", None):
+        tidy = self.please_tidy_solution
+        self.please_tidy_solution = None
+        try:
+          tidy()
+        except Exception as err:
+          print("Solution tidy-up failed: %s" % err)
+        self.after_tidy()
       if caught_exception:
         raise SilentException(caught_exception)
+
+  def after_tidy(self):
+    """FLINT refines its solution after the run, when the History has the raw peaks already: the entry gets the
+    model that came out, and its R factors."""
+    if not getattr(self, 'his_file', None):
+      return
+    try:
+      r1, wr2 = OV.GetParam('snum.refinement.last_R1'), OV.GetParam('snum.refinement.last_wR2')
+      try:
+        r1, wr2 = float(r1), float(wr2)
+      except (TypeError, ValueError):
+        r1 = wr2 = None
+      from flint_levers import model_r1
+      now = model_r1()
+      if now is not None and (r1 is None or abs(now - r1) > 0.003):
+        r1, wr2 = now, None   # a later step was taken back: the last refinement is not this model's
+      hist.update_solution(self.his_file, os.path.join(self.filePath, self.fileName + '.res'), r1, wr2)
+    except Exception as err:
+      print("The History entry of the solution could not be updated: %s" % err)
+      if hasattr(sys, '_wing_debugger'):
+        raise
 
   def setup_masking(self, clean=False):
     prg =  OV.GetParam("snum.refinement.recompute_mask_before_refinement_prg")
@@ -263,6 +382,8 @@ class RunPrg(ArgumentParser):
     self.hkl_src = OV.HKLSrc()
     if not os.path.exists(self.hkl_src):
       self.hkl_src = os.path.splitext(OV.FileFull())[0] + '.hkl'
+      if not os.path.exists(self.hkl_src) and os.path.exists(self.hkl_src + 'm'):
+        self.hkl_src += 'm'   # (3+1)D data only: <name>.hklm
       if os.path.exists(self.hkl_src):
         OV.HKLSrc(self.hkl_src)
         print("HKL Source Filename reset to default file!")
@@ -286,9 +407,16 @@ class RunPrg(ArgumentParser):
       os.path.join(self.tempPath, self.curr_file) + ".fab"))
     for f in files:
       if os.path.exists(f[0]) and not os.path.exists(f[1]):
-        shutil.copyfile(f[0], f[1])
+        if f[0].lower().endswith(".hklm"):
+          # external programs read three indices: hand them the main reflections
+          from hklm_util import write_main_hkl
+          write_main_hkl(f[0], f[1])
+        else:
+          shutil.copyfile(f[0], f[1])
 
   def runAfterProcess(self):
+    #olx.ShowWindow('info', True)
+    #olx.Schedule(3, 'ShowWindow info False' )
     if self.IsClientMode():
       self.method.runAfterProcess(self)
       return
@@ -373,18 +501,25 @@ class RunPrg(ArgumentParser):
       'program_output_content': message
     }
     t = gui.tools.TemplateProvider.get_template('program_output', force=debug)%d
-    f_name = OV.FileName() + "_%s_output.html" %self.prgType
+    f_name = OV.StructureName() + "_%s_output.html" %self.prgType
     OlexVFS.write_to_olex(f_name, t)
 #    OV.UpdateHtml()
+
 class RunSolutionPrg(RunPrg):
 
   def __init__(self):
     RunPrg.__init__(self)
+    self.solution_observer_timer = 0
+    self.solution_has_failed = []
     self.bitmap = 'solve'
     self.program, self.method = self.getProgramMethod('solve')
     self.run()
 
   def run(self):
+    with LM.whole_run(self):
+      return self._run()
+
+  def _run(self):
     if int(olx.xf.au.GetAtomCount()) != 0:
       if OV.HasGUI():
         if OV.GetParam('user.alert_solve_anyway') == 'Y':
@@ -396,7 +531,12 @@ class RunSolutionPrg(RunPrg):
             self.terminate = True
             return
     OV.SetParam('snum.refinement.data_parameter_ratio', 0)
-    OV.SetParam('snum.NoSpherA2.use_aspherical', False)
+    nsa2_set_param('use_aspherical', False)
+    try:  # q and the superspace group belong to the old model
+      import Modulation
+      Modulation.reset()
+    except Exception as e:
+      print("modulation reset: %s" % e)
     self.startRun()
     OV.SetParam('snum.refinement.auto.invert',True)
     if OV.IsFileType('cif'):
@@ -410,7 +550,31 @@ class RunSolutionPrg(RunPrg):
       return
     if self.params.snum.solution.graphical_output and self.HasGUI:
       self.method.observe(self)
+
+    OV.registerCallback("procout", self.solution_observer)
     RunPrg.run(self)
+    OV.unregisterCallback("procout", self.solution_observer)
+
+    if self.solution_has_failed:
+      notes = []
+      bg = red
+      fg = red
+      warning_counter = 0
+      for i, note in enumerate(self.solution_has_failed):
+        if note ==  "Cell contents from UNIT instruction and atom list do not agree" and not OV.GetVar("mask_but_same", True):
+          bg = white
+          fg = green
+          note += "-Mask INFO exists"
+        if "warning" in note.lower():
+          warning_counter += 1
+        if i > 0 and warning_counter > 1:
+          note = note.strip("Warning:").strip("warning:").strip()
+        notes.append(note)
+      msg = " | ".join(notes)
+      if warning_counter == len(self.solution_has_failed):
+        fg = orange
+      string =  "%s;%s;%s" % (msg, bg, fg)
+      gui.set_notification(string, fg=fg)
 
   def runAfterProcess(self):
     olx.UpdateWght(0.1)
@@ -455,11 +619,34 @@ class RunSolutionPrg(RunPrg):
     self.his_file = hist.create_history(solution=True)
     OV.SetParam('snum.solution.current_history', self.his_file)
     return self.his_file
+  
+  def solution_observer(self, msg):
+    if self.solution_observer_timer == 0:
+      self.solution_observer_timer = time.time()
+    if "** " in msg:
+      import re
+      regex = re.compile(r"\*\*(.*?)\*\*")
+      m = regex.findall(msg)
+      if m:
+        self.solution_has_failed.append(m[0].strip())
+
+def citation_notice():
+  """ The papers this refinement should cite, each name a link to its DOI; '' if none """
+  papers = []
+  if OV.IsNoSpherA2():
+    papers.append(("NoSpherA2", NOSPHERA2_DOI))
+  if OV.IsEDRefinement():
+    papers.append(("N-Beam", ED_NBEAM_DOI))
+  if not papers:
+    return ""
+  return "Please cite our " + " and ".join(
+    "<a href='shell https://doi.org/%s'>%s paper</a>" % (doi, name) for name, doi in papers)
+
 
 class RunRefinementPrg(RunPrg):
   running = None
 
-  def __init__(self):
+  def __init__(self, update_html=True):
     RunPrg.__init__(self)
     self.bitmap = 'refine'
     self.program, self.method = self.getProgramMethod('refine')
@@ -498,19 +685,23 @@ class RunRefinementPrg(RunPrg):
       msg = " | ".join(notes)
       if warning_counter == len(self.refinement_has_failed):
         fg = orange
+      # these notes are mostly advice on a refinement that did finish: that still gets cited
+      if not any(n == "Refinement failed" or n.startswith("Error") for n in self.refinement_has_failed):
+        cite = citation_notice()
+        if cite:
+          msg += " | " + cite
       string =  "%s;%s;%s" % (msg, bg, fg)
       gui.set_notification(string, fg=fg)
     elif self.IsClientMode():
       rc_fn = os.path.join(OV.StrDir(), "refinement.check")
       if os.path.exists(rc_fn):
         gui.set_notification(open(rc_fn, "r").read())
-    elif not OV.IsNoSpherA2():
-      gui.get_default_notification(txt="Refinement finished",
-        txt_col='green_text')
     else:
-      gui.get_default_notification(
-        txt="Refinement finished    Please Cite NoSpherA2: DOI 10.1039/D0SC05526C",
-          txt_col='green_text')
+      txt = "Refinement finished"
+      cite = citation_notice()
+      if cite:
+        txt += "    " + cite
+      gui.get_default_notification(txt=txt, txt_col='green_text', update=update_html)
 
   def reset_params(self):
     OV.SetParam('snum.refinement.hooft_str', "")
@@ -531,18 +722,29 @@ class RunRefinementPrg(RunPrg):
       print(">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>")
 
   def run(self):
+    with LM.whole_run(self):
+      return self._run()
+
+  def _run(self):
     self.setup_masking()
     self.run_pre_run_macro()
     if RunRefinementPrg.running:
       print("Already running. Please wait...")
       return False
     RunRefinementPrg.running = self
+    for m in (sys.modules.get("crystal_energies"), sys.modules.get("NoSpherA2.crystal_energies")):
+      if m is not None:
+        m.crystal_energies_invalidate()
+        break
     self.reset_params()
     use_aspherical = OV.IsNoSpherA2() and not self.IsClientMode()
     result = True
+    crashed = False
+    # shared between runs and only set once the program starts: not to be read from the last one
+    self.method.failure = False
     try:
       if use_aspherical:
-        make_fcf_only = OV.GetParam('snum.NoSpherA2.make_fcf_only')
+        make_fcf_only = nsa2_get_param('make_fcf_only')
         if make_fcf_only:
           from aaff import make_fcf
           result = make_fcf(self)
@@ -556,6 +758,7 @@ class RunRefinementPrg(RunPrg):
           self.setupFiles()
         except Exception as err:
           sys.stderr.formatExceptionInfo()
+          crashed = True
           self.endRun()
           return False
         if self.terminate:
@@ -565,13 +768,18 @@ class RunRefinementPrg(RunPrg):
           self.method.observe(self)
         olx.stopwatch.run(RunPrg.run, self)
     except Exception as err:
-      sys.stderr.formatExceptionInfo()
+      if not (isinstance(err, SilentException) and isinstance(err.cause, ModelError)):   # that one is said already
+        sys.stderr.formatExceptionInfo()
       self.terminate = True
+      crashed = True
     finally:
       if not result:
         self.terminate = True
         if use_aspherical:
           self.refinement_has_failed.append("Error during NoSpherA2")
+      # stopping a refinement on purpose fails the method too, but that is not a failure to report
+      elif crashed or (self.method.failure and not getattr(getattr(self, 'cctbx', None), 'interrupted', False)):
+        self.refinement_has_failed.append("Refinement failed")
       # remove res if failed but only for remote run
       RunRefinementPrg.running = None
 
@@ -677,6 +885,14 @@ class RunRefinementPrg(RunPrg):
       rc.check_disp()
       rc.check_occu()
       rc.check_mu() #This is the L-M mu!
+      # the switch existed in params.phil, but nothing read it
+      if OV.GetParam('snum.refinement.check_corr'):
+        rc.check_corr()
+      try:
+        rc.check_table_coverage()
+        rc.check_aspherical()
+      except Exception as e:
+        print("Could not check .tsc coverage: %s" % e)
       evt.stop()
       self.refinement_has_failed = rc.refinement_has_failed
     OV.SetParam('snum.init.skip_routine', False)
@@ -709,6 +925,7 @@ class RunRefinementPrg(RunPrg):
     self.z_processed = True
     if not OV.IsEDData():  return False
     if OV.GetACI().EDI.gui_compute_enantiomers_internal():
+      hist.note_z()
       return True
     else:
       if debug:
@@ -877,8 +1094,11 @@ def AnalyseRefinementSource():
   res_file_name = olx.file.ChangeExt(file_name, 'res')
   hkl_file_name = olx.file.ChangeExt(file_name, 'hkl')
   if olx.IsFileType('cif') == 'true':
+    import cif_refine
+    if cif_refine.switched_on():
+      return cif_refine.start()
     if os.path.exists(ins_file_name) or os.path.exists(res_file_name):
-      olex.m('reap "%s"' %ins_file_name)
+      OV.Reap(ins_file_name)
       hkl_file_name = os.path.join(os.getcwd(), hkl_file_name)
       if os.path.exists(hkl_file_name):
         olx.HKLSrc(hkl_file_name)
@@ -925,9 +1145,25 @@ def run_auto_vss():
 OV.registerFunction(run_auto_vss, False, 'runprg')
 
 def do_refine():
-  rpg = RunRefinementPrg()
-  if not rpg.terminate:
-    rpg.deal_with_Z_score()
+  # the refine macro's closing html.Update shows the "finished" notification
+  import cif_refine
+  if not cif_refine.refining():
+    rpg = RunRefinementPrg(update_html=False)
+    if not rpg.terminate:
+      rpg.deal_with_Z_score()
+    return
+  # a CIF refined in place: the result goes back into it, and it is loaded again whatever happens
+  refined = False
+  OV.paramStack.push('snum.refinement.cifmerge_after_refinement')
+  try:
+    OV.SetParam('snum.refinement.cifmerge_after_refinement', True)
+    rpg = RunRefinementPrg(update_html=False)
+    if not rpg.terminate:
+      rpg.deal_with_Z_score()
+    refined = not rpg.terminate and getattr(rpg, 'R1', 'n/a') != 'n/a'
+  finally:
+    OV.paramStack.pop(1)
+    cif_refine.finish(refined)
 
 OV.registerFunction(AnalyseRefinementSource)
 OV.registerFunction(RunRefinementPrg)

@@ -1,0 +1,43 @@
+user
+{
+  demo
+    .help = "Demo mode (spy.gui.demo.mode): typed console commands shown large in the info box. Change with spy.gui.demo.set(name, value); saved with the user settings (DataDir/user.phil)"
+  {
+    keys = True
+      .type = bool
+      .help = "Also show keys as they are pressed: the command line while it is typed, and shortcuts such as Ctrl+P (Olex2 callbacks onkey and onaccel, builds from 2026-11-20)"
+    buttons = False
+      .type = bool
+      .help = "Also show the commands that panels, buttons and links run (spy.gui.demo.mode(buttons) switches this on for one session)"
+    button_lines = 3
+      .type = int
+      .help = "How many of the commands of one click are shown, the last ones"
+    button_ignore = "spy.TimerPlus.*, html.update*, spy.make_HOS*"
+      .type = str
+      .help = "Commands that are never shown as button commands: patterns with * and ?, separated by commas"
+    seconds = 7
+      .type = int
+      .help = "Seconds before the info box is cleared again"
+    font = None
+      .type = str
+      .help = "Font of the info box while demo mode is on: a system font name such as Consolas or JetBrains Mono. None: the platform's monospace font (Consolas, Menlo, DejaVu Sans Mono). console: the console's own Olex2 font, scaled up"
+    font_size = 24
+      .type = int
+      .help = "Point size of the demo font in the info box"
+    prefix = " "
+      .type = str
+      .help = "Shown before each typed command and key, e.g. '>> '"
+    text_colour = None
+      .type = str
+      .help = "Text colour of the info box while demo mode is on, e.g. #ffffff. None: the skin's"
+    background_colour = None
+      .type = str
+      .help = "Colour of the shaded box behind the text while demo mode is on, e.g. #202020. None: the skin's"
+    background_opacity = 0
+      .type = float
+      .help = "Opacity of the box behind the text, 0 (none: the default, no flicker of a big box) to 1 (solid); above 0 it takes background_colour, or the skin's colour when that is None"
+    redraw = toggle
+      .type = str
+      .help = "How the info box is redrawn after a change: toggle (hide and show it, which always works but flickers) or refresh (the Refresh macro; try it)"
+  }
+}

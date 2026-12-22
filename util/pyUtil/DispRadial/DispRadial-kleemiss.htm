@@ -1,0 +1,83 @@
+<!-- f'/f'' source, Kleemiss switches and .dispang tables: guru or debug mode, with disp_table.py present -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_SOURCE';help_ext=DispRadial_Source;1 -->
+  <td width='14%' align='left'>
+    f'/f''
+  </td>
+  <td width='22%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-combo",
+    "name=disprad@source",
+    "items=Brennan;Sasaki;Henke;Kleemiss",
+    "value=spy.disprad.current_source()",
+    "onchange=spy.disprad.set_source(html.GetValue('~name~'))>>html.Update()")
+  $-
+  </td>
+  <td width='64%'></td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_KLEEMISS';help_ext=DispRadial_Source;1 -->
+  <td width='36%'></td>
+  <td width='22%' align='right'>
+    Kleemiss: total corr
+  </td>
+  <td width='6%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=disprad_tc",
+    "checked=spy.GetParam('snum.DispRadial.total_cor')",
+    "onclick=spy.disprad.set_total_cor(html.GetState('~name~'))>>html.Update()")
+  $-
+  </td>
+  <td width='30%' align='right'>
+    Angular
+  </td>
+  <td width='6%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=disprad_tcang",
+    "checked=spy.GetParam('snum.DispRadial.total_cor_angular')",
+    "onclick=spy.disprad.set_total_cor_angular(html.GetState('~name~'))>>html.Update()")
+  $-
+  </td>
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_DIRAC';help_ext=DispRadial_Source;1 -->
+  <td width='94%' align='right'>
+    Kleemiss: Dirac sea
+  </td>
+  <td width='6%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=disprad_dirac",
+    "checked=spy.GetParam('snum.DispRadial.dirac_sea')",
+    "onclick=spy.disprad.set_dirac_sea(html.GetState('~name~'))>>html.Update()")
+  $-
+  </td>
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_ANGULAR';help_ext=DispRadial_Angular;1 -->
+  <td width='34%' align='left'>
+    Angular f'/f'' table
+  </td>
+  $+
+    html.Snippet(GetVar(default_link),
+    "value=Pick .dispang",
+    "name=DISPRAD_PICK",
+    "hint=Hold f' and f'' at an angle-dependent table made by V2/disp_table.py; nothing is refined",
+    "onclick=spy.disprad.pick_table()>>html.Update()",
+    "td1=<td width='33%'>"
+    )
+  $-
+  $+
+    html.Snippet(GetVar(default_link),
+    "value=Use structure.dispang",
+    "name=DISPRAD_USE",
+    "hint=The table beside the .ins, named after the structure",
+    "onclick=spy.SetParam('snum.DispRadial.table_file','')>>spy.disprad.table>>html.Update()",
+    "td1=<td width='33%'>"
+    )
+  $-
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->

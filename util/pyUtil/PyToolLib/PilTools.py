@@ -29,6 +29,43 @@ global isPro
 global timage_blanks
 timage_blanks = {}
 
+
+def translate_label(txt):
+  """The dictionary.txt translation of a GUI image label (h2/h3 headers, tabs,
+  buttons), so these need no %key% markup; None in English or when the
+  dictionary has no different text.  Olex2's lookup ignores case, so
+  'bad reflections' finds 'Bad Reflections'; labels come from image names
+  with '-' turned into spaces, so the dashed form ('recent-files') is tried
+  as well."""
+  import html
+  import re
+  key = ' '.join(txt.split())
+  if not key:
+    return None
+  try:
+    if olx.CurrentLanguage() in ('', 'English'):
+      return None
+    for k in (key, key.replace(' ', '-')):
+      translated = olx.TranslatePhrase(k)
+      # an image shows plain text: no tags or entities
+      translated = ' '.join(html.unescape(re.sub(r'<[^>]*>', ' ', translated or '')).split())
+      if translated and translated.lower() != k.lower():
+        return translated
+  except Exception as err:
+    print("Could not translate the image label %r: %s" % (key, err))
+    if hasattr(sys, '_wing_debugger'):
+      raise
+  return None
+
+def button_label(name, btn_type):
+  """The text of a button image: its name without the type in front, e.g.
+  'h3-hklStats_extras' of type '_h3' -> 'hklStats_extras'.  (str.strip takes a
+  set of letters: it also took the h of hklStats and the y of 'tiny-y:'.)"""
+  prefix = btn_type.strip('_') + '-'
+  if len(prefix) > 1 and name.startswith(prefix):
+    return name[len(prefix):]
+  return name.strip("%s-" % btn_type)
+
 global dpi_scaling
 dpi_scaling = OV.GetParam('gui.dpi_scaling')
 
@@ -170,7 +207,7 @@ class ButtonMaker(ImageTools):
             IT.add_vline(draw, height=vline.get('height',10), h_pos=vline.get('position',10), v_pos=vline.get('v_pos',2), colour = font_colour, weight=1,)
 
         if showtxt:
-          IT.write_text_to_draw(draw, txt,
+          IT.write_text_to_draw(draw, translate_label(txt) or txt,
                                         font_name=font_name,
                                         font_size=font_size,
                                         font_colour=font_colour,
@@ -773,11 +810,15 @@ class timage(ArgumentParser):
     self.params = OV.GuiParams()
     self.width = IT.skin_width
 
-    timage_blanks.setdefault(self.params.skin.name,{})
+    # The blank backgrounds (make_timage) are keyed by skin name, but a theme
+    # or the designer changes the colours under the same name: themes built on
+    # 'default' got the previous theme's header backgrounds with their own text
+    # colour (CLASSIC after CLASSIC_DARK: dark headers, dark text).  run_timage
+    # runs on every skin load and redraw, so start afresh each time.
+    timage_blanks.clear()
+    timage_blanks[self.params.skin.name] = {}
 
     self.force_images = force_images
-    if force_images:
-      timage_blanks[self.params.skin.name] = {}
     self.highlight_colour = OV.GetParam('gui.html.highlight_colour').rgb
 
     do_these = []
@@ -834,19 +875,26 @@ class timage(ArgumentParser):
     self.basedir = OV.BaseDir()
     self.filefull = OV.FileFull()
     self.filepath = OV.FilePath()
-    self.filename = OV.FileName()
+    self.filename = OV.StructureName()
     self.datadir = OV.DataDir()
     self.sNum = self.filename
     #MakeAllRBars_instance.run_MakeAllRBars()
 
 
-    for item in do_these:
-      if self.timer:
-        t1 = self.time.time()
-      a = getattr(self, item)
-      a()
-      if self.timer:
-        print("\t - %s took %.3f s to complete" %(item, self.time.time()-t1))
+    def draw():
+      for item in do_these:
+        if self.timer:
+          t1 = self.time.time()
+        a = getattr(self, item)
+        a()
+        if self.timer:
+          print("\t - %s took %.3f s to complete" %(item, self.time.time()-t1))
+
+    # what was drawn before from the same colours, fonts and sizes is only read
+    # again: the other look of a theme, and back (gui/theme/imagecache.py)
+    from gui.theme import imagecache, icons as theme_icons
+    theme_icons.load()  # the icon colours, also when nothing is drawn
+    imagecache.drawn('gui', draw, [force_images] + do_these, state=theme_icons.classic_copies)
 
   def resize_news_image(self, width_adjust=0, width=None, vfs=False):
     tag = OV.GetBaseTag()
@@ -885,6 +933,9 @@ class timage(ArgumentParser):
       self.iconSource = Image.open(icon_source)
       self.iconSource.load()
       icon_source.close()
+    # user.icon_set = flat: the theme paints the flat set in the skin colours
+    from gui.theme import icons as theme_icons
+    theme_icons.load()
 
   def open_image_source(self):
     if not self.imageSource:
@@ -1143,6 +1194,10 @@ class timage(ArgumentParser):
       name = "bar_%s.png" %col
       OlexVFS.save_image_to_olex(IM, name, 2)
 
+    # user.icon_set = flat: the theme draws these icons from the flat set
+    from gui.theme import icons as theme_icons
+    theme_icons.make_fb_images(fresh=True)
+
   def make_buttons(self):
     available_width = IT.skin_width_table
     scale = self.sf / 1.2
@@ -1290,13 +1345,13 @@ class timage(ArgumentParser):
       if auto_name:
         if not auto_text:
           if "-" in auto_name:
-            t = auto_name.lstrip("%s-" %btn_type)
+            t = button_label(auto_name, btn_type)
           else:
             t = auto_name
         else:
           t = auto_text
       else:
-        t = txt.strip("%s-" %btn_type)
+        t = button_label(txt, btn_type)
 
       for state in states:
         if state == "on":
@@ -1987,7 +2042,10 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
           use_new = True
           if use_new:
             ## need different width for tab items
-            image = self.make_timage(item_type='tab', item=item.lstrip('g3-'), state=state, width=width)
+            # the user's layout may give the tab another label (gui.layout)
+            from gui import layout
+            label = layout.tab_label(item.lstrip('g3-'))
+            image = self.make_timage(item_type='tab', item=label, state=state, width=width)
           else:
             image = self.tab_items(item, state)
           name = r"tab-%s%s.png" %(item, state)
@@ -2052,6 +2110,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
 #      cut = width - OV.GetParam('gui.timage.cbtn.vline') * self.scale
       cut = width - int(OV.GetParam('gui.timage.cbtn.arrows').split('bar:')[1].split(',')[0].split(':')[1])
 
+      # the arrow part keeps its width; a gap (make_timage) goes to its right
+      cut -= self.image_gap(self.params.timage.cbtn)
       cut = int(cut * IT.dpi_scale)
 
       if cut > width:
@@ -2199,7 +2259,10 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
 
     btn_dict = {}
     icon_size = OV.GetParam('gui.skin.icon_size')
-    tints = [("",(250,250,250)), ("b",(210,210,255)), ('g',(210,255,210)), ('r',(255,210,210))]
+    # '' neutral, b under-assigned, g as in the formula, r over-assigned:
+    # from the skin (element_button_colours), not fixed light tints
+    ebc = element_button_colours()
+    tints = [("", ebc['neutral']), ("b", ebc['under']), ('g', ebc['ok']), ('r', ebc['over'])]
     for symbol in pt:
       for tint in tints:
         bgcolour = tint[1]
@@ -2215,18 +2278,18 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
             'image_prefix':'element',
             'width':icon_size ,
             'top_left':(0,4),
-            'font_colour':'#333333',
+            'font_colour':ebc['font'],
             'grad':False,
             'name':name
           })
       btn_dict.setdefault(
         'Table', {
           'txt':'...',
-          'bgcolour':'#efefef',
+          'bgcolour':ebc['neutral'],
           'width':int(icon_size*1.0),
           'image_prefix':'element',
           'top_left':(0,5),
-          'font_colour':'#333333',
+          'font_colour':ebc['font'],
           'grad':False,
           'name':'Table',
         })
@@ -2333,6 +2396,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     #iconIndex.setdefault("mask_ok", (3, 3, {'border':False, 'colourise':self.params.green.rgb } ))
 
     also_make_small_icons_l = ['open']
+    also_make_inline_icons_l = ['settings']
 
     for icon in iconIndex:
       if self.no_need_to_refresh_image_type.get(self.image_type):
@@ -2341,7 +2405,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       states = ["on", "off", "hover", "", "hoveron", "highlight"]
       for state in states:
         self.name = name = r"toolbar-%s%s.png" %(icon,state)
-        self.image = image = self.icon_items(iconIndex[icon], state, name)
+        self.image = image = self.icon_items(iconIndex[icon], state, name, key=icon)
 
         self.save_with_checking_for_needed()
         if state == "off":
@@ -2354,8 +2418,22 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         states = ["on", "off", "hover", "", "hoveron", "highlight"]
         for state in states:
           self.name = name = r"toolbar_small-%s%s.png" %(icon,state)
-          self.image = image = self.icon_items(iconIndex[icon], state, name=name, icon_size=OV.GetParam('gui.skin.icon_size'))
+          self.image = image = self.icon_items(iconIndex[icon], state, name=name, icon_size=OV.GetParam('gui.skin.icon_size'), key=icon)
           self.save_with_checking_for_needed()
+
+      # inline icons (settings buttons in a row): as tall as the html buttons and
+      # inputs (gui.html.input_height). icon_items makes them icon_size + 2 wide
+      # and 58/64 of that high.
+      if icon in also_make_inline_icons_l:
+        height = OV.GetParam('gui.html.input_height') or 20
+        inline_size = -(-int(height) * 64 // 58) - 2 # ceil
+        for state in states: # every state MakeHoverButton asks for
+          self.name = name = r"toolbar_inline-%s%s.png" %(icon, state)
+          self.image = image = self.icon_items(iconIndex[icon], state, name=name, icon_size=inline_size, key=icon)
+          self.save_with_checking_for_needed()
+
+    from gui.theme import icons as theme_icons
+    theme_icons.make_action_and_player_images()
 
     height = 10
     width = 10
@@ -2495,6 +2573,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     #  font_colour = OV.GetParam('gui.html.highlight_colour')
 
     bg_colour = IT.adjust_colour(base_colour, luminosity = pams.bg_colour_L)
+    rest_bg = bg_colour
     if state == "highlight":
       bg_colour = self.params.html.highlight_colour.rgb
 
@@ -2502,6 +2581,9 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       grad_colour = IT.adjust_colour(base_colour, luminosity = pams.grad_colour_L)
     else:
       grad_colour = grad_colour.rgb
+    # the colours before a state changes them, both as rgb (cbtn style 'tab'
+    # draws its 'highlight' state with them)
+    rest_colours = (grad_colour, rest_bg)
     if font_colour is None:
       font_colour = IT.adjust_colour(base_colour, luminosity = pams.font_colour_L)
     else:
@@ -2533,6 +2615,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       corner_rad = pams.corner_rad
     except:
       corner_rad = 0
+    rounded = None  # gui.timage.<type>.rounded unless a style says otherwise
+    light_kind = item_type  # whose off_L/on_L/hover_L colour the bar
 
     if state == "highlight":
       grad_colour = self.params.html.highlight_colour.rgb
@@ -2569,24 +2653,19 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       underground = self.params.html.table_bg_colour.rgb
 
     elif "tab" in item_type:
+      # the tab row sits on the table colour: the rounded corner shows it
+      underground = self.params.html.table_bg_colour.rgb
       if state == 'on':
         font_colour = self.highlight_colour
 
     elif item_type == "snumtitle":
       self.title_case = False
-      # this had been commented out in this style... it wasn't me... not sure why it was done. Any idea, Oleg?
-      #=========================================================================
+      # the file type (and ED) shows either as a striped band below the title
+      # or as the title colour: user.file_type_mark, see gui.theme.snumtitle
       filefullinfo_colour = self.params.timage.snumtitle.filefullinfo_colour
-      if OV.FileExt() == "cif":
-        grad_colour = self.params.dark_green.rgb
-        filefullinfo_colour = self.params.timage.snumtitle.filefullinfo_colour
-      elif OV.FileFull().endswith(".oxm"):
-        grad_colour = self.params.orange.rgb
-        filefullinfo_colour = self.params.timage.snumtitle.filefullinfo_colour
-      if OV.IsEDData():
-        grad_colour = self.params.ed_bg.rgb
-        filefullinfo_colour = self.params.ed_fg.rgb
-      #=========================================================================
+      from gui.theme import snumtitle as theme_snumtitle
+      grad_colour, filefullinfo_colour = theme_snumtitle.title_colours(
+        self.params, grad_colour, filefullinfo_colour)
 
     elif item_type == "small_button":
       underground = self.params.html.table_bg_colour.rgb
@@ -2640,19 +2719,50 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         grad_colour = IT.adjust_colour('#b40000', luminosity = 0.95)
 
     elif item_type =='cbtn':
+      if not font_colour:
+        font_colour = IT.adjust_colour(grad_colour, luminosity = OV.GetParam('gui.timage.font_colour_L'))
+      # outline: one screen pixel (the image is drawn at self.scale), the
+      # button colour mixed towards the text colour, so it shows on light and
+      # dark skins alike (gui.timage.cbtn.outline)
+      outline = OV.GetParam('gui.timage.cbtn.outline', 0.3) or 0
+      border = int(self.scale) if outline > 0 else False
+      border_colour = self.mix_colours(grad_colour, font_colour, outline)
       if state == 'on':
         font_colour = self.highlight_colour
-      else:
-        if not font_colour:
-          font_colour = IT.adjust_colour(grad_colour, luminosity = OV.GetParam('gui.timage.font_colour_L'))
-      border = True
-      border_weight = 1
-      border_colour = IT.adjust_colour(grad_colour, luminosity = 0.8)
       arrow_scale = 0.7 * self.scale
       arrow_scale = self.scale
       bg_colour = '#229922'
+      # gui.timage.cbtn.style 'tab': the tabs' bar on top (highlight colour
+      # when the settings are open) and their rounded corner, the open/close
+      # mark of the split button kept on the right part.  The click areas are
+      # cut where they were (make_cbtn_items), so the sizes stay.
+      if OV.GetParam('gui.timage.cbtn.style', 'arrows') == 'tab':
+        marks = ','.join(a for a in (arrows or '').split(',') if not a.startswith('bar:'))
+        arrows = 'bar:top:%i' % (self.top_bar_px(OV.GetParam('gui.timage.tab.arrows')) or 4)
+        if marks:
+          arrows += ',' + marks
+        # the bar stays at rest when the settings are open (the mark shows
+        # that); 'highlight' (a run in progress, gui.theme.runmark) lights
+        # only the bar, not the whole button
+        arrows += ',onrest'
+        if state == 'highlight':
+          grad_colour, bg_colour = rest_colours
+        rounded = OV.GetParam('gui.timage.tab.rounded')
+        corner_rad = OV.GetParam('gui.timage.tab.corner_rad') or corner_rad
+        light_kind = 'tab'
+        underground = self.params.html.table_bg_colour.rgb
 
     self.font_colour = font_colour
+    # gap: the button is drawn this much narrower and the panel colour fills
+    # the rest on the right, so neighbours do not run together (dark skins)
+    gap = self.image_gap(pams)
+    width -= gap
+    # the text is centred from the font's own measures (gui.theme.fontfiles);
+    # the skin's top is used only where a caller places the text itself
+    centre = bool(OV.GetParam('gui.centre_image_text', True)) and not (
+      item_type == 'tinybutton' and e_top_left)
+    # a highlight bar on top (tabs) is not part of the space the text sits in
+    centre_top = self.top_bar_px(arrows) * self.scale if centre else 0
 
 
     if "GB" in IT.gui_language_encoding: #--!--
@@ -2668,11 +2778,11 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       if type_key in timage_blanks[self.params.skin.name]:
         if state in timage_blanks[self.params.skin.name][type_key]:
           image = timage_blanks[self.params.skin.name][type_key][state]
-          image = self.print_text(image.copy(), item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type)
+          image = self.print_text(image.copy(), item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type, centre=centre, centre_top=centre_top)
           nam = item
           if outside_name:
             nam = outside_name
-          return self.finally_make_image(image=image, width=width, height=height, name = "%s+%s+%s" %(nam,item_type, state))
+          return self.finally_make_image(image=image, width=width + gap, height=height, name = "%s+%s+%s" %(nam,item_type, state))
 
     image = Image.new('RGBA', size, bg_colour)
     draw = ImageDraw.Draw(image)
@@ -2683,14 +2793,16 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     if item_type == "snumtitle":
       info_size = OV.GetParam('gui.timage.snumtitle.filefullinfo_size') * self.scale
       #filefullinfo_colour = OV.GetParam('gui.timage.snumtitle.filefullinfo_colour').rgb
-      self.drawFileFullInfo(draw, image.size, filefullinfo_colour, right_margin=5, height=height, font_size=info_size, left_start=5 * self.scale)
-      sg, s = self.drawSpaceGroupInfo(draw, luminosity=OV.GetParam('gui.timage.snumtitle.sg_L'), right_margin=3 * self.scale, max_height=image.size[1])
+      info_top = self.drawFileFullInfo(draw, image.size, filefullinfo_colour, right_margin=5, height=height, font_size=info_size, left_start=(OV.GetParam('gui.timage.snumtitle.left') or 5) * self.scale)
+      sg, s = self.drawSpaceGroupInfo(draw, font_colour=self.sg_colour_on(image), right_margin=3 * self.scale, max_height=image.size[1])
       r,g,b,a = sg.split()
       
       top = (IT.sys_top_adjust(1, self.scale)) + OV.GetParam('gui.font_top_system_adjust', 0)
       image.paste(sg, ((width * self.scale) - s[0], top), mask=a)
       top -= 1 * self.scale
-      image = self.print_text(image, item, top, left, font_name, font_size, valign, halign, int(width-s[0]), font_colour, item_type)
+      # centred above the file path line, not in the whole image
+      title_height = int(info_top) if (centre and info_top) else None
+      image = self.print_text(image, item, top, left, font_name, font_size, valign, halign, int(width-s[0]), font_colour, item_type, centre=centre, centre_height=title_height)
       if OV.IsDebugging():
         image = self.print_text(image, f"{sys.version_info.major}.{sys.version_info.minor}", top, 300, font_name, font_size, valign, halign, int(width-s[0]), IT.adjust_colour(grad_colour, luminosity = 1.3), item_type="")
 
@@ -2703,15 +2815,15 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       image = self.make_buttonmarks(state, width, buttonmark, image, height, base_colour)
 
     if arrows:
-      off_L = OV.GetParam('gui.timage.%s.off_L' %item_type)
+      off_L = OV.GetParam('gui.timage.%s.off_L' %light_kind)
 
       if off_L is None:
         off_L = 1.0
-      on_L = OV.GetParam('gui.timage.%s.on_L' %item_type)
+      on_L = OV.GetParam('gui.timage.%s.on_L' %light_kind)
 
       if on_L is None:
         on_L = 1.0
-      hover_L = OV.GetParam('gui.timage.%s.hover_L' %item_type)
+      hover_L = OV.GetParam('gui.timage.%s.hover_L' %light_kind)
 
       if hover_L is None:
         hover_L = 1.0
@@ -2722,7 +2834,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       image = self.make_timage_border(image, fill= border_colour, weight = border)
 
     if corner_rad:
-      rounded = OV.GetParam('gui.timage.%s.rounded' %item_type)
+      if rounded is None:
+        rounded = OV.GetParam('gui.timage.%s.rounded' %item_type)
       if rounded is None: rounded = '1111'
       image = self.make_corners(rounded, image, corner_rad, underground)
 
@@ -2736,20 +2849,25 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       bg = w[2]
       image = IT.add_whitespace(image, side, weight, bg)
 
+    if gap:
+      image = IT.add_whitespace(image=image, side='right', weight=gap * self.scale, colour=underground)
 
     filename = item
     if item_type == 'snumtitle':
       filename = 'sNumTitle.png'
+      from gui.theme import snumtitle as theme_snumtitle
+      image, band = theme_snumtitle.add_band(image, self.scale, underground)
+      height += band
     else:
       timage_blanks[self.params.skin.name].setdefault(type_key,{})
       timage_blanks[self.params.skin.name][type_key].setdefault(state,image.copy())
-      image = self.print_text(image, item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type)
+      image = self.print_text(image, item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type, centre=centre, centre_top=centre_top)
 
     nam = item
     if outside_name:
       nam = outside_name
 
-    return self.finally_make_image(image=image, width=width, height=height, name = "CACHE %s+%s+%s" %(nam,item_type, state))
+    return self.finally_make_image(image=image, width=width + gap, height=height, name = "CACHE %s+%s+%s" %(nam,item_type, state))
 
   def finally_make_image(self, image, width, height, name):
     if "snumtitle" in name:
@@ -2772,7 +2890,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
 
 
 
-  def print_text(self, image, item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type):
+  def print_text(self, image, item, top, left, font_name, font_size, valign, halign, width, font_colour, item_type, centre=False, centre_height=None, centre_top=0):
     ## Prepare text for printing on the new image. If '-' is present in the string, this will
     ## be replaced with a space and the parts will be made into title case.
     draw = ImageDraw.Draw(image)
@@ -2784,6 +2902,14 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         txt += bit + " "
     else:
       txt = item
+    title_case = self.titleCase
+    if item_type != 'snumtitle':
+      translated = translate_label(txt)
+      if translated:
+        txt = translated
+        title_case = False  # the dictionary has the case the language wants
+      elif item_type in ('h1', 'h2', 'h3') and txt.islower():
+        txt = txt[0].upper() + txt[1:]  # 'images', 'publication'; not 'hklStats'
 
     ## in case of cif file:
     if OV.FileFull().endswith('.cif') and item_type == 'snumtitle':
@@ -2798,7 +2924,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
           counter += 1
       if cnt > 1:
         txt += (' (%s/%s)') %(current, counter - 1)
-      font_colour = '#ffdf09'
+      from gui.theme import snumtitle as theme_snumtitle
+      font_colour = theme_snumtitle.title_font_colour(font_colour)
     ## Actually print the text on the new image item.
     wX, wY = IT.write_text_to_draw(draw,
                             txt,
@@ -2809,8 +2936,12 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
                             valign=valign,
                             align=halign,
                             max_width=width * self.scale,
-                            titleCase=self.titleCase,
-                            font_colour=font_colour)
+                            titleCase=title_case,
+                            font_colour=font_colour,
+                            centre_height=((centre_height or image.size[1]) - centre_top) if centre else None,
+                            centre_top=centre_top,
+                            extra_nudge=(OV.GetParam('gui.timage.%s.text_nudge' % item_type, 0) or 0) if item_type else 0,
+                            shift_type=item_type)
     return image
 
   def make_timage_border (self, image, weight=1, fill='#ababab'):
@@ -2889,6 +3020,32 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     return image
 
 
+  @staticmethod
+  def mix_colours(colour, towards, fraction):
+    """colour moved this fraction of the way to towards (hex or rgb tuples)"""
+    a = IT.HTMLColorToRGB(colour) if isinstance(colour, str) else colour
+    b = IT.HTMLColorToRGB(towards) if isinstance(towards, str) else towards
+    return tuple(int(round(a[i] + (b[i] - a[i]) * fraction)) for i in range(3))
+
+  @staticmethod
+  def image_gap(pams):
+    """gui.timage.<type>.gap: pixels (unscaled) of panel colour right of the button"""
+    try:
+      return max(0, int(getattr(pams, 'gap', 0) or 0))
+    except (TypeError, ValueError):  # a skin with a bad value: no gap, said
+      print("gui.timage.*.gap must be a whole number of pixels")
+      return 0
+
+  @staticmethod
+  def top_bar_px(arrows):
+    """height (unscaled) of a 'bar:top:N' highlight bar, else 0"""
+    if not arrows or 'bar:top' not in arrows:
+      return 0
+    try:
+      return int(arrows.split('bar:top:')[1].split(',')[0].split(':')[0])
+    except (IndexError, ValueError):
+      return 2  # make_arrows' default weight
+
   def make_arrows(self, state, width, arrows, image, height, base_colour, off_L, on_L, hover_L, scale=1.0):
     draw = None
     if state == "off":
@@ -2915,6 +3072,25 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
         img = img.resize(nSize, Image.LANCZOS)
         image.paste(img,(0,0))
 
+    # a bar on top (tabs, cbtn style 'tab'): at rest the colour hover used to
+    # have, hover a little lighter (gui.timage.tab.bar_hover_L), the highlight
+    # colour for the chosen tab and while a run is in progress ('highlight');
+    # 'onrest': an open state keeps the resting bar (split buttons)
+    bar_fill = fill
+    if 'bar:top' in arrows:
+      rest = IT.adjust_colour(OV.GetParam('gui.html.base_colour').rgb, luminosity=hover_L)
+      lighter = IT.adjust_colour(rest, luminosity=OV.GetParam('gui.timage.tab.bar_hover_L', 1.15) or 1.15)
+      onrest = 'onrest' in arrows
+      if state == 'off' or (state == 'on' and onrest):
+        bar_fill = rest
+      elif state == 'hover' or (state == 'hoveron' and onrest):
+        bar_fill = lighter
+      elif state == 'highlight':
+        bar_fill = OV.GetParam('gui.html.highlight_colour').rgb
+
+    # cbtn arrows: the state colour only fills the disc behind the ring/arrow
+    # mark; outside it the button background shows (gui.timage.cbtn.arrow_disc)
+    disc_colour = None
     if 'bar' in arrows:
       draw = ImageDraw.Draw(image)
       try:
@@ -2926,12 +3102,16 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
       except:
         weight = 2
       #weight = int(round(weight * self.size_factor,0))
-      if side == 'right':
-        sidefill = fill
-      else:
-        sidefill = fill
-      image = IT.add_whitespace(image=image, side=side, weight=weight * self.scale, colour = sidefill, overwrite=True)
-
+      sidefill = bar_fill
+      if 'arrow' in arrows and OV.GetParam('gui.timage.cbtn.arrow_disc', False):
+        disc_colour = fill
+        # under a bar on top the disc takes the bar's colour
+        # (gui.timage.cbtn.disc_bar; False: the darker state colour as before)
+        if side == 'top' and OV.GetParam('gui.timage.cbtn.disc_bar', True):
+          disc_colour = bar_fill
+      # a bar on top (cbtn style 'tab') is drawn as well as the disc
+      if disc_colour is None or side == 'top':
+        image = IT.add_whitespace(image=image, side=side, weight=weight * self.scale, colour = sidefill, overwrite=True)
     if 'arrow' in arrows:
       draw = ImageDraw.Draw(image)
       direction = "up"
@@ -2960,7 +3140,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
           fill = IT.adjust_colour(fill,luminosity = 1.6)
         else:
           fill = IT.adjust_colour(fill,luminosity = 0.8)
-      image = IT.create_arrows(image, draw, height, direction=direction, colour=fill, type='dots', align = align, width=width, scale=scale)
+      top_bar = self.top_bar_px(arrows) * self.scale if 'bar:top' in arrows else 0
+      image = IT.create_arrows(image, draw, height, direction=direction, colour=fill, type='dots', align = align, width=width, scale=scale, disc_colour=disc_colour, top_bar=top_bar, state=state)
 
     if 'char' in arrows:
       draw = ImageDraw.Draw(image)
@@ -3009,11 +3190,8 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     if txt == "none":
       return
     font = IT.registerFontInstance(font_name, font_size)
-    tw = (get_text_size(draw, txt, font)[0])
-
-    wX, wY  = get_text_size(draw, txt, font)
-    #left_start =  (self.width-wX) - right_margin
-    top = height - wY + IT.sys_top_adjust(-8, self.scale)
+    # by the font's baseline, not this path's ink: a 'g' or 'y' made it jump up
+    top = height - IT.baseline_px(font) + IT.sys_top_adjust(-8, self.scale)
     IT.write_text_to_draw(draw,
                        txt,
                        top_left=(left_start, top),
@@ -3022,17 +3200,28 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
                        font_colour=colour,
                        max_width=width
                        )
+    # where this line's capitals start (as drawn, after the font's shift):
+    # the title is centred in the space above it
+    return (top - IT.font_shift_px(font, txt)
+            + 2 * IT.middle_px(font, txt) - IT.baseline_px(font))
 
-  def drawSpaceGroupInfo(self, draw, luminosity=1.9, right_margin=8, font_name="Serif", max_height=50):
+  @staticmethod
+  def sg_colour_on(image):
+    """Pure white, unless the title is very light (then near-black): judged
+    from the right quarter of the title image, where the space group goes.
+    Mid colours such as the green 'cif' title keep white."""
+    w, h = image.size
+    patch = image.crop((w - max(1, w // 4), 0, w, h)).convert('RGB').resize((1, 1))
+    r, g, b = patch.getpixel((0, 0))
+    if (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 > 0.8:
+      return (20, 20, 20)
+    return (255, 255, 255)
+
+  def drawSpaceGroupInfo(self, draw, font_colour=(255, 255, 255), right_margin=8, font_name="Serif", max_height=50):
     dr = draw
     im = Image.new('RGBA', (self.width, max_height * self.scale), (0,0,0,0))
     draw = ImageDraw.Draw(im)
     upon_advance = None
-    base_colour = self.params.html.base_colour.rgb
-    font_colour = IT.adjust_colour(base_colour, luminosity=luminosity)
-    #if OV.IsEDData():
-      #font_colour = self.params.ed_fg.rgb
-    scale = OV.GetParam('gui.timage.snumtitle.sginfo_scale')
     fscale = self.scale * OV.GetParam('gui.timage.snumtitle.sginfo_scale')
     try:
       txt_l = []
@@ -3470,6 +3659,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
           )
 
     txt = text.replace("-", " ")
+    txt = translate_label(txt) or txt
     IT.write_text_to_draw(draw,
                        txt,
                        font_name=font_name,
@@ -3546,6 +3736,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     draw = ImageDraw.Draw(image)
     IT.gradient_bgr(draw, width, height)
     txt = item.replace("cbtn-", "")
+    txt = translate_label(txt) or txt
     IT.write_text_to_draw(draw,
                                txt,
                                font_colour=font_colour,
@@ -3612,7 +3803,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     image.paste(content)
     return image
 
-  def icon_items(self, idx, state, name, icon_size=None):
+  def icon_items(self, idx, state, name, icon_size=None, key=None):
     d = {}
     border = True
     colourise = False
@@ -3635,7 +3826,13 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     image = Image.new('RGBA', size, colour)
     cut = idxY * width, idxX * height, idxY * width + width, idxX * height + height
 
-    crop = self.iconSource.crop(cut)
+    from gui.theme import icons as theme_icons
+    crop = theme_icons.toolbar_cell(key)
+    if crop is None:
+      crop = self.iconSource.crop(cut)
+    elif theme_icons.tinted(key):
+      # painted in its state colour already (mask_same red, mask_ok green)
+      colourise = False
 
     if state == "highlight":
       colourise = '#ff0000'
@@ -3668,6 +3865,7 @@ spy.doBanner(GetVar(snum_refinement_banner_slide))
     else:
       outline_colour = self.params.skin.icon_border_colour.rgb
 
+    border = theme_icons.toolbar_border(border, state)
     if border:
       draw.rectangle((0, 0, image.size[0]-1, image.size[1]-1), outline=outline_colour)
       
@@ -3968,3 +4166,36 @@ if __name__ == "__main__":
 
   #a = Boxplot((0.054999999999999938, 0.56999999999999995, 0.63500000000000001, 0.67000000000000004, 0.68999999999999995, 0.76000000000000001))
   #a.makeBoxplot()
+
+
+def _mix(a, b, share):
+  """'#rrggbb' of a with share (0..1) of b mixed in."""
+  ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+  cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+  return '#%02x%02x%02x' % tuple(int(round(x + (y - x) * share)) for x, y in zip(ca, cb))
+
+
+def element_button_colours():
+  """Colours of the element buttons below the formula (gui.element_buttons):
+  neutral, under (fewer atoms than the formula), ok, over (more), font.
+  Unset colours come from the skin: the input background with a share of
+  gui.purple / gui.green / gui.red mixed in (tint, or tint_dark when the
+  input background is dark), text in the panel font colour."""
+  from gui.theme.glcolours import to_hex
+  def get(name, default=None):
+    v = OV.GetParam(name, default)
+    return to_hex(v) or default
+  base = get('gui.html.input_bg_colour', '#ffffff')
+  r, g, b = (int(base[i:i + 2], 16) for i in (1, 3, 5))
+  dark = 0.299 * r + 0.587 * g + 0.114 * b < 128
+  key = 'gui.element_buttons.tint_dark' if dark else 'gui.element_buttons.tint'
+  try:
+    share = float(OV.GetParam(key, 0.45 if dark else 0.25))
+  except (TypeError, ValueError):
+    share = 0.45 if dark else 0.25
+  out = {'neutral': get('gui.element_buttons.neutral') or base,
+         'font': get('gui.element_buttons.font_colour') or get('gui.html.font_colour', '#333333')}
+  for kind, skin in (('under', 'gui.purple'), ('ok', 'gui.green'), ('over', 'gui.red')):
+    out[kind] = (get('gui.element_buttons.%s' % kind)
+                 or _mix(base, get(skin, '#808080'), share))
+  return out

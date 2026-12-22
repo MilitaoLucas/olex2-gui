@@ -9,7 +9,7 @@ $-
 <!-- #ignoreif IsFileType('ires')
 <table border="0" width="100%" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableFirstcolColour)">
 <tr ALIGN='left' width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Extract;1 -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Extract-from-CIF;1 -->
 <td width='12%'>
   <b>Extract</b>
 </td>
@@ -106,7 +106,7 @@ $spy.gui.cif.check_for_embedded_hkl()
 <!-- #ignoreif not IsFileType('ires')
 <!-- #ignoreif not(spy.IsEDData())
 <tr ALIGN='left' width='100%'>
-<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=ED;1 -->
+<!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=ED-Scattering-Factors;1 -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
 <td width="12%">
   <b>ED SFAC</b>
@@ -148,25 +148,33 @@ $-
         "onchange=spy.actaGuiDisplay(html.GetValue('~name~'))",
         "readonly=False",
         "onchangealways=True",
-        "bgcolor=spy.refinement_acta_bg_colour()",
+        "fgcolor=spy.refinement_acta_colour()",
         )
       $-
     </td>
+    $spy.gui.tools.exti_aniso_row()
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- ==================================== SOLVENT MASKING INTERFACE BEGIN == -->
+<!-- One row: Mask | program | Update | Occ. | solvent r | trunc. (shrink r for Flat).
+     Every cell has an explicit width and the labels are kept short, the sum stays
+     below 100%: unsized cells once pushed the truncation input off the panel.
+     Each <ignore> holds complete cells only and the row is closed exactly once,
+     by the row_table_off after the last </ignore>.
+     A dynamical ED refinement ignores the mask, so the whole row is left out then. -->
+<!-- #ignoreif spy.gui.IsEDRefinement()
 <tr ALIGN='left' width='100%'>
 <!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Refinement-Masks;1 -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
       $+
         html.Snippet("gui/snippets/input-checkbox-td",
         "name=SNUM_REFINEMENT_USE_SOLVENT_MASK",
-        "label=Use Mask ",
+        "label=Mask ",
         "checked=spy.GetParam('snum.refinement.use_solvent_mask')",
         "onclick=spy.SetMasking(html.GetState(~name~))>>html.update()",
         "bgcolor=GetVar(HtmlTableFirstcolColour)",
         "disabled=spy.gui.IsEDRefinement()",
-        "td1=<td width=16%>"
+        "td1=<td width=11%>"
         )
       $-
 
@@ -179,11 +187,6 @@ Use a solvent mask (smtbx.mask or SQUEEZE)
 </ignore>
 </ignore>
 
-<ignore test="strcmp(spy.gui.IsEDRefinement(), True)">
-<td>
-Solvent masking is currently ignored for ED Dynamical Refinement
-</td>
-</ignore>
 
 
 <ignore test="strcmp(spy.gui.IsEDRefinement(), False)">
@@ -193,18 +196,18 @@ Solvent masking is currently ignored for ED Dynamical Refinement
     html.Snippet("gui/snippets/input-combo-td",
     "name=SNUM_REFINEMENT_RECOMPUTE_MASK_BEFORE_REFINEMENT_PRG",
     "value=spy.GetParam('snum.refinement.recompute_mask_before_refinement_prg')",
-    "items=Olex2;Platon",
-    "onchange=spy.change_hklsrc_according_to_mask_prg(html.GetValue('~name~'), gui)",
+    "items=Olex2;Platon;Flat",
+    "onchange=spy.change_hklsrc_according_to_mask_prg(html.GetValue('~name~'), gui)>>html.Update()",
     "bgcolor=GetVar(HtmlTableGroupBgColour)",
     "disabled=spy.gui.IsEDRefinement()",
-    "td1=<td width=20%>"
+    "td1=<td width=14%>"
     )
   $-
 
   $+
     html.Snippet("gui/snippets/input-checkbox-td",
     "name=SNUM_REFINEMENT_RECOMPUTE_MASK_BEFORE_REFINEMENT",
-    "label=Update Mask",
+    "label=Update ",
     "checked=spy.GetParam('snum.refinement.recompute_mask_before_refinement')",
     "oncheck=spy.SetMasking(html.GetState(~name~))>>
 spy.SetParam('snum.refinement.recompute_mask_before_refinement','true')>>
@@ -212,27 +215,35 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
     "onuncheck=spy.SetParam('snum.refinement.recompute_mask_before_refinement','false')",
     "bgcolor=GetVar(HtmlTableFirstcolColour)",
     "disabled=spy.gui.IsEDRefinement()",
+    "td1=<td width=13%>"
     )
   $-
 
-<!-- #ignoreif strcmp(spy.GetParam('snum.refinement.recompute_mask_before_refinement_prg'), 'Olex2')
-  <td width="11%"> </td>
-  <td width="10%">
-  </td>
-  <td width="11%"> </td>
-  <td width="10%">
-  </td>
-#ignoreif -->
+  $+
+    html.Snippet("gui/snippets/input-checkbox-td",
+    "name=SNUM_MASKS_OCCUPANCY_WEIGHTING",
+    "label=Occ.",
+    "checked=spy.GetParam('snum.masks.occupancy_weighting')",
+    "oncheck=spy.SetParam('snum.masks.occupancy_weighting','true')",
+    "onuncheck=spy.SetParam('snum.masks.occupancy_weighting','false')",
+    "bgcolor=GetVar(HtmlTableFirstcolColour)",
+    "disabled=spy.gui.IsEDRefinement()",
+    "td1=<td width=9%>"
+    )
+  $-
 
-
-<!-- #ignoreif strcmp(spy.GetParam('snum.refinement.recompute_mask_before_refinement_prg'), 'Platon')
-  <td width="11%"> solvent r</td>
-  <td width="10%">
+<!-- the radii of the mask program: Olex2 (smtbx.mask) and Flat each have their
+     own pair, Platon (SQUEEZE) has none. Positive strcmp tests, so a fourth
+     program value cannot render two pairs. -->
+<!-- #ignoreif not strcmp(spy.GetParam('snum.refinement.recompute_mask_before_refinement_prg'), 'Olex2')
+  <td width="13%">solvent r</td>
+  <td width="9%">
     <font size="$GetVar('HtmlFontSizeControls')">
     <input
       type="text"
       name = "SET_SNUM_MASKS_SOLVENT_RADIUS"
       width="100%"
+      height="GetVar('HtmlInputHeight')"
       valign="center"
       bgcolor="GetVar('HtmlTableBgColour')"
       fgcolor="GetVar('HtmlFontColour')"
@@ -241,8 +252,8 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
     >
     </font>
   </td>
-  <td width="11%">truncation</td>
-  <td width="10%">
+  <td width="11%">trunc.</td>
+  <td width="9%">
     <font size="$GetVar('HtmlFontSizeControls')">
     <input
       type="text"
@@ -258,27 +269,59 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
     </font>
   </td>
 #ignoreif -->
+
+<!-- #ignoreif not strcmp(spy.GetParam('snum.refinement.recompute_mask_before_refinement_prg'), 'Flat')
+  <td width="13%">solvent r</td>
+  <td width="9%">
+    <font size="$GetVar('HtmlFontSizeControls')">
+    <input
+      type="text"
+      name = "SET_SNUM_MASKS_FLAT_SOLVENT_RADIUS"
+      width="100%"
+      height="GetVar('HtmlInputHeight')"
+      valign="center"
+      bgcolor="GetVar('HtmlTableBgColour')"
+      fgcolor="GetVar('HtmlFontColour')"
+      value="spy.GetParam('snum.masks.flat_solvent_radius')"
+      onchange="spy.SetParam('snum.masks.flat_solvent_radius',html.GetValue('~name~'))"
+    >
+    </font>
+  </td>
+  <td width="11%">shrink r</td>
+  <td width="9%">
+    <font size="$GetVar('HtmlFontSizeControls')">
+    <input
+      type="text"
+      name = "SET_SNUM_MASKS_FLAT_SHRINK_RADIUS"
+      width="100%"
+      height="GetVar('HtmlInputHeight')"
+      valign="center"
+      bgcolor="GetVar('HtmlTableBgColour')"
+      fgcolor="GetVar('HtmlFontColour')"
+      value="spy.GetParam('snum.masks.flat_shrink_radius')"
+      onchange="spy.SetParam('snum.masks.flat_shrink_radius',html.GetValue('~name~'))"
+    >
+    </font>
+  </td>
+#ignoreif -->
+#ignoreif -->
 </ignore>
-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+#ignoreif -->
 
-
+<!-- the Masking Info row, shown whenever the mask is on -->
+<!-- #ignoreif not spy.GetParam('snum.refinement.use_solvent_mask')
 <ignore test="strcmp(spy.gui.IsEDRefinement(), False)">
-
 <tr ALIGN='left' width='100%%'>
 <!-- #include tool-help-first-column gui\blocks\tool-help-first-column.htm;help_ext=Masking-Info;1 -->
 <!-- #include row_table_on gui\blocks\row_table_on.htm;1; -->
 <td>
 <!-- #include mask_info spy.gui.tools.get_mask_info();1; -->
 </td>
-<!-- TABLE CLOSES AT THE END OF THE SECTION -->
-#ignoreif -->
-
-<!-- #ignoreif spy.GetParam('snum.refinement.use_solvent_mask')
-#ignoreif -->
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
-<!-- ==================================== SOLVENT MASKING INTERFACE END ==== -->
 </ignore>
+#ignoreif -->
+<!-- ==================================== SOLVENT MASKING INTERFACE END ==== -->
 
 
 <!-- ========================================== NOSPHERA2 INTERFACE BEGIN == -->
@@ -290,7 +333,7 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
       $+
         html.Snippet("gui/snippets/input-checkbox-td",
         "name=USE_ASPHERICAL@refine",
-        "checked=spy.GetParam('snum.NoSpherA2.use_aspherical')",
+        "checked=spy.nsa2_get_param('use_aspherical')",
         "label=NoSpherA2 ",
         "height=0",
         "td1=<td align='left' width="22%">",
@@ -298,7 +341,7 @@ html.SetState('SNUM_REFINEMENT_USE_SOLVENT_MASK', 'true')",
         "onclick=spy.NoSpherA2.toggle_GUI()")
       $-
 
-<!-- #ignoreif spy.GetParam('snum.NoSpherA2.use_aspherical')
+<!-- #ignoreif spy.nsa2_get_param('use_aspherical')
 <td>
 Use non-spherical atomic scattering factors
 </td>
@@ -308,7 +351,7 @@ Use non-spherical atomic scattering factors
 
 
 
-<!-- #ignoreif not spy.GetParam('snum.NoSpherA2.use_aspherical')
+<!-- #ignoreif not spy.nsa2_get_param('use_aspherical')
 
 <td width='20%' align='right'>
 <b>Source of .tsc:</b> 
@@ -325,7 +368,7 @@ Use non-spherical atomic scattering factors
     valign="center"
     name="SNUM_REFINEMENT_NSFF_SOURCE"
     width="100%"
-    value="spy.GetParam('snum.NoSpherA2.source')"
+    value="spy.nsa2_get_param('source')"
     label=""
     setdefault="false"
     items="$spy.NoSpherA2.get_sources_string()"
@@ -419,6 +462,12 @@ $-
 <!-- ================================= -->
 </table>
 
+<!-- modulated structures: only with an .hklm HKL source, see Modulation.py -->
+<!-- #ignoreif not spy.modulation.show()
+<table border="0" width="$GetVar(HtmlTableWidth)" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableFirstcolColour)">
+<!-- #include h3-Modulation gui\tools\refine-modulation.htm;gui\blocks\tool-h3-off.htm;image=h3-Modulation;colspan=1;onclick=;2; -->
+</table>
+#ignoreif -->
 
 <table border="0" width="$GetVar(HtmlTableWidth)" cellpadding="1" cellspacing="1" bgcolor="$GetVar(HtmlTableFirstcolColour)">
 <!-- #includeif fs.Exists('refinement-settings-extra.htm') refinement-settings-extra refinement-settings-extra.htm;gui\blocks\tool-h3-off.htm;image=h3-Refinement-Settings-Extra;colspan=1;onclick=;2; -->

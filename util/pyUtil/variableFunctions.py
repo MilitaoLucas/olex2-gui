@@ -1,5 +1,4 @@
 import os
-import shutil
 import sys
 try:
   import pickle as pickle # faster C reimplementation of pickle module
@@ -7,19 +6,250 @@ except ImportError:
   import pickle # fall back on Python version
 import olex
 import olx
-import userDictionaries
-import ExternalPrgParameters
 from olexFunctions import OV
 from io import StringIO
 
 import phil_interface
 
-import iotbx.phil
-import libtbx.phil.command_line
-
 def getOlex2VersionInfo():
   txt = 'Olex2, OlexSys Ltd (compiled %s)' %OV.GetCompilationInfo()
   return txt
+
+def _build_nsa2_phil_type_map():
+  """Parse NoSpherA2.phil and return {snum_key: type_str} for all defined params."""
+  import re
+  phil_file = os.path.join(os.path.dirname(__file__), 'NoSpherA2', 'NoSpherA2.phil')
+  type_map = {}
+  try:
+    with open(phil_file, 'r') as f:
+      lines = f.readlines()
+  except IOError:
+    return type_map
+  scope_stack = []
+  current_key = None
+  for line in lines:
+    stripped = line.strip()
+    m = re.match(r'^(\w+)\s*\{', stripped)
+    if m:
+      scope_stack.append(m.group(1))
+      current_key = None
+      continue
+    if stripped == '}':
+      if scope_stack:
+        scope_stack.pop()
+      current_key = None
+      continue
+    if stripped.startswith('.'):
+      m = re.match(r'^\.type\s*=\s*(\w+)', stripped)
+      if m and current_key is not None:
+        type_name = m.group(1)
+        if type_name == 'choice':
+          type_name = 'str'
+        full_key = '.'.join(scope_stack + [current_key])
+        type_map[full_key] = type_name
+        current_key = None
+      continue
+    m = re.match(r'^(\w+)\s*=', stripped)
+    if m:
+      current_key = m.group(1)
+  return type_map
+
+_NSA2_PHIL_TYPE_MAP = None
+
+def _nsa2_get_type(snum_key):
+  """Return the phil type string ('bool','int','float','str') for a snum.* key."""
+  global _NSA2_PHIL_TYPE_MAP
+  if _NSA2_PHIL_TYPE_MAP is None:
+    _NSA2_PHIL_TYPE_MAP = _build_nsa2_phil_type_map()
+  return _NSA2_PHIL_TYPE_MAP.get(snum_key, 'str')
+
+_NSA2_PER_STRUCTURE = ('snum.NoSpherA2.PTB_PREREFINE', 'snum.NoSpherA2.PTB_PREREFINE_DONE')
+
+def _nsa2_cast_value(snum_key, value):
+  """Cast *value* to the Python type declared in the phil definition for *snum_key*."""
+  if value is None or not isinstance(value, str):
+    return value  # Already typed or missing — leave as-is.
+  type_name = _nsa2_get_type(snum_key)
+  if type_name == 'bool':
+    return value.strip().lower() in ('true', '1', 'yes')
+  if type_name == 'int':
+    try:
+      return int(value)
+    except (ValueError, TypeError):
+      return value
+  if type_name == 'float':
+    try:
+      return float(value)
+    except (ValueError, TypeError):
+      return value
+  return value  # str (default)
+
+def _nsa2_cast_bool_like(value, default=False):
+  """Coerce common bool-like persisted values to Python bool."""
+  if isinstance(value, bool):
+    return value
+  if value is None:
+    return default
+  if isinstance(value, (int, float)):
+    return bool(value)
+  if isinstance(value, str):
+    lowered = value.strip().lower()
+    if lowered in ('true', '1', 'yes', 'y', 'on', 't'):
+      return True
+    if lowered in ('false', '0', 'no', 'n', 'off', 'f', ''):
+      return False
+  return default
+
+def _nsa2_header_key_from_param(key):
+  """Map snum.NoSpherA2.* params to canonical NoSpherA2 Header paths."""
+  suffix = key[len('snum.NoSpherA2.'):]
+  explicit_map = {
+    'file': 'NoSpherA2.table_of_form_factors.file',
+    'file_origin': 'NoSpherA2.table_of_form_factors.origin',
+    'file_hash': 'NoSpherA2.electron_density_generator.file_hash',
+    'selected_salted_model': 'NoSpherA2.electron_density_generator.salted.model',
+  }
+  partitioning_keys = {
+    'NoSpherA2_SF',
+    'NoSpherA2_Partition',
+    'becke_accuracy',
+    'auxiliary_basis',
+    'auxiliary_basis_beta',
+    'NoSpherA2_ECP',
+    'NoSpherA2_debug',
+    'NoSpherA2_ED',
+  }
+  generator_keys = {
+    'method',
+    'basis_name',
+    'charge',
+    'multiplicity',
+    'Relativistic',
+    'ncpus',
+    'mem',
+    'source',
+    'Thakkar_Cations',
+    'Thakkar_Anions',
+    'cluster_radius',
+    'cluster_grow',
+    'DIIS',
+    'full_HAR',
+    'temperature',
+    'basis_adv',
+    'basis_adv_string',
+    'fchk_file',
+    'distro',
+    'OCC_df_basis',
+    'PTB_use_purify',
+    'muliplicity',
+  }
+
+  if suffix in explicit_map:
+    return explicit_map[suffix]
+  if suffix in partitioning_keys:
+    return 'NoSpherA2.partitioning.%s' % suffix
+  if suffix in generator_keys:
+    return 'NoSpherA2.electron_density_generator.%s' % suffix
+  if suffix.startswith(('ORCA_', 'pySCF_', 'ELMOdb.', 'xharpy.', 'frag_HAR.')):
+    return 'NoSpherA2.electron_density_generator.%s' % suffix
+  return 'NoSpherA2.%s' % suffix
+
+
+def _nsa2_normalize_param_key(key):
+  """Normalize NoSpherA2 keys to snum.NoSpherA2.* form.
+
+  Accepted shorthand examples:
+  - method -> snum.NoSpherA2.method
+  - NoSpherA2.method -> snum.NoSpherA2.method
+  - snum.NoSpherA2.method -> unchanged
+  """
+  key = str(key)
+  if key.startswith('snum.NoSpherA2.'):
+    return key
+  if key.startswith('NoSpherA2.'):
+    return 'snum.%s' % key
+  if '.' not in key:
+    return 'snum.NoSpherA2.%s' % key
+  if key.startswith(('user.', 'olex2.', 'snum.')):
+    return key
+  return 'snum.NoSpherA2.%s' % key
+
+
+def _nsa2_should_persist_to_header(key):
+  """Return False for NoSpherA2 UI/runtime-only keys that should not go to .ins."""
+  if not key.startswith('snum.NoSpherA2.'):
+    return False
+  suffix = key[len('snum.NoSpherA2.'):]
+  if suffix.startswith('map.'):
+    return False
+  if suffix.startswith('Property'):
+    return False
+  return True
+
+def _nsa2_clear_header_param_if_present(header_key):
+  """Clear a legacy NoSpherA2 Header value only if it actually exists."""
+  if OV.GetHeaderParam(header_key, None) not in (None, ''):
+    OV.ClearHeaderParam(header_key)
+
+def nsa2_get_param(key, default=None):
+  """Global accessor exposed as spy.nsa2_get_param for HTML/UI conditions.
+
+  Returns values cast to the Python type declared in the phil definition
+  (bool, int, float, or str).  Values retrieved from the structure Header are
+  always strings, so they are cast here; values from the phil handler are
+  already typed and are returned unchanged.
+  """
+  key = _nsa2_normalize_param_key(key)
+  if key.startswith('snum.NoSpherA2.'):
+    header_key = _nsa2_header_key_from_param(key)
+    if not _nsa2_should_persist_to_header(key):
+      # Clean up legacy persisted values for phil-only/runtime keys.
+      _nsa2_clear_header_param_if_present(header_key)
+      return OV.GetParam(key, default)
+    v = OV.GetHeaderParam(header_key, None)
+    # Treat empty header strings as missing so we can still resolve live params.
+    if v not in (None, ''):
+      return _nsa2_cast_value(key, v)
+    if key in _NSA2_PER_STRUCTURE:
+      # the live phil still holds the previously opened structure's pTB state
+      return False if _nsa2_get_type(key) == 'bool' else ''
+    v = OV.GetParam(key, default)
+    # Persist any actually used NoSpherA2 value into Header for this structure,
+    # including defaults that were consumed through this accessor.
+    if v not in (None, ''):
+      OV.SetHeaderParam(header_key, v)
+    else:
+      _nsa2_clear_header_param_if_present(header_key)
+    if v is None and _nsa2_get_type(key) == 'bool':
+      # snum.NoSpherA2 not registered yet (start-up HTML built before the plugin
+      # loads): None reaches #ignoreif as '' and Olex2 drops the whole block
+      return bool(default)
+    return _nsa2_cast_value(key, v)
+
+  v = OV.GetParam(key, default)
+  if key in ('user.refinement.has_HT', 'user.NoSpherA2.show_broken_sym'):
+    return _nsa2_cast_bool_like(v, False)
+  return v
+
+def nsa2_set_param(key, value):
+  """Global setter exposed as spy.nsa2_set_param for HTML/UI controls."""
+  key = _nsa2_normalize_param_key(key)
+  if key.startswith('snum.NoSpherA2.'):
+    header_key = _nsa2_header_key_from_param(key)
+    if _nsa2_should_persist_to_header(key):
+      if value in (None, ''):
+        _nsa2_clear_header_param_if_present(header_key)
+      else:
+        OV.SetHeaderParam(header_key, value)
+    else:
+      # Ensure old persisted values are removed for phil-only/runtime keys.
+      _nsa2_clear_header_param_if_present(header_key)
+  OV.SetParam(key, value)
+
+OV.registerFunction(nsa2_get_param)
+OV.registerFunction(nsa2_set_param)
+OV.registerFunction(nsa2_get_param, False, 'NoSpherA2')
+OV.registerFunction(nsa2_set_param, False, 'NoSpherA2')
 
 def getDefaultPrgMethod(prgType):
   import olexex
@@ -117,7 +347,7 @@ OV.registerFunction(SwitchAllAlertsOn)
 
 def VVD_to_phil():
   phil_strings = []
-  structureVVDPath = r"%s/%s.vvd" %(OV.StrDir(),OV.FileName())
+  structureVVDPath = r"%s/%s.vvd" %(OV.StrDir(),OV.StructureName())
   # Changed pickle file name from 'vvd.pickle' to 'OV.FileName().vvd'
   oldPicklePath = r"%s/vvd.pickle" %OV.StrDir()
   #snum_scopes = ('refinement','dimas','metacif','history','solution','report','workflow')
@@ -234,6 +464,7 @@ def set_params_from_ires():
     OV.SetParam('snum.refinement.max_cycles', cycles.split()[0])
 
 def LoadStructureParams():
+  import ExternalPrgParameters
   import olexex
   ExternalPrgParameters.definedControls = [] # reset defined controls
   olx.current_mask = None
@@ -313,13 +544,14 @@ def LoadStructureParams():
       refinementMethod = 'CGLS' # work-around for bug #26
     set_params_from_ires()
 
-  olexex.onSolutionProgramChange(solutionPrg, solutionMethod)
+  # every structure load rebuilds the page right after (reap's html.Update)
+  olexex.onSolutionProgramChange(solutionPrg, solutionMethod, update=False)
   olexex.onRefinementProgramChange(refinementPrg, refinementMethod)
 
 OV.registerFunction(LoadStructureParams)
 
-def SaveStructureParams(no_save='false'):
-  if OV.FileName() != 'none' and no_save != 'true':
+def SaveStructureParams(no_save=False):
+  if OV.FileName() != 'none' and not OV.get_bool_from_any(no_save):
     structure_phil_file = os.path.join(OV.StrDir(), OV.ModelSrc()) + ".phil"
     olx.phil_handler.save_param_file(
       file_name=structure_phil_file, scope_name='snum', diff_only=True)
@@ -364,7 +596,10 @@ def OnStructureLoaded(previous):
     #gui.skin.change_bond_colour()
   if olx.FileExt().lower() in ('cif', 'oxm'):
     import History
-    History.tree = None
+    if olx.FileExt().lower() == 'cif' and OV.GetParam('user.refinement.refine_cif_in_place', False):
+      History.hist.load_cif_history()
+    else:
+      History.tree = None
   elif previous != OV.FileFull() or OV.IsClientMode():
     import History
     History.hist.loadHistory()
@@ -373,13 +608,103 @@ def OnStructureLoaded(previous):
     OV.SetParam("snum.refinement.use_solvent_mask", olx.Ins("ABIN") != "n/a")
     call_listener('structure')
   elif olx.IsFileType('cif'):
+    call_listener('structure')
     if olx.GetVar("cif_uses_masks", 'false') == 'true':
       OV.SetParam("snum.refinement.use_solvent_mask", True)
 
 OV.registerFunction(OnStructureLoaded)
 
+def hkl_batches(hkl):
+  """The twin components (batch numbers, as positive numbers) of an HKLF 5 file, sorted; [] for any other .hkl.
+  HKLF 5 marks a reflection's contributing components with negative batch numbers (columns 29-32), so a file
+  without a negative one is not HKLF 5."""
+  comps, negative = set(), False
+  try:
+    with open(hkl, 'r', errors='replace') as f:
+      for line in f:
+        if len(line) < 32:
+          continue
+        try:
+          h, k, l, b = int(line[0:4]), int(line[4:8]), int(line[8:12]), int(line[28:32])
+        except ValueError:  # a line of another layout (a header, text): not a reflection line
+          continue
+        if h == k == l == 0:
+          break
+        if b == 0:   # a plain batch-free file in this layout
+          continue
+        negative = negative or b < 0
+        comps.add(abs(b))
+  except OSError as e:
+    print("Reflections: cannot read %s (%s)" % (hkl, e))
+    return []
+  return sorted(comps) if negative else []
+
+
+def _basf_from_ins(ins, n):
+  """The n BASF values of a .ins (PLATON's <name>_tw.ins beside the _tw.hkl it wrote), or None."""
+  try:
+    with open(ins, 'r', errors='replace') as f:
+      for line in f:
+        if line[:4].upper() == "BASF":
+          vals = [float(v) for v in line.split()[1:]]
+          return vals if len(vals) == n else None
+  except (OSError, ValueError) as e:  # no usable BASF line: equal fractions are used
+    print("Reflections: no BASF from %s (%s)" % (os.path.basename(ins), e))
+  return None
+
+
+def fit_model_to_hkl(hkl):
+  """After choosing a reflection file: make the model's twinning fit it, and say what changed.
+  An HKLF 5 file names each reflection's twin components itself, so a TWIN card is removed (the two cannot be
+  refined together) and there must be one BASF per component after the first. The values come from a .ins of the
+  same name beside the file (PLATON's TwinRotMat writes <name>_tw.hkl and <name>_tw.ins), else from the model when
+  it has the right number, else equal fractions. A file that is not HKLF 5 sets the model back to HKLF 4."""
+  import olex_core
+  if not hkl or not os.path.isfile(hkl):
+    return
+  model = olex_core.GetRefinementModel(False)
+  current = model.get('hklf', {}).get('value', 4)
+  twin = model.get('twin')
+  comps = hkl_batches(hkl)
+  if not comps:
+    if current >= 5:
+      olex.m("HKLF 0")
+      print("Reflections: %s is not HKLF 5: the model is HKLF 4 again" % os.path.basename(hkl))
+    return
+  n = len(comps)
+  have = list(model.get('hklf', {}).get('basf', []) or (twin or {}).get('basf', []) or [])
+  basf = _basf_from_ins(os.path.splitext(hkl)[0] + ".ins", n - 1)
+  source = "from %s" % (os.path.splitext(os.path.basename(hkl))[0] + ".ins")
+  if basf is None:
+    basf, source = (have, "kept") if len(have) == n - 1 else ([round(1.0 / n, 4)] * (n - 1), "equal")
+  # the first component gets 1 - sum(BASF): values that leave it nothing make the refinement diverge at once
+  # (PLATON's estimates for components with few reflections can add up to more than 1)
+  if basf and (any(v <= 0 or v >= 1 for v in basf) or sum(basf) >= 1):
+    pos = [max(v, 0.01) for v in basf]
+    f = 0.5 / sum(pos)
+    source += ", sum %.3f >= 1 or a value out of 0..1: scaled so the first component starts at 0.5" % sum(basf)
+    basf = [round(v * f, 4) for v in pos]
+  if twin is None and current == 5 and [round(v, 4) for v in have] == [round(v, 4) for v in basf]:
+    return   # already fits
+  done = []
+  if twin is not None:
+    olex.m("DelIns TWIN")
+    done.append("TWIN removed")
+  olex.m("HKLF %d" % n)
+  olex.m("DelIns BASF")
+  olex.m("AddIns BASF %s" % " ".join("%.4f" % v for v in basf))
+  done.append("HKLF 5, %d components, BASF %s (%s)" % (n, " ".join("%.3f" % v for v in basf), source))
+  print("Reflections: %s is HKLF 5: %s" % (os.path.basename(hkl), "; ".join(done)))
+
+
 def OnHKLChange(hkl):
   olx.HKLSrc(hkl)
+  try:
+    fit_model_to_hkl(hkl)
+  except Exception as e:  # the file is chosen anyway; the refinement says what does not fit
+    print("Reflections: could not fit the model to %s (%s)" % (os.path.basename(hkl), e))
+    if hasattr(sys, '_wing_debugger'):
+      raise
   OV.SetParam('snum.current_process_diagnostics', 'data')
   olex.m("spy.make_HOS('True')")
   OV.ResetMaskHKLWarning()

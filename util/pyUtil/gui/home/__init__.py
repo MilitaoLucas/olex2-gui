@@ -6,7 +6,8 @@ from olexFunctions import OV
 
 def BGColorForValue(value):
   if value == '' or value == '?':
-    return "#FFDCDC"
+    from htmlTools import missing_input_colour
+    return missing_input_colour()
   return OV.GetParam('gui.html.input_bg_colour')
 
 
@@ -37,12 +38,13 @@ class MultipleDataset:
     for i in range(0, cnt):
       name = olx.xf.DataName(i)
       if name == "global" or not name:
-        rv.append((i, name, "", "", False))
+        rv.append((i, name, "", (2, ""), False))
         continue
       display = ""
+      # by the sort item (CCDC number); blocks without it after those, in file order (a combined CIF keeps the
+      # order of its files, which usually follows the paper's numbering; block names often do not)
       sort = olx.Cif('%s#%i' % (sort_key, i))
-      if sort == "n/a":
-        sort = name
+      sort = (1, "%06d" % i) if sort in ("n/a", "", "?", ".") else (0, sort)
       if len(name) > 15:
         display = "%s..%s" % (name[:6], name[-6:])
       else:
@@ -59,7 +61,7 @@ class MultipleDataset:
     op = os.path.split(self.cif_name)[0]
     cp = os.path.split(olx.FileFull())[0]
     if op == cp:
-      file_name = olx.FileName()
+      file_name = OV.StructureName()
       for index, name, display, sk, do_show in self.datasets:
         if name == file_name:
           return  index
@@ -96,21 +98,21 @@ class MultipleDataset:
         if is_CIF:
           reapfile = os.path.join(olx.FilePath(), olx.xf.DataName(current)) + ".res"
           if not os.path.exists(reapfile):
-            action = "export>>reap '%s'" % reapfile
+            action = 'export>>reap "%s"' % reapfile
             display = "*EXP/LOAD*"
             highlight = olx.GetVar('HtmlHighlightColour')
           else:
-            action = "reap '%s'" % reapfile
+            action = 'reap "%s"' % reapfile
             highlight = olx.GetVar('gui.blue')
             fg = '#ffffff'
             display = "*LOAD RES*"
         else:
-          action = 'reap \'%s#%s\'' % (self.cif_name, index)
+          action = 'reap "%s#%s"' % (self.cif_name, index)
           highlight = OV.GetParam('gui.green')
           fg = '#ffffff'
           display = "CIF %s" % display
       else:
-        action = 'reap \'%s#%s\'' % (self.cif_name, index)
+        action = 'reap "%s#%s"' % (self.cif_name, index)
         highlight = olx.GetVar('linkButton.bgcolor')
       name = name.replace("(", "_").replace(")", "_")
       display = display.replace("(", "_").replace(")", "_").replace("_0m_a", ".").replace("_auto", ".")
@@ -123,7 +125,7 @@ class MultipleDataset:
       "bgcolor=%s",
       "fgcolor=%s",
       )
-    $-''' % (display, name, action, highlight, fg)
+    $-''' % (display, name, action.replace('"', "&quot;"), highlight, fg)
 
     html += "</tr></table>"
     OlexVFS.write_to_olex("multicif.htm", html)

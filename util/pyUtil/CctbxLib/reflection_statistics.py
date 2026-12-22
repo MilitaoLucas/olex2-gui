@@ -2,6 +2,7 @@ from __future__ import division
 from cctbx_olex_adapter import OlexCctbxAdapter
 
 from olexFunctions import OV
+from variableFunctions import nsa2_get_param
 import olx
 
 from cctbx import statistics
@@ -99,7 +100,10 @@ class item_vs_resolution(OlexCctbxAdapter):
       self.binned_data = fo2.mean(use_binning=True)
 
     elif self.item == "rmerge_vs_resolution":
-      fo2 = self.reflections.f_sq_obs
+      if self.hklf_code == 2:
+        fo2, junk = self.get_fo_sq_fc(filtered=False, merge=False)
+      else:
+        fo2 = self.reflections.f_sq_obs
       self.info = fo2.info()
       try:
         stats = iotbx.merging_statistics.dataset_statistics(fo2, n_bins=n_bins)
@@ -117,7 +121,10 @@ class item_vs_resolution(OlexCctbxAdapter):
         #print b.d_min, b.d_max, b.cc_one_half, b.r_merge
 
     elif self.item == "i_over_sigma_vs_resolution":
-      fo2 = self.reflections.f_sq_obs_merged
+      if self.hklf_code == 2:
+        fo2, junk = self.get_fo_sq_fc(filtered=False, merge=True)
+      else:
+        fo2 = self.reflections.f_sq_obs_merged
       fo2.setup_binner(n_bins=n_bins)
       self.info = fo2.info()
       a = fo2.data()/fo2.sigmas()
@@ -139,21 +146,14 @@ class item_vs_resolution(OlexCctbxAdapter):
       fo2 = None
       fc = None
       if NoSpherA2:
-        table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+        table_name = str(nsa2_get_param("file"))
         table_name = table_name.lstrip().rstrip()
         fo2, fc = self.get_fo_sq_fc(
           one_h_function=self.get_one_h_function(table_name))
       else:
         fo2, fc = self.get_fo_sq_fc()
       if OV.GetParam("snum.refinement.use_solvent_mask"):
-        from smtbx import masks
-        f_mask = self.load_mask()
-        if f_mask:
-          if not self.reflections.f_sq_obs.space_group().is_centric() and\
-             self.reflections.f_sq_obs.anomalous_flag():
-            f_mask = f_mask.generate_bijvoet_mates()
-          f_mask_cs = f_mask.common_set(fo2)
-          fc = fc.array(data=fc.data() + f_mask_cs.data())
+        unused, fc = self.mask_load_and_match(fo2, fc)
       scale_factor = OV.GetOSF()
       fo = fo2.f_sq_as_f()
       fo.setup_binner(n_bins=n_bins)
@@ -231,7 +231,7 @@ class item_vs_resolution(OlexCctbxAdapter):
 #    if NoSpherA2:
 #      from refinement import FullMatrixRefine
 #      fmr = FullMatrixRefine()
-#      table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+#      table_name = str(nsa2_get_param("file"))
 #      nrml_eqns = fmr.run(build_only=True, table_file_name = table_name)
 #      fo2, fc = self.get_fo_sq_fc(one_h_function=nrml_eqns.one_h_linearisation)
 #    else:
@@ -275,7 +275,7 @@ class scale_factor_vs_resolution(OlexCctbxAdapter):
     fo2 = None
     fc = None
     if NoSpherA2:
-      table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+      table_name = str(nsa2_get_param("file"))
       table_name = table_name.lstrip().rstrip()
       fo2, fc = self.get_fo_sq_fc(
         one_h_function=self.get_one_h_function(table_name))
@@ -285,13 +285,7 @@ class scale_factor_vs_resolution(OlexCctbxAdapter):
     self.info = fo2.info()
     if OV.GetParam("snum.refinement.use_solvent_mask"):
       from smtbx import masks
-      f_mask = self.load_mask()
-      if f_mask:
-        if not self.reflections.f_sq_obs.space_group().is_centric() and\
-           self.reflections.f_sq_obs.anomalous_flag():
-          f_mask = f_mask.generate_bijvoet_mates()
-        f_mask_cs = f_mask.common_set(fo2)
-        fc = fc.array(data=fc.data() + f_mask_cs.data())
+      unused, fc = self.mask_load_and_match(fo2, fc)
     weights = self.compute_weights(fo2, fc)
     self.binned_data = fo2.scale_factor(
       fc, weights=weights, use_binning=True)
@@ -325,6 +319,26 @@ class scale_factor_vs_resolution(OlexCctbxAdapter):
     return r
 
 
+def _mask_omitted(adapter, f_mask, obs_omitted, f_calc_omitted):
+  """(obs_omitted, f_calc_omitted + mask) for the omitted reflections of a plot, both
+  in the order of obs_omitted. f_mask is the whole mask, not the part mask_match
+  kept for the included reflections (that part has none of the omitted ones). Only
+  reflections the mask really lacks are left out, and then it says how many."""
+  if f_calc_omitted is None or obs_omitted is None or obs_omitted.size() == 0:
+    return obs_omitted, f_calc_omitted
+  f_mask_omit = adapter.mask_match(f_mask, obs_omitted, None)[0]
+  if f_mask_omit.size() < obs_omitted.size():
+    print("Plot: %d of %d omitted reflections have no solvent mask value and are left out."
+          % (obs_omitted.size() - f_mask_omit.size(), obs_omitted.size()))
+    obs_omitted = obs_omitted.common_set(f_mask_omit)
+  f_calc_omitted = f_calc_omitted.common_set(obs_omitted)
+  f_mask_omit = f_mask_omit.common_set(obs_omitted)
+  if f_calc_omitted.size() != obs_omitted.size():   # F_calc missing for some: keep the pairs that have both
+    obs_omitted = obs_omitted.common_set(f_calc_omitted)
+    f_mask_omit = f_mask_omit.common_set(obs_omitted)
+  return obs_omitted, f_calc_omitted.array(data=f_calc_omitted.data() + f_mask_omit.data())
+
+
 class f_obs_vs_f_calc(OlexCctbxAdapter):
   def __init__(self, batch_number=None):
     import os
@@ -332,15 +346,42 @@ class f_obs_vs_f_calc(OlexCctbxAdapter):
     from cctbx import maptbx, miller, sgtbx, uctbx, xray
     OlexCctbxAdapter.__init__(self)
     NoSpherA2 = OV.IsNoSpherA2()
-    if self.hklf_code == 5:
+    batch_numbers = None
+    one_h_function = None
+    if NoSpherA2:
+      table_name = str(nsa2_get_param("file")).lstrip().rstrip()
+      one_h_function = self.get_one_h_function(table_name)
+
+    if self.hklf_code == 2:
+      if [batch_number, self.reflections.batch_numbers_array].count(None) == 0:
+        fo2, f_calc, batch_numbers = self.get_fo_sq_fc(
+          one_h_function=one_h_function,
+          filtered=True,
+          merge=False,
+          return_scale_indices=True)
+        assert batch_number <= flex.max(batch_numbers), "batch_number <= max(batch_numbers)"
+        selection = (batch_numbers == batch_number)
+        f_sq_obs_filtered = fo2.select(selection)
+        f_obs_filtered = f_sq_obs_filtered.f_sq_as_f()
+        f_calc_filtered = f_calc.select(selection)
+        f_obs_omitted = None
+        f_calc_omitted = None
+        batch_numbers = flex.int(f_obs_filtered.size(), int(batch_number))
+      else:
+        f_sq_obs_filtered, f_calc_filtered, batch_numbers = self.get_fo_sq_fc(
+          one_h_function=one_h_function,
+          filtered=True,
+          merge=False,
+          return_scale_indices=True)
+        f_obs_filtered = f_sq_obs_filtered.f_sq_as_f()
+        f_obs_omitted = None
+        f_calc_omitted = None
+    elif self.hklf_code == 5:
       f_sq_obs_filtered = None
       f_calc_filtered = None
-      if NoSpherA2:
-        table_name = str(OV.GetParam("snum.NoSpherA2.file"))
-        table_name = table_name.lstrip().rstrip()
+      if one_h_function is not None:
         f_sq_obs, f_calc = OlexCctbxAdapter(do_filter=False).get_fo_sq_fc(
-          one_h_function=self.get_one_h_function(table_name),
-          filtered=False)
+          one_h_function=one_h_function, filtered=False)
       else:
         f_sq_obs, f_calc = OlexCctbxAdapter(do_filter=False).get_fo_sq_fc(filtered=False)
       f_sq_obs_filtered = f_sq_obs.common_set(self.reflections.f_sq_obs_filtered)
@@ -361,9 +402,7 @@ class f_obs_vs_f_calc(OlexCctbxAdapter):
         f_obs_filtered = f_obs_merged.common_set(self.reflections.f_sq_obs_filtered)
       f_calc_merged = None
       f_calc_filtered = None
-      if NoSpherA2:
-        table_name = str(OV.GetParam("snum.NoSpherA2.file"))
-        one_h_function = self.get_one_h_function(table_name)
+      if one_h_function is not None:
         try:
           f_calc_merged = self.f_calc(miller_set=f_obs_merged, one_h_function=one_h_function)
           f_calc_filtered = f_calc_merged.common_set(f_obs_filtered)
@@ -384,21 +423,12 @@ class f_obs_vs_f_calc(OlexCctbxAdapter):
     if OV.GetParam("snum.refinement.use_solvent_mask"):
       f_mask = self.load_mask()
       if f_mask:
-        if not self.reflections.f_sq_obs.space_group().is_centric() and\
-           self.reflections.f_sq_obs.anomalous_flag():
-          f_mask = f_mask.generate_bijvoet_mates()
-        f_mask_cs = f_mask.common_set(f_obs_filtered)
-        f_calc_filtered = f_calc_filtered.array(data=f_calc_filtered.data()+f_mask_cs.data())
+        # mask_match cuts the mask down to the included reflections: the omitted ones
+        # are matched against the whole mask
+        f_mask_all = f_mask
+        f_mask, f_calc_filtered = self.mask_match(f_mask_all, f_obs_filtered, f_calc_filtered)
         f_obs_filtered = f_sq_obs_filtered.f_sq_as_f()
-        if f_calc_omitted != None and f_obs_omitted.size() > 0:
-          f_mask_omit = f_mask.common_set(f_obs_omitted)
-          if f_mask_omit.data().size() < f_obs_omitted.data().size():
-            print("WARNING!\nMissing Information in the Mask about omitted reflections,\nomitted reflections will only display those where information\nabout the map is available!")
-            f_calc_omitted = f_calc_omitted.common_set(f_mask_omit)
-            f_calc_omitted = f_calc_omitted.array(f_calc_omitted.data()+f_mask_omit.data())
-            f_obs_omitted = f_obs_omitted.common_set(f_mask_omit)
-          else:
-            f_calc_omitted = f_calc_omitted.array(f_calc_omitted.data()+f_mask_omit.data())
+        f_obs_omitted, f_calc_omitted = _mask_omitted(self, f_mask_all, f_obs_omitted, f_calc_omitted)
     fo = flex.abs(f_obs_filtered.data())
     fc = flex.abs(f_calc_filtered.data())
     fo /= k
@@ -426,6 +456,8 @@ class f_obs_vs_f_calc(OlexCctbxAdapter):
     plot.yLegend = "F obs"
     plot.omit = self.reflections._omit
     plot.omit_shel = self.reflections._shel
+    plot.batch_numbers = batch_numbers
+    plot.hklf_code = self.hklf_code
     self.xy_plot = plot
 
 class I_obs_vs_I_calc(OlexCctbxAdapter):
@@ -435,20 +467,44 @@ class I_obs_vs_I_calc(OlexCctbxAdapter):
     from cctbx import maptbx, miller, sgtbx, uctbx, xray
     OlexCctbxAdapter.__init__(self)
     NoSpherA2 = OV.IsNoSpherA2()
-    if self.hklf_code == 5:
-      I_obs_filtered = None
-      I_calc_filtered = None
-      if NoSpherA2:
-        table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+    batch_numbers = None
+    do_scale = True
+    one_h_function = None
+    f_calc, f_calc_omitted = None, None
+    I_obs_omitted, I_calc_omitted = None, None
+    if NoSpherA2:
+      table_name = str(nsa2_get_param("file")).lstrip().rstrip()
+      one_h_function = self.get_one_h_function(table_name)
+
+    if self.hklf_code == 2:
+      if [batch_number, self.reflections.batch_numbers_array].count(None) == 0:
+        I_obs, f_calc, batch_numbers = self.get_fo_sq_fc(
+          one_h_function=one_h_function,
+          filtered=True,
+          merge=False,
+          return_scale_indices=True)
+        assert batch_number <= flex.max(batch_numbers), "batch_number <= max(batch_numbers)"
+        selection = (batch_numbers == batch_number)
+        I_obs_filtered = I_obs.select(selection)
+        f_calc = f_calc.select(selection)
+        batch_numbers = flex.int(I_obs_filtered.size(), int(batch_number))
+      else:
+        I_obs_filtered, f_calc, batch_numbers = self.get_fo_sq_fc(
+          one_h_function=one_h_function,
+          filtered=True,
+          merge=False,
+          return_scale_indices=True)
+    elif self.hklf_code == 5:
+      if one_h_function is not None:
         I_obs, f_calc = self.get_fo_sq_fc(
-          one_h_function=self.get_one_h_function(table_name),
+          one_h_function=one_h_function,
           filtered=False)
       else:
         I_obs, f_calc = self.get_fo_sq_fc(filtered=False)
       I_obs_filtered = I_obs.common_set(self.reflections.f_sq_obs_filtered)
       I_obs_omitted = I_obs.lone_set(I_obs_filtered)
-      I_calc_filtered = f_calc.common_set(self.reflections.f_sq_obs_filtered).as_amplitude_array().f_as_f_sq()
-      I_calc_omitted = f_calc.lone_set(I_calc_filtered).as_amplitude_aray().f_as_f_sq()
+      f_calc_ = f_calc.common_set(self.reflections.f_sq_obs_filtered)
+      f_calc_omitted, f_calc = f_calc.lone_set(f_calc_), f_calc_
     else:
       if [batch_number, self.reflections.batch_numbers_array].count(None) == 0:
         assert batch_number <= flex.max(self.reflections.batch_numbers_array.data()), "batch_number <= max(batch_numbers)"
@@ -460,10 +516,6 @@ class I_obs_vs_I_calc(OlexCctbxAdapter):
       else:
         I_obs_merged = self.reflections.f_sq_obs_merged
         I_obs_filtered = I_obs_merged.common_set(self.reflections.f_sq_obs_filtered)
-      I_calc_merged = None
-      I_calc_filtered = None
-      I_calc_omitted = None
-      do_scale = True
       if OV.IsEDRefinement():
         I_obs_all, I_calc_all = OV.GetACI().EDI.compute_Io_Ic(merge=False, skip_omitted=False)
         I_obs_filtered, I_calc_filtered = OV.GetACI().EDI.compute_Io_Ic(merge=False, skip_omitted=True)
@@ -471,42 +523,35 @@ class I_obs_vs_I_calc(OlexCctbxAdapter):
         I_calc_omitted = I_calc_all.lone_set(I_calc_filtered)
         do_scale = False
       else:
-        if NoSpherA2:
-          table_name = str(OV.GetParam("snum.NoSpherA2.file"))
-          one_h_function = self.get_one_h_function(table_name)
+        if one_h_function is not None:
           try:
-            I_calc_merged = self.f_calc(miller_set=I_obs_merged, one_h_function=one_h_function).as_amplitude_array().f_as_f_sq()
-            I_calc_filtered = I_calc_merged.common_set(I_obs_filtered)
-            I_calc_omitted = I_calc_merged.common_set(I_obs_merged).lone_set(I_calc_filtered)
+            f_calc = self.f_calc(miller_set=I_obs_merged, one_h_function=one_h_function)
+            I_calc_filtered = I_calc_filtered.common_set(I_obs_filtered)
+            f_calc = f_calc.common_set(I_obs_filtered)
+            f_calc_omitted = f_calc.lone_set(I_calc_filtered)
           except:
-            junk, f_calc_temp = self.get_fo_sq_fc(one_h_function=one_h_function)
-            I_calc_merged = f_calc_temp.common_set(I_obs_filtered).as_amplitude_array().f_as_f_sq()
+            junk, f_calc = self.get_fo_sq_fc(one_h_function=one_h_function)
+            f_calc = f_calc.common_set(I_obs_filtered)
             print("WARNING! It was not possible to obtain all values of Ic values\n for the plot, so omitted values are skipped!")
             I_calc_omitted = None
         else:
-          I_calc_merged = self.f_calc(miller_set=I_obs_merged).as_amplitude_array().f_as_f_sq()
-          I_calc_filtered = I_calc_merged.common_set(I_obs_filtered)
-          I_calc_omitted = I_calc_merged.common_set(I_obs_merged).lone_set(I_calc_filtered)
+          f_calc = self.f_calc(miller_set=I_obs_merged)
+          f_calc_ = f_calc.common_set(I_obs_filtered)
+          f_calc_omitted, f_calc = f_calc.common_set(I_obs_merged).lone_set(f_calc_), f_calc_
         I_obs_omitted = I_obs_merged.lone_set(I_obs_filtered)
         I_obs_filtered = self.reflections.f_sq_obs_filtered
 
-    if OV.GetParam("snum.refinement.use_solvent_mask"):
-      f_mask = self.load_mask()
-      if f_mask:
-        if not self.reflections.f_sq_obs.space_group().is_centric() and\
-           self.reflections.f_sq_obs.anomalous_flag():
-          f_mask = f_mask.generate_bijvoet_mates()
-        I_mask_cs = f_mask.common_set(I_obs_filtered).as_amplitude_array().f_as_f_sq()
-        I_calc_filtered = I_calc_filtered.array(data=I_calc_filtered.data() + I_mask_cs.data())
-        if I_calc_omitted != None and I_obs_omitted.size() > 0:
-          I_mask_omit = f_mask.common_set(I_obs_omitted).as_amplitude_array().f_as_f_sq()
-          if I_mask_omit.data().size() < I_obs_omitted.data().size():
-            print("WARNING!\nMissing Information in the Mask about omitted reflections,\nomitted reflections will only display those where information\nabout the map is available!")
-            I_calc_omitted = I_calc_omitted.common_set(I_mask_omit)
-            I_calc_omitted = I_calc_omitted.array(I_calc_omitted.data() + I_mask_omit.data())
-            I_obs_omitted = I_obs_omitted.common_set(I_mask_omit)
-          else:
-            I_calc_omitted = I_calc_omitted.array(I_calc_omitted.data() + I_mask_omit.data())
+    if f_calc:
+      if OV.GetParam("snum.refinement.use_solvent_mask"):
+        f_mask = self.load_mask()
+        if f_mask:
+          f_mask_all = f_mask   # the omitted reflections against the whole mask, as in f_obs_vs_f_calc
+          f_mask, f_calc = self.mask_match(f_mask_all, I_obs_filtered, f_calc)
+          I_obs_omitted, f_calc_omitted = _mask_omitted(self, f_mask_all, I_obs_omitted, f_calc_omitted)
+      I_calc_filtered = f_calc.as_amplitude_array().f_as_f_sq()
+      if f_calc_omitted != None and I_obs_omitted.size() > 0:
+        I_calc_omitted = f_calc_omitted.as_amplitude_array().f_as_f_sq()
+
     Io = flex.abs(I_obs_filtered.data())
     Ic = flex.abs(I_calc_filtered.data())
     if do_scale:
@@ -540,6 +585,8 @@ class I_obs_vs_I_calc(OlexCctbxAdapter):
     plot.yLegend = "I obs"
     plot.omit = self.reflections._omit
     plot.omit_shel = self.reflections._shel
+    plot.batch_numbers = batch_numbers
+    plot.hklf_code = self.hklf_code
     self.xy_plot = plot
 
 class f_obs_over_f_calc(OlexCctbxAdapter):
@@ -553,22 +600,14 @@ class f_obs_over_f_calc(OlexCctbxAdapter):
     f_sq_obs_filtered = None
     f_calc_filtered = None
     if NoSpherA2:
-      table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+      table_name = str(nsa2_get_param("file"))
       f_sq_obs_filtered, f_calc_filtered = self.get_fo_sq_fc(
         one_h_function=self.get_one_h_function(table_name))
     else:
       f_sq_obs_filtered, f_calc_filtered = self.get_fo_sq_fc()
     f_obs_filtered = f_sq_obs_filtered.f_sq_as_f()
     if OV.GetParam("snum.refinement.use_solvent_mask"):
-      from smtbx import masks
-      f_mask = self.load_mask()
-      if f_mask:
-        if not self.reflections.f_sq_obs.space_group().is_centric() and\
-           self.reflections.f_sq_obs.anomalous_flag():
-          f_mask = f_mask.generate_bijvoet_mates()
-        f_mask_cs = f_mask.common_set(f_obs_filtered)
-        f_calc_filtered = f_calc_filtered.array(data=f_calc_filtered.data() + f_mask_cs.data())
-
+      unused, f_calc_filtered = self.mask_load_and_match(f_sq_obs_filtered, f_calc_filtered)
     k = math.sqrt(OV.GetOSF())
     if binning == True:
       assert n_bins is not None
@@ -617,21 +656,13 @@ class normal_probability_plot(OlexCctbxAdapter):
     f_sq_obs = None
     f_calc = None
     if NoSpherA2:
-      table_name = str(OV.GetParam("snum.NoSpherA2.file"))
+      table_name = str(nsa2_get_param("file"))
       f_sq_obs, f_calc = self.get_fo_sq_fc(
         one_h_function=self.get_one_h_function(table_name))
     else:
       f_sq_obs, f_calc = self.get_fo_sq_fc()
     if OV.GetParam("snum.refinement.use_solvent_mask"):
-      from smtbx import masks
-      f_mask = self.load_mask()
-      if f_mask:
-        if not self.reflections.f_sq_obs.space_group().is_centric() and\
-           self.reflections.f_sq_obs.anomalous_flag():
-          f_mask = f_mask.generate_bijvoet_mates()
-        f_mask_cs = f_mask.common_set(f_sq_obs)
-        f_calc = f_calc.array(data=f_calc.data() + f_mask_cs.data())
-
+      unused, f_calc = self.mask_load_and_match(f_sq_obs, f_calc)
     f_obs = f_sq_obs.f_sq_as_f()
     f_sq_calc = f_calc.as_intensity_array()
     if distribution is None:
@@ -677,36 +708,25 @@ class fractal_dimension(OlexCctbxAdapter):
                parent = None,
                resolution=0.1,
                stepsize=0.01):
-    import olex
+    import olex, os
     self.info = OV.ModelSrc()
     map_type = "diff"
-    olex.m("spy.NoSpherA2.residual_map(%s)"%(str(resolution)))
+    stem = "%s_%s" % (self.info, map_type)
+    plot = stem + ".cube_fractal_plot"  # NoSpherA2 names it after the map, .cube or .cubeb alike
+    if os.path.exists(plot):
+      os.remove(plot)  # a plot left by an earlier run would pass as this one's
+    olex.m("spy.NoSpherA2.residual_map(%s, False, False, True)"%(str(resolution)))  # binary .cubeb, NoSpherA2 loads it in ms
     print("Made residual density map\nAnalyzing...")
+    self._run_fractal(stem + ".cubeb")
+    if not os.path.exists(plot):
+      # NoSpherA2 older than 21 Sep 2026 cannot read .cubeb and writes no plot; the text .cube works with every version
+      print("NoSpherA2 wrote no fractal plot from the .cubeb (older than 21 Sep 2026?), retrying with a text .cube")
+      olex.m("spy.NoSpherA2.residual_map(%s, False, False, False)"%(str(resolution)))
+      self._run_fractal(stem + ".cube")
+    if not os.path.exists(plot):
+      raise RuntimeError("NoSpherA2 -fractal wrote no %s, see its output above" % plot)
 
-    NoSpherA2 = OV.GetVar("NoSpherA2")
-    args = [NoSpherA2]
-    args.append("-fractal")
-    args.append("%s_%s.cube"%(self.info,map_type))
-    import subprocess
-    startinfo = None
-    if sys.platform[:3] == 'win':
-      startinfo = subprocess.STARTUPINFO()
-      startinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-      startinfo.wShowWindow = subprocess.SW_HIDE
-    if startinfo == None:
-      with subprocess.Popen(args, stdout=subprocess.PIPE) as p:
-        for c in iter(lambda: p.stdout.read(1), b''):
-          string = c.decode()
-          sys.stdout.write(string)
-          sys.stdout.flush()
-    else:
-      with subprocess.Popen(args, stdout=subprocess.PIPE, startupinfo=startinfo) as p:
-        for c in iter(lambda: p.stdout.read(1), b''):
-          string = c.decode()
-          sys.stdout.write(string)
-          sys.stdout.flush()
-
-    with open("%s_%s.cube_fractal_plot" % (self.info, map_type), 'r') as file:
+    with open(plot, 'r') as file:
       lines = file.readlines()
     info = lines[0].split()
     steps = int(info[0])
@@ -723,6 +743,37 @@ class fractal_dimension(OlexCctbxAdapter):
 
     print("Done!\nFractal Dimension plot according to K. Meindl and J. Henn (2008), Acta Cryst. A64, 404-418.")
 
+  def _run_fractal(self, map_file):
+    import os, subprocess, sys
+    # a quick check, so run it in the NoSpherA2 library Olex2 already holds (FLINT's) instead of a 75 MB process;
+    # the exe stays the fallback when the library is missing or the call fails
+    from cctbx_olex_adapter import _nsa2_dll
+    dll = _nsa2_dll()
+    if dll is not None:
+      import ctypes
+      log = os.path.abspath(map_file) + ".log"
+      enc = "mbcs" if os.name == "nt" else "utf-8"  # narrow argv is read in the ANSI code page on Windows
+      argv = [x.encode(enc) for x in ["NoSpherA2", "-out", log, "-fractal", os.path.abspath(map_file)]]
+      with dll.olex_lock:
+        rc = dll.nosphera2_run(len(argv), (ctypes.c_char_p*len(argv))(*argv))
+      if rc == 0:
+        return  # the log is the banner and citations; the result is the plot, read by the caller
+      try:
+        with open(log, errors="replace") as f:
+          tail = [x for x in f.read().splitlines() if x.strip()]
+      except OSError:
+        tail = []
+      print("NoSpherA2 library returned %d (%s); launching NoSpherA2.exe" % (rc, " | ".join(tail[-2:]) or "no output"))
+    startinfo = None
+    if sys.platform[:3] == 'win':
+      startinfo = subprocess.STARTUPINFO()
+      startinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+      startinfo.wShowWindow = subprocess.SW_HIDE
+    with subprocess.Popen([OV.GetVar("NoSpherA2"), "-fractal", map_file], stdout=subprocess.PIPE, startupinfo=startinfo) as p:
+      for c in iter(lambda: p.stdout.read(1), b''):
+        sys.stdout.write(c.decode())
+        sys.stdout.flush()
+
   def xy_plot_info(self):
     r = empty()
     r.title = "Fractal Dimension Plot"
@@ -737,7 +788,7 @@ class fractal_dimension(OlexCctbxAdapter):
       r.yLegend = "df(phi)"
     else:
       r.xLegend = "rho /eA^(-3)"
-      r.yLegend = "df(rho)"      
+      r.yLegend = "df(rho)"
     return r
 
 class bijvoet_differences_NPP:

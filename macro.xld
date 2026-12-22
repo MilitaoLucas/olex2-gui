@@ -63,8 +63,8 @@
       <cmd13 "storeparam startup file.relativePath(filefull()) true">
       <cmd14 "spy.setAllMainToolbarTabButtons()">
       <cmd15 "spy.reset_file_in_OFS(twinning-result.htm)">
-      <cmd16 "html.Update">
-      <cmd17 "spy.gui.get_default_notification(__structure___loaded_)">
+      <cmd16 "spy.gui.get_default_notification(__structure___loaded_,green_text,False)">
+      <cmd17 "html.Update">
       <cnd18 "if html.IsPopup(history-tree) then spy.popout_history_tree()">
     >
     <onabort
@@ -119,6 +119,18 @@
 
   <cmd
     <cmd1 "spy.SetParam(%1,%2)">
+  >
+>
+>
+
+<demo help="Demo mode: typed commands shown large in the info box. demo = on/off, demo on|off, demo buttons = also what buttons and panels run, demo settings = edit its settings"
+  <body
+    <args
+      <arg1 name="action" def="toggle">
+    >
+
+  <cmd
+    <cmd1 "if strcmp(%1,'settings') then 'spy.editparams(user.demo)' else 'spy.gui.demo.mode(%1)'">
   >
 >
 >
@@ -251,7 +263,7 @@
     >
     <cmd
       <cmd0 "xgrid.Visible(false)">
-      <cmd1 "spy.gui.maps.MapView(off)">
+      <cmd1 "spy.gui.maps.MapView(off,False)">
       <cmd2 "mode off">
       <cmd3 "user filepath()">
       <cmd4 "if not(spy.AnalyseRefinementSource()) then abort">
@@ -802,7 +814,7 @@
   <body
     <cmd
       <cmd1 "load style basedir()/etc/styles/default.glds">
-      <cmd2 "load scene basedir()/etc/styles/default.glps">
+      <cmd2 "load scene basedir()/etc/styles/default.glsp">
       <cmd3 "spy.SetParam(user.bonds.bzoom,80)">
       <cmd3 "spy.SetParam(user.bonds.mask,48)">
       <cmd3 "spy.SetParam(user.bonds.colour,elements)">
@@ -815,7 +827,7 @@
   <body
     <cmd
       <cmd1 "load style basedir()/etc/styles/default.glds">
-      <cmd2 "load scene basedir()/etc/styles/defaultu.glps">
+      <cmd2 "load scene basedir()/etc/styles/defaultu.glsp">
       <cmd3 "telp 50">
     >
   >
@@ -844,7 +856,15 @@
   >
 >
 
-</ help="Add command to the ins file"
+</ help="Add command to the ins file" comment="new syntax v.1"
+  <body
+    <args>
+    <cmd <cmd1 "addins %*">>
+  >
+>
+
+</ help="Add command to the ins file" version="0"
+   comment="old syntax v.0, will override newer for older versions"
   <body
     <args
       <arg1 name="name" def="">
@@ -852,10 +872,8 @@
       <arg3 name="name" def="">
       <arg4 name="name" def="">
       <arg5 name="name" def="">
-        >
-    <cmd
-      <cmd1 "addins %1 %2 %3 %4 %5">
     >
+    <cmd  <cmd1 "addins %1 %2 %3 %4 %5">>
   >
 >
 
@@ -1520,14 +1538,100 @@
   >
 >
 
-<sp help="short show part"
+<sp help="Show PARTs, e.g. sp 0 1 2 3 (up to 8; none = all), with the settings of the 0|n buttons: stays inside a uniq view when Unique is ticked, Col and Sel as ticked"
   <body
     <args
       <arg1 name="p1" def="">
-      <arg1 name="p2" def="">
+      <arg2 name="p2" def="">
+      <arg3 name="p3" def="">
+      <arg4 name="p4" def="">
+      <arg5 name="p5" def="">
+      <arg6 name="p6" def="">
+      <arg7 name="p7" def="">
+      <arg8 name="p8" def="">
     >
     <cmd
-      <cmd1 "showp %1 %2">
+      <cmd1 "spy.sp %1 %2 %3 %4 %5 %6 %7 %8">
+    >
+  >
+>
+
+<fixiso help="Make the selected atoms isotropic and fix their U: fixiso, fixiso 0.04. fixiso off refines U again (selected atoms, or all atoms in a PART). H atoms always ride on their parent atom"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+    >
+    <cmd
+      <cmd1 "spy.fixiso %1 %2">
+    >
+  >
+>
+
+<dpart help="PART, occupancy and fixed U for the selected atoms in one step: dpart 1 21 fixiso, dpart 2 -21 fixiso 0.04, dpart 1 free fixiso. Occupancy as in the ins file, or free"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+    >
+    <cmd
+      <cmd1 "spy.dpart %1 %2 %3 %4 %5">
+    >
+  >
+>
+
+<fitsplit help="Split the selected group and fit the new half (mode fit -s), then fix U of both halves when the mode ends: fitsplit same rigu fixiso 0.04"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+    >
+    <cmd
+      <cmd1 "spy.fitsplit %1 %2 %3 %4 %5">
+    >
+  >
+>
+
+<allmatch help="Put a restraint on the selected atoms and on the matching atoms of every copy of the molecule, shown or not, H atoms left out: e.g. allmatch flat 0.01, or allmatch dfix 1.33 0.02 C3 N5 (DFIX DANG SADI FLAT CHIV DELU SIMU RIGU ISOR EADP EXYZ)"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+      <arg6 name="a6" def="">
+      <arg7 name="a7" def="">
+      <arg8 name="a8" def="">
+      <arg9 name="a9" def="">
+    >
+    <cmd
+      <cmd1 "spy.allmatch %1 %2 %3 %4 %5 %6 %7 %8 %9">
+    >
+  >
+>
+
+<match_all help="Put a restraint on the selected atoms and on the matching atoms of every copy of the molecule, shown or not, H atoms left out: e.g. match_all flat 0.01, or match_all dfix 1.33 0.02 C3 N5 (DFIX DANG SADI FLAT CHIV DELU SIMU RIGU ISOR EADP EXYZ)"
+  <body
+    <args
+      <arg1 name="a1" def="">
+      <arg2 name="a2" def="">
+      <arg3 name="a3" def="">
+      <arg4 name="a4" def="">
+      <arg5 name="a5" def="">
+      <arg6 name="a6" def="">
+      <arg7 name="a7" def="">
+      <arg8 name="a8" def="">
+      <arg9 name="a9" def="">
+    >
+    <cmd
+      <cmd1 "spy.allmatch %1 %2 %3 %4 %5 %6 %7 %8 %9">
     >
   >
 >
@@ -1548,8 +1652,6 @@
 
 <hch help="hide carbon hydrogen atoms"
   <body
-    <args
-	>
     <cmd
       <cmd1 "sel bonds where bond.b.bai.z==1 && bond.a.bai.z==6">
       <cmd2 "sel bond atoms">
@@ -1557,10 +1659,39 @@
       <cmd4 "detach">
 >>>
 
+<dis help="Show the Modelling & Disorder Tools panel"
+   <body
+     <cmd
+       <cmd1 "html.ItemState * 0 tab* 2 tab-work 1 logo1 1 index-work* 1 info-title 1">
+       <cmd3 "html.ItemState h2-work-toolbox 1">
+       <cmd5 "html.ItemState h3-disorder-tools 1">
+>>>
+
+<dpp help="Disorder Picture"
+  <body
+    <args
+      <arg1 name="parts" def="2">
+    \>
+    <cmd
+      <cmd1 "sel part %1">
+      <cmd1 "sel atom bonds -a">
+      <cmd1 "group -n=dp1">
+>>>
+
+
+<diff help="Quick Difference map"
+  <body
+    <args
+      <arg1 name="res" def="6">
+      <arg1 name="m" def="">
+    \>
+    <cmd
+      <cmd1 "CalcFourier -diff -r=0.0%1 -m=%2">
+>>>
+
 <user_onstartup help="dummy definition" <body > >
 <user_onexit help="dummy definition" <body > >
 <custom_on_report help="dummy definition" <body > >
-
 
 <#include "custom.xld">
 <#include "app.ConfigDir()/custom.xld">

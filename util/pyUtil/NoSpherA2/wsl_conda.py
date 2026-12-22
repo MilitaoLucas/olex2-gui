@@ -3,7 +3,9 @@ import os
 import sys
 from pathlib import Path
 from olexFunctions import OlexFunctions
+from NoSpherA2.utilities import nsa2_get_param
 import time
+import patient_wait  # PyToolLib: Olex2 stays reachable while it waits
 OV = OlexFunctions()
 
 # TOOO: Test if linux system
@@ -52,12 +54,12 @@ class WSLAdapter(object):
     if len(self.disto_list) > 0:
       return self.disto_list
     try:
-      result = subprocess.run(["wsl", "--status"], capture_output=True, text=True, check=True)
+      result = subprocess.run(["wsl", "--status"], capture_output=True, text=True, errors="replace", check=True)
       if "not installed" in result.stdout:
         print("No WSL distributions are installed.")
         return []
       # in the headless this will hand for a minute - same as when you run it from cmd
-      result = subprocess.run(["wsl", "--list", "--verbose"], capture_output=True, text=True, check=True)
+      result = subprocess.run(["wsl", "--list", "--verbose"], capture_output=True, text=True, errors="replace", check=True)
       if "no installed distributions" in result.stdout:
         print("No WSL distributions are installed.")
         return []
@@ -106,13 +108,13 @@ class WSLAdapter(object):
   def call_command(self, command, tail_output = False, output_file=Path(".xharpy_olex2") / "sucrose" / "gpaw.txt"):
     """Calls a command in WSL and returns the output."""
     if not self.is_wsl:
-      result = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True)
+      result = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True, errors="replace")
       if result.returncode != 0:
         raise subprocess.CalledProcessError(result.returncode, command, result.stdout, result.stderr)
       return result.stdout.strip()
     try:
       wsl_cmd = ["wsl"]
-      selected_distro = OV.GetParam("snum.NoSpherA2.distro", None)
+      selected_distro = nsa2_get_param("distro", None)
       if selected_distro not in self.disto_list:
         print("Selected WSL distribution is not available. Using default: Ubuntu.")
         selected_distro = None
@@ -124,6 +126,7 @@ class WSLAdapter(object):
           shell=True,
           capture_output=True,
           text=True,
+          errors="replace",
           check=True,
           creationflags=self.creationflags
         )
@@ -135,17 +138,17 @@ class WSLAdapter(object):
         wsl_path = os.path.join("\\\\wsl.localhost",
                                 selected_distro if selected_distro else "Ubuntu",
                                 str(output_file).lstrip('/'))
-        time.sleep(1.0) #give the calculation a moment to start
+        patient_wait.sleep(1.0) #give the calculation a moment to start
         tries = 0
         # Wait for the output file to be created
         while not os.path.exists(wsl_path):
-          time.sleep(0.5)
+          patient_wait.sleep(0.5)
           tries += 1
           if tries >= 60: #lets give it 30 seconds to start
             print("Failed to locate the output file at "+str(wsl_path))
             OV.SetVar('NoSpherA2-Error',"Wfn-Output not found!")
             raise NameError('Wfn-Output not found!')
-        with open(wsl_path, "r") as f:
+        with open(wsl_path, "r", encoding="utf-8", errors="replace") as f:
           while result.poll() is None:
             x = None
             try:
@@ -154,7 +157,7 @@ class WSLAdapter(object):
               pass
             if x:
               print(x, end='')
-            time.sleep(0.15)
+            patient_wait.sleep(0.15)
 
     except subprocess.CalledProcessError as e:
       print(f"Error executing WSL command: {command}")
@@ -164,13 +167,13 @@ class WSLAdapter(object):
   def call_command_return(self, command):
     """Calls a command in WSL and returns the output."""
     if not self.is_wsl:
-      result = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True)
+      result = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True, errors="replace")
       if result.returncode != 0:
         raise subprocess.CalledProcessError(result.returncode, command, result.stdout, result.stderr)
       return result.stdout.strip()
     try:
       wsl_cmd = ["wsl"]
-      selected_distro = OV.GetParam("snum.NoSpherA2.distro", None)
+      selected_distro = nsa2_get_param("distro", None)
       if selected_distro is not None and selected_distro != "None":
         wsl_cmd.extend(["-d", selected_distro])
       result = subprocess.run(
@@ -178,6 +181,7 @@ class WSLAdapter(object):
           shell=True,
           capture_output=True,
           text=True,
+          errors="replace",
           check=True,
           creationflags=self.creationflags
       )

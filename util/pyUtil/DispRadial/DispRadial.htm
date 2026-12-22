@@ -1,0 +1,97 @@
+<!-- #include tool-top gui\blocks\tool-top.htm;image=#image;onclick=#onclick;1; -->
+
+<!-- #includeif spy.disprad.kleemiss_table_ui() disprad_kleemiss basedir()/util/pyUtil/DispRadial/DispRadial-kleemiss.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_GROUPS';help_ext=DispRadial_Groups;1 -->
+  <td width='14%' align='left'>
+    Element
+  </td>
+  <td width='16%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-combo",
+    "name=disprad@element",
+    "items=spy.disprad.element_list()",
+    "value=GetVar('disprad_el','')",
+    "onchange=setvar('disprad_el', html.GetValue('~name~'))>>html.Update()")
+  $-
+  </td>
+  <td width='16%' align='right'>
+    Correct
+  </td>
+  <td width='6%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=disprad_on",
+    "checked=spy.disprad.is_on(GetVar('disprad_el',''))",
+    "onclick=spy.disprad.toggle(GetVar('disprad_el',''),html.GetState('~name~'))>>html.Update()")
+  $-
+  </td>
+  <td width='32%' align='right'>
+    Terms
+  </td>
+  <td width='16%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-combo",
+    "name=disprad@terms",
+    "items=1;2;3;4",
+    "value=spy.GetParam('snum.DispRadial.n_terms')",
+    "onchange=spy.disprad.set_terms(html.GetValue('~name~'))>>html.Update()")
+  $-
+  </td>
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_BUTTONS';help_ext=DispRadial_Buttons;1 -->
+  <td width='14%' align='left'>
+    Refine
+  </td>
+  <td width='6%' align='left'>
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=disprad_refine",
+    "checked=spy.GetParam('snum.DispRadial.refine')",
+    "onclick=spy.disprad.set_refine(html.GetState('~name~'))>>html.Update()")
+  $-
+  </td>
+  $+
+    html.Snippet(GetVar(default_link),
+    "value=Dispersion Plot",
+    "name=DISPRAD_PLOT",
+    "hint=The tabulated constants and the refined curves against sin(theta)/lambda",
+    "onclick=spy.disprad.plot",
+    "td1=<td width='30%'>"
+    )
+  $-
+  $+
+    html.Snippet(GetVar(default_link),
+    "value=Report",
+    "name=DISPRAD_REPORT",
+    "hint=The coefficients and what they do to R, in the console",
+    "onclick=spy.disprad.print_current",
+    "td1=<td width='25%'>"
+    )
+  $-
+  $+
+    html.Snippet(GetVar(default_link),
+    "value=Off",
+    "name=DISPRAD_OFF",
+    "hint=Switch the correction off and forget the coefficients",
+    "onclick=spy.disprad.remove>>html.Update()",
+    "td1=<td width='25%'>"
+    )
+  $-
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='DISPRAD_TABLE';help_ext=DispRadial_Table;1 -->
+<td>
+  <table width="100%" align='center' border="0" style="border-collapse: collapse" cellpadding="0" cellspacing="3" bgcolor="$GetVar(HtmlTableBgColour)">
+    $spy.disprad.coefficient_table()
+  </table>
+</td>
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-footer gui\blocks\tool-footer.htm;colspan=2;1; -->
+
+<!-- %Radial Dispersion% -->

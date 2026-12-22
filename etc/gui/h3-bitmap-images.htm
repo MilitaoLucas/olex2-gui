@@ -2,7 +2,7 @@
 
 
 <!-- SECOND ROW -->
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IMAGE_BITMAP_ROW_2';help_ext=Bitmap-Image-Attributes;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IMAGE_BITMAP_ROW_2';help_ext=Bitmap-File-Type;1 -->
 
   <td width='8%' align='left'>
     %Type%
@@ -34,8 +34,9 @@
       name = "BITMAP_NO_BG"
       fgcolor="GetVar('HtmlFontColour')"
       bgcolor="GetVar('HtmlTableBgColour')"
-      onclick="spy.SetParam('user.image.bitmap.transparent_background',html.GetState(~name~))"
+      onclick="spy.SetParam('user.image.bitmap.transparent_background',html.GetState(~name~))>>spy.SaveUserParams()"
       manage="true"
+      checked="$spy.GetParam(user.image.bitmap.transparent_background)"
     >
     </font>
   </td>
@@ -45,7 +46,7 @@
   </td>
   $+
     html.Snippet(GetVar(default_link),
-    "value=Go!",
+    "value=Go",
     "name=DEFBTN_GO",
     "scope=#scope",
     "onclick=spy.gui.images.MakeBitmapImage()",
@@ -58,7 +59,7 @@
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- SECOND ROW -->
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IMAGE_BITMAP_ROW_2';help_ext=Bitmap-Image-Attributes1;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IMAGE_BITMAP_ROW_2';help_ext=Bitmap-Resolution-and-Size;1 -->
 
   <td width='20%' align='left'>
     Resolution (DPI)
@@ -155,9 +156,9 @@
       name = "TRIM_IMAGE"
       fgcolor="GetVar('HtmlFontColour')"
       bgcolor="GetVar('HtmlTableBgColour')"
-      onclick="spy.SetParam('user.image.bitmap.trim',html.GetState('~name~'))"
+      onclick="spy.SetParam('user.image.bitmap.trim',html.GetState('~name~'))>>spy.SaveUserParams()"
       manage="true"
-      checked="true"
+      checked="$spy.GetParam(user.image.bitmap.trim)"
     >
     </font>
   </td>
@@ -240,15 +241,25 @@
 
 <!-- FIRST ROW -->
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='IMAGE_SETTINGS_ROW_1';help_ext=Bitmap-Atom-Label-Fonts;1 -->
-  <td colspan=2 name-=IMAGE_BITMAP_CHOOSE_ATOM_LABEL_FONTS>
-    <a href="setfont AtomLabels ChooseFont(Olex2,spy.GetParam(user.image.bitmap.AtomLabels.font))>>spy.SetParam(user.image.bitmap.AtomLabels.font,GetFont(AtomLabels))"><b>Atom</b> Label Font (Olex2)</a> |
-    <a href="setfont AtomLabels ChooseFont(System,spy.GetParam(user.image.bitmap.AtomLabels.font))>>spy.SetParam(user.image.bitmap.AtomLabels.font,GetFont(AtomLabels))">(System Font)</a>
-</td>
+  <td>
+    Label fonts
+  </td>
+  <td>
+    <b>Atoms:</b>
+    <a href="setfont AtomLabels ChooseFont(Olex2,GetFont(AtomLabels))">Olex2</a> |
+    <a href="setfont AtomLabels ChooseFont(System,GetFont(AtomLabels))">System</a>
+  </td>
 
- <td colspan=2 name-=IMAGE_BITMAP_CHOOSE_BOND_LABEL_FONTS>
+  <td>
+    <b>Bonds:</b>
+    <a href="setfont BondLabels ChooseFont(Olex2,GetFont(BondLabels))">Olex2</a> |
+    <a href="setfont BondLabels ChooseFont(System,GetFont(BondLabels))">System</a>
+  </td>
 
-    <a href="setfont BondLabels ChooseFont(Olex2,spy.GetParam(user.image.bitmap.BondLabels.font))>>spy.SetParam(user.image.bitmap.BondLabels.font,GetFont(BondLabels))"><b>Bond</b> Label Font (Olex2)</a> |
-    <a href="setfont BondLabels ChooseFont(System,spy.GetParam(user.image.bitmap.BondLabels.font))>>spy.SetParam(user.image.bitmap.BondLabels.font,GetFont(BondLabels))">(System Font)</a>
+  <td>
+    <b>Angles:</b>
+    <a href="setfont AngleLabels ChooseFont(Olex2,GetFont(AngleLabels))">Olex2</a> |
+    <a href="setfont AngleLabels ChooseFont(System,GetFont(AngleLabels))">System</a>
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 

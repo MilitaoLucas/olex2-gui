@@ -5,6 +5,7 @@ import numpy as np
 import copy
 import os
 from olexFunctions import OV
+from variableFunctions import nsa2_get_param, nsa2_set_param
 
 cov_rad=[
   #THESE ARE THE VALUES FROM THE ORIGINAL SCRIPT
@@ -397,7 +398,7 @@ def read_cif(cif_name):
   cif_aniso = []
   cif_sym = []
   # res_int=[]
-  read_cif = open(cif_name, "r")
+  read_cif = open(cif_name, "r", encoding="utf-8", errors="replace")
   count = -1
   loop = False
   coord = False
@@ -582,7 +583,7 @@ def write_cif(res, cif_head, cif_sym, path="", name=""):
     output=str(name)+".cif"
   else:
     output = os.path.join(path,str(name)+".cif")
-  file = open(output, "w")
+  file = open(output, "w", encoding="utf-8", errors="replace")
   for i in range(len(cif_head)):
     string=cif_head[i]
     file.write(string)
@@ -688,7 +689,7 @@ def find_first_shell(mol,res,anum,part,l_frag,cap1):
 #    finds first bonded atoms from neighbouring residues
   anums = []
   count = 0
-  radius_tolerance = float(OV.GetParam('snum.NoSpherA2.frag_HAR.radius_tolerance'))
+  radius_tolerance = float(nsa2_get_param('frag_HAR.radius_tolerance'))
 #   A1=[mol[res][anum].x,mol[res][i].y,mol[res][i].z]
   for i in range(len(mol)):
     if i != res:
@@ -730,7 +731,7 @@ def find_second_shell(mol, cap1, res, part, cap2, hbond_ex, minHbond):
 #   print("cap1cap1cap1",cap1)
 #   A1=[mol[res][anum].x,mol[res][i].y,mol[res][i].z]
   count=0
-  radius_tolerance = float(OV.GetParam('snum.NoSpherA2.frag_HAR.radius_tolerance'))
+  radius_tolerance = float(nsa2_get_param('frag_HAR.radius_tolerance'))
   for j in range(len(cap1)):
     for i in range(len(mol)):
       l_res = None
@@ -793,7 +794,7 @@ def find_second_shell(mol, cap1, res, part, cap2, hbond_ex, minHbond):
 #
 #  plan=False
 #  n_atom=[]
-#  radius_tolerance = float(OV.GetParam('snum.NoSpherA2.frag_HAR.radius_tolerance'))
+#  radius_tolerance = float(nsa2_get_param('frag_HAR.radius_tolerance'))
 #  for i in range(len(res)):
 #    dist=atom_dist(atom,res[i])
 #    if 0.5 <  dist <= (atom.cov + res[i].cov+radius_tolerance):
@@ -827,7 +828,7 @@ def find_junction(mol,cap2,cap1,cell,res,part):
   j_num = 1
   elongate = []
   atom_j = []
-  radius_tolerance = float(OV.GetParam('snum.NoSpherA2.frag_HAR.radius_tolerance'))
+  radius_tolerance = float(nsa2_get_param('frag_HAR.radius_tolerance'))
   for j in range(len(cap2)):
     if cap2[j].ele != "H":  # NEW
       for i in range(len(mol)):
@@ -937,8 +938,8 @@ def build_cap(mol, res, cell, part):
   cap1 = []
   cap2 = []
   frag_core = []
-  hbond_ex = OV.GetParam('snum.NoSpherA2.frag_HAR.H_box_ex')
-  minHbond = OV.GetParam('snum.NoSpherA2.frag_HAR.min_H_bond')
+  hbond_ex = nsa2_get_param('frag_HAR.H_box_ex')
+  minHbond = nsa2_get_param('frag_HAR.min_H_bond')
   l_frag = []
   part_name = "atoms_" + str(abs(part))
   l_frag = getattr(mol[res], part_name)
@@ -999,7 +1000,7 @@ def build_cap(mol, res, cell, part):
 
 def find_hbond(mol,res,anum,part,l_frag):##NEW
 #    finds first bondet atoms from naibouring residues
-  radius_tolerance = float(OV.GetParam('snum.NoSpherA2.frag_HAR.radius_tolerance'))
+  radius_tolerance = float(nsa2_get_param('frag_HAR.radius_tolerance'))
   anums = []
   count = 0
   if l_frag[anum].ele == "H":
@@ -1097,7 +1098,7 @@ def write_xyz(res,path="",part=0,name=""):
     output=str(name)+".xyz"
   else:
     output=os.path.join(path,str(name+".xyz"))
-  file = open(output, "w")
+  file = open(output, "w", encoding="utf-8", errors="replace")
   file.write(str(len(res.atoms))+"\nXYZ file written during fragHAR handling of fragments! q:"+str(res.q)+" S:"+str(res.s)+" \n")
   for i in range(len(res.atoms)):
     string = str(res.atoms[i].ele)+" "+str(res.atoms[i].x)+" "+str(res.atoms[i].y)+" "+str(res.atoms[i].z)+"\n"
@@ -1118,7 +1119,7 @@ def read_qS(file,mol):
 
   # read charges and multiplisity from file
   if os.path.exists(file):
-    for line in open(file, "r"):
+    for line in open(file, "r", encoding="utf-8", errors="replace"):
       l_split = line.split()
       if l_split == []:
         pass
@@ -1154,7 +1155,7 @@ def run_frag_HAR_wfn(input_res, input_cif, input_qS, wfn_object, part):
   import shutil
   from utilities import cuqct_tsc
   from decors import run_with_bitmap
-  test_frag = OV.GetParam('snum.NoSpherA2.frag_HAR.H_test')
+  test_frag = nsa2_get_param('frag_HAR.H_test')
 
   import time
   t1 = time.time()
@@ -1222,27 +1223,30 @@ def run_frag_HAR_wfn(input_res, input_cif, input_qS, wfn_object, part):
       print(e)
       raise NameError('Unsuccesfull Wavefunction Calculation during fragHAR in fragment %d!' % i)
   t3 = time.time()
+  # a <name>.tshb from an earlier run would otherwise sit next to this run's table and be taken for it
+  stale = wfn_object.name + ".tshb"
+  if os.path.exists(stale):
+    os.remove(stale)
   try:
-    cuqct_tsc(wfns, cifs, groups)
+    # the fragments' densities as one joint .tshb (first wins, as in the table) when use_tshb is set;
+    # cuqct_tsc reads the setting and passes -tshb for RI-Fit and SALTED
+    cuqct_tsc(wfns, cifs, groups, tshb=True)
   except:
     raise NameError('Unsuccesfull Partitioning during fragHAR"')
+  # what this run wrote, in the order _adopt_cuqct_output takes it: .tshb, .tscb, .tsc
+  produced = []
   try:
-    sucess = False
-    if os.path.exists("experimental.tsc"):
-      shutil.move("experimental.tsc", wfn_object.name + ".tsc")
-      sucess = True
-    if os.path.exists("experimental.tscb"):
-      shutil.move("experimental.tscb", wfn_object.name + ".tscb")
-      sucess = True
-    if sucess == False:
+    for ext in (".tshb", ".tscb", ".tsc"):
+      if os.path.exists("experimental" + ext):
+        shutil.move("experimental" + ext, wfn_object.name + ext)
+        produced.append(ext)
+    if not produced:
       raise RuntimeError
   except:
     print("Error trying to move the tsc file! Make sure the calculation worked!")
     return
-  if os.path.exists(wfn_object.name + ".tscb"):
-    OV.SetParam('snum.NoSpherA2.file', wfn_object.name + ".tscb")
-  else:
-    OV.SetParam('snum.NoSpherA2.file', wfn_object.name + ".tsc")
+  from utilities import nsa2_adopt_tsc_file, nsa2_settings_header
+  nsa2_adopt_tsc_file(wfn_object.name + produced[0], "fragHAR", settings=nsa2_settings_header("fragHAR"))
   t4 = time.time()
   print("Timing of fragHAR:")
   print("-- " + "{:8.3f}".format(t2-t1) + " for fragmentation")

@@ -40,12 +40,12 @@ build_def = {
     (('~/build/repo/cctbx/build/', '~/build/repo/cctbx/modules/cctbx_project/',
     '/tmp/cctbx/', 'cctbx-mac64-arm.zip', '-j15'),),
 
-  'win32-32bit':
-    [('d:/devel/cctbx/cctbx_latest/build_win32_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-      'd:/tmp/cctbx/', 'cctbx-win32-sse2.zip', '-j20')],
-  'win32-64bit':
-    [('d:/devel/cctbx/cctbx_latest/build_win64_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-      'd:/tmp/cctbx/', 'cctbx-win64.zip', '-j20')],
+ # 'win32-32bit':
+ #   [('d:/devel/cctbx/cctbx_latest/build_win32_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
+ #     'd:/tmp/cctbx/', 'cctbx-win32-sse2.zip', '-j20')],
+ # 'win32-64bit':
+ #   [('d:/devel/cctbx/cctbx_latest/build_win64_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
+ #     'd:/tmp/cctbx/', 'cctbx-win64.zip', '-j20')],
   'win32-64bit-next':
     [('d:/devel/cctbx/cctbx_latest/build_win64_py313/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
       'd:/tmp/cctbx/', 'cctbx-win64-next.zip', '-j20')],
@@ -54,8 +54,8 @@ build_def = {
 if option.dest == 'next':
   pass
 # build ALL win on win64
-build_def['win32-64bit'] += build_def['win32-32bit']
-build_def['win32-64bit'] += build_def['win32-64bit-next']
+#build_def['win32-64bit'] += build_def['win32-32bit']
+#build_def['win32-64bit'] += build_def['win32-64bit-next']
 
 build_def['linux-64bit'] += build_def['linux-64bit-next']
 if platform.processor() == "arm":
@@ -92,9 +92,18 @@ def compile(_platform):
         shutil.rmtree(bundle_dir)
       os.makedirs(bundle_dir)
       os.chdir(bundle_dir)
-      if os.system(bin_dir+'libtbx.python ' + src_dir + 'libtbx/bundle/copy_all.py cctbx') != 0:
+      if os.system(bin_dir+'libtbx.python ' + src_dir + 'libtbx/bundle/copy_all.py cctbx' +
+                   ' --skip_src="langchain;maptbx/bcr"') != 0:
         print('Failed to create a distribution...')
         return False
+
+      if sys.platform[:3] == 'win':
+        print("Signing cctbx...")
+        lib_dir = os.path.join(bundle_dir, 'cctbx_build', 'lib')
+        os.chdir(lib_dir)
+        if os.system("sign *.dll *.pyd") != 0:
+          print('Failed to sign a distribution...')
+          return False
 
       zip_name = tmp_dir + d[3]
       print('Creating ' +  zip_name + ':')

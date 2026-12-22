@@ -1,12 +1,12 @@
 t:cif_export_gui{
 <font size='+0'>
-<a href='export>>html.update'>
+<a href='export>>spy.gui.cif.after_export()>>html.update'>
     Extract <b>res/hkl </b></a>
 &nbsp;
-<a href='export>>html.update>>dire'>
+<a href='export>>spy.gui.cif.after_export()>>html.update>>dire'>
     Extract and <b>open directory </b></a>
 &nbsp;
-<a href='export>>reap "%(reapfile)s"'>
+<a href='export>>spy.gui.cif.after_export()>>reap "%(reapfile)s"'>
     Extract and <b>open </b>
 </a>
 </font>
@@ -15,130 +15,35 @@ t:cif_export_gui{
 t:cif_no_embedded_files{
 <font color=$GetVar(gui.orange)>You need a res/ins and hkl file to refine this structure</font>}
 
-
-t:part_0_and_n{
-<td align='left'>
-<font size="$GetVar('HtmlFontSizeControls')"><b>
-<input
-  type="button"
-  name="0 | %(part)s@%(scope)s"
-  value="0 | %(part)s"
-  width="100%%"
-  height="GetVar('HtmlInputHeight')"
-  onclick="freeze true>>spy.gui.tools.set_part_display(%(parts)s,%(part)s) >> freeze false >> focus"
-  bgcolor="GetVar('linkButton.bgcolor')"
-  fgcolor="GetVar('linkButton.fgcolor')"
-  custom="#custom"
-></b>
-</font>
-</td>
-
+t:sanitise_FVARs{
+"sel fvar %(id1)s"
+"sel fvar %(id2)s"
+"fvar %(id1)s"
+"sel fvar %(id1)s"
 }
 
-t:disorder_quicktool_no_options{
-
-  %(parts_display)s
-
-  <td>
-
-
-
-<font size="$GetVar('HtmlFontSizeControls')"><b>
-<input
-  type="button"
-  name="ALL@%(scope)s"
-  value="All"
-  height="GetVar('HtmlInputHeight')"
-  width="100%%"
-  onclick="showP>>focus"
-  bgcolor="$GetVar('linkButton.bgcolor')"
-  fgcolor="$GetVar('linkButton.fgcolor')"
-  custom="#custom"
-></b>
-</font>
-
-</td>
+t:p1{
+  part 1 21
+  selback
+  sel atom bonds -a
+  sel bond atoms -u
+  group -n=_p1
+  labels -p
 }
 
+t:p2{
+  part 2 -21
+  selback
+  sel atom bonds -a
+  sel bond atoms -u
+  group -n=_p2
+  labels -p
+}
 
-t:disorder_quicktool{
-
-  %(parts_display)s
-
-  <td>
-
-<font size="$GetVar('HtmlFontSizeControls')"><b>
-<input
-  type="button"
-  name="ALL@%(scope)s"
-  value="All"
-  width="100%%"
-  height="GetVar('HtmlInputHeight')"
-  onclick="showP>>focus"
-  bgcolor="$GetVar('linkButton.bgcolor')"
-  fgcolor="$GetVar('linkButton.fgcolor')"
-  custom="#custom"
-></b>
-</font>
-
-  </td>
-
-  <td width='4%%' align='right'>
-  Sel
-  </td>
-
-  <td width='4%%' align='right'>
-    <font size=$GetVar(HtmlFontSizeControls)>
-    <input
-      type='checkbox'
-      bgcolor="GetVar('HtmlTableBgColour')"
-      name='SELECT_PARTS@%(scope)s'
-      checked="spy.GetParam('user.parts.select')"
-      oncheck="spy.SetParam('user.parts.select','true')"
-      onuncheck="spy.SetParam('user.parts.select','false')"
-      target="Auto-Select PARTS"
-      onclick=""
-      value=''
-    >
-    </font>
-  </td>
-
-  <td width='5%%' align='right'>
-  Unique
-  </td>
-
-  <td width='4%%' align='right'>
-    <font size=$GetVar(HtmlFontSizeControls)>
-    <input
-      type='checkbox'
-      bgcolor="GetVar('HtmlTableBgColour')"
-      name='KEEP_UNIQUE@%(scope)s'
-      checked="spy.GetParam('user.parts.keep_unique')"
-      oncheck="spy.SetParam('user.parts.keep_unique','true')>>spy.gui.tools.make_unique()"
-      onuncheck="spy.SetParam('user.parts.keep_unique','false')"
-      target="Keep showing single fragments when switching the PART view"
-      onclick=""
-      value=''
-    >
-    </font>
-  </td>
-
-  <td width='20%%' align='right'>
-  <font size="$GetVar('HtmlFontSizeControls')">
-  <input
-    type='combo'
-    width='100%%'
-    height="$GetVar('HtmlInputHeight')"
-    name='set_label_content_disorder@%(scope)s'
-    value='Labels'
-    items="Occupancy<-o;Chem Occ.<-co;PART No<-p;Link-Code<-v;Labels<-l"
-    bgcolor="$GetVar('HtmlInputBgColour')"
-    onchange="spy.ChooseLabelContent(html.GetValue('~name~'))"
-    readonly="True"
-    custom="GetVar(custom_button);arrow_width: 20"
-  >
-  </font>
-  </td>
+spy.set_refinement_program('olex2.refine')
+html.update
+html.ItemState ed_gui 1 
+spy.ED.set_method('N-Beam')
 }
 
 t:minimal_gui_link_button{
@@ -160,6 +65,20 @@ t:minimal_gui_link_button{
   </font>
 }
 
+t:R_factor_display_no_R{
+  <table border="0" cellpadding="1" cellspacing="1" align='center' width='100%%'>
+  <tr>
+    <td>
+      <font size='%(font_size)s' color='%(colour)s'>
+      <b>
+        %(disp)s
+      </b>
+      </font>
+    </td>
+  </tr>
+</table>
+}
+
 t:R_factor_display_report{
 <table>
 <tr>
@@ -176,52 +95,53 @@ t:R_factor_display_report{
 }
 
 t:R_factor_display{
-<table width='100%%' border='0' cellspacing='0' cellpadding='0'>
+  <!-- inputs: a width in per cent is of the whole panel, not of the cell, so the
+       buttons are sized to their text (fit); the table is only as wide as
+       label and value, so the label sits next to its value -->
+  <table border="0" cellpadding="1" cellspacing="0" align='right'>
   <tr>
-    <td align='center'>
+    <td align='left' valign='middle'>
       <font size='%(font_size_wR2)s' color='$GetVar(gui.watermark)'>
-        <b><i>R</i><sub>1&nbsp;</sub></b>
+        <b><i>R</i><sub>1</sub></b>
       </font>
     </td>
-
-    <td align='right'>
+    <td align='right' valign='middle'>
       <font size='%(font_size_R1)s' color='%(font_colour_R1)s'>
         <b>
         <input
           type='button'
-          align='right'
           bgcolor="GetVar('HtmlTableBgColour')"
           name='R1_GUI'
-          weight='bold'
-          height='38'
+          fit='true'
           flat="#flat"
           value='%(R1)s&thinsp;%%'
           onclick='spy.make_reflection_graph(gui_fobs_fcalc)'
-          border='#ffffff
-          custom="GetVar(R1_button)"
         >
         </b>
-        <!--<b>%(R1)s</b>-->
       </font>
-        <!--$spy.MakeHoverButton('tiny-%%','spy.make_reflection_graph(gui_fobs_fcalc)')-->
     </td>
   </tr>
-
   <tr>
-    <td align='center'>
-            <font size='%(font_size_wR2)s' color='$GetVar(gui.watermark)'><b><i>wR</i><sub>2&nbsp;</sub></b>&nbsp;</font>
+    <td align='left' valign='middle'>
+      <font size='%(font_size_wR2)s' color='$GetVar(gui.watermark)'>
+        <b><i>wR</i><sub>2</sub></b>
+      </font>
     </td>
-
-    <td align='right'>
-      <font size='%(font_size_wR2)s' color='%(font_colour_wR2)s'>
-        <b>%(wR2)s</b>&nbsp;
+    <td align='right' valign='middle'>
+      <font size='%(font_size_wR2)s' color='%(font_colour_R1)s'>
+        <b>
+        <input
+          type='button'
+          bgcolor="GetVar('HtmlTableBgColour')"
+          name='wR2_GUI'
+          fit='true'
+          flat="#flat"
+          value='%(wR2)s'
+          onclick='spy.make_reflection_graph(gui_fobs_fcalc)'
+        >
+        </b>
       </font>
-
-      <font size='%(font_size_wR2)s' color='%(grey)s'>
-        <b>%%</b>
-      </font>
-  </td>
-
+    </td>
   </tr>
 </table>
 }
@@ -249,7 +169,6 @@ t:conflicts_header_row_start{
     </td>
 }
 
-
 t:conflicts_header_row_files{
     <td bgcolor='%(head_colour)s'>
       <table>
@@ -272,7 +191,6 @@ t:conflicts_header_row_files{
       </table>
     </td>
 }
-
 
 t:conflicts_user_value_header{
 <td width='%(col_w)s%%' bgcolor='%(head_colour)s'><font color='white'><b>New User Value</b></font></td>
@@ -322,7 +240,6 @@ t:conflicts_display_2{
   </tr>
 </table>
 }
-
 
 t:input_html_tool{
 <html>
@@ -381,10 +298,8 @@ t:_gui_notification{
 }
 
 t:gui_notification{
-      <font color='%(col_fg)s'><b> %(txt)s </b></font>
+    <font color='%(col_fg)s'><b> %(txt)s </b></font>
 }
-
-
 
 t:weight_total{
     <td width='12%'>
@@ -393,7 +308,7 @@ t:weight_total{
     <td width='4%%' align='left'>
       BUTTON
     </td>
-    <td width='10%%' align='left'>
+    <td width='20%%' align='left'>
       TEMPLATE
     </td>
     }
@@ -432,7 +347,6 @@ t:weight_button{
 >
 &nbsp;
 </b>}
-
 
 t:restraints_top{
   <td align='left'>
@@ -474,8 +388,8 @@ t:EDT_gui{
         bgcolor="GetVar('HtmlTableGroupBgColour')"
         name="EDT@ED"
         checked="not(strcmp(xf.rm.Exti(),'n/a'))"
-        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI"
-        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>delins EXTI"
+        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI>>html.update"
+        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>delins EXTI>>html.update"
       >
     </td>
 
@@ -557,13 +471,30 @@ t:exti_gui{
         bgcolor="GetVar('HtmlTableFirstcolColour')"
         name='SNUM_REFINEMENT_EXTI'
         checked="not(strcmp(xf.rm.Exti(),'n/a'))"
-        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI"
-        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>delins EXTI"
+        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI>>html.update"
+        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>spy.gui.tools.set_exti_aniso_gui(false)>>delins EXTI>>html.update"
       >
     </td>
 
-    <td width='22%'>
+    <td width='12%'>
       <b>$spy.gui.tools.refine_extinction()<b>
+    </td>
+}
+
+t:exti_aniso_gui{
+    <td width='5%' align='right'>
+      <b>aniso </b>
+    </td>
+
+    <td width='4%'>
+      <input
+        type='checkbox'
+        bgcolor="GetVar('HtmlTableFirstcolColour')"
+        name='SNUM_REFINEMENT_EXTI_ANISO'
+        checked="spy.gui.tools.exti_aniso_on()"
+        oncheck="spy.gui.tools.set_exti_aniso_gui(true)>>html.update"
+        onuncheck="spy.gui.tools.set_exti_aniso_gui(false)>>html.update"
+      >
     </td>
 }
 
@@ -578,8 +509,8 @@ t:swat_gui{
         bgcolor="GetVar('HtmlTableFirstcolColour')"
         name='SNUM_REFINEMENT_SWAT'
         checked="not(strcmp(xf.rm.Swat(),'n/a'))"
-        oncheck="spy.SetParam(snum.refinement.refine_swat,3)>>addins SWAT 1 1"
-        onuncheck="spy.SetParam(snum.refinement.refine_swat,0)>>delins SWAT"
+        oncheck="spy.SetParam(snum.refinement.refine_swat,3)>>addins SWAT 1 1>>html.update"
+        onuncheck="spy.SetParam(snum.refinement.refine_swat,0)>>delins SWAT>>html.update"
       >
     </td>
 
@@ -599,8 +530,8 @@ t:exti_or_swat_gui{
         bgcolor="GetVar('HtmlTableFirstcolColour')"
         name='SNUM_REFINEMENT_EXTI'
         checked="not(strcmp(xf.rm.Exti(),'n/a'))"
-        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI"
-        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>delins EXTI"
+        oncheck="spy.SetParam(snum.refinement.refine_extinction,3)>>addins EXTI>>html.update"
+        onuncheck="spy.SetParam(snum.refinement.refine_extinction,0)>>delins EXTI>>html.update"
       >
     </td>
 
@@ -614,8 +545,8 @@ t:exti_or_swat_gui{
         bgcolor="GetVar('HtmlTableFirstcolColour')"
         name='SNUM_REFINEMENT_SWAT'
         checked="not(strcmp(xf.rm.Swat(),'n/a'))"
-        oncheck="spy.SetParam(snum.refinement.refine_swat,3)>>addins SWAT 1 1"
-        onuncheck="spy.SetParam(snum.refinement.refine_swat,0)>>delins SWAT"
+        oncheck="spy.SetParam(snum.refinement.refine_swat,3)>>addins SWAT 1 1>>html.update"
+        onuncheck="spy.SetParam(snum.refinement.refine_swat,0)>>delins SWAT>>html.update"
       >
     </td>
 }
@@ -647,53 +578,58 @@ t:edt_gui{
 }
 
 t:snum_cell_display{
-  <tr bgcolor=$GetVar(HtmlTableGroupBgColour)>
-    <td width='33%%'>
-       <b>a </b>= %(a)s
-    </td>
+  <table border="0" cellpadding="2" cellspacing="2" align='left' width='100%%' >
+    <tr bgcolor=$GetVar(HtmlTableGroupBgColour)>
+      <td width='33%%'>
+         <b>a</b>&nbsp;=&nbsp;%(a)s
+      </td>
+      <td width='33%%'>
+         <b>&alpha;</b>&nbsp;=&nbsp;%(alpha)s&deg;
+      </td>
+      <td width='33%%'>
+         <b>Z</b>&nbsp;=&nbsp;%(Z)s
+      </td>
+    </tr>
+    <tr align='left' bgcolor=$GetVar(HtmlTableGroupBgColour)>
+      <td width='33%%'>
+         <b>b</b>&nbsp;=&nbsp;%(b)s
+      </td>
+      <td width='33%%'>
+         <b>&beta;</b>&nbsp;=&nbsp;%(beta)s&deg;
+      </td>
+      <td width='33%%'>
+         <b>Z'</b>&nbsp;=&nbsp;%(Zprime)s
+      </td>
+    </tr>
+    <tr align='left' bgcolor=$GetVar(HtmlTableGroupBgColour)>
+      <td>
+         <b>c</b>&nbsp;=&nbsp;%(c)s
+      </td>
+      <td>
+         <b>&gamma;</b>&nbsp;=&nbsp;%(gamma)s&deg;
+      </td>
+      <td>
+         <b>V</b>&nbsp;=&nbsp;%(volume)s
+      </td>
+    </tr>
+ </table> 
+}
 
-    <td width='33%%'>
-       <b>&alpha; </b>=%(alpha)s&deg;
-    </td>
-
-    <td width='33%%'>
-       <b>Z </b>= %(Z)s
-    </td>
-  </tr>
-
-  <tr align='left' bgcolor=$GetVar(HtmlTableGroupBgColour)>
-
-    <td width='33%%'>
-       <b>b </b>= %(b)s
-    </td>
-
-    <td width='33%%'>
-       <b>&beta; </b>= %(beta)s&deg;
-    </td>
-
-    <td width='33%%'>
-       <b>Z' </b>= %(Zprime)s
-    </td>
-  </tr>
-
-  <tr align='left' bgcolor=$GetVar(HtmlTableGroupBgColour)>
-    <td>
-       <b>c </b>= %(c)s
-    </td>
-    <td>
-       <b>&gamma; </b>= %(gamma)s&deg;
-    </td>
-    <td>
-       <b>V </b>= %(volume)s
-    </td>
-  </tr>
+t:no_battery_gui{
+  <table border="0" cellpadding="2" cellspacing="2" align='left' width='100%%' >
+    <tr>
+     <td>
+        <a target="%(hint)s" href="spy.editparams(user.diagnostics.refinement.dpr)">..</a>
+     </td>
+    </tr>
+  </table>
 }
 
 t:battery_gui{
-  <table border="0" cellpadding="0" cellspacing="0" align='center' width='100%%' >
+  <table border="0" cellpadding="2" cellspacing="2" align='left' width='100%%' >
     <tr align='center' width="100%%">
       <td align='center'>
-        <a target="%(hint)s" href="echo '%(hint)s'"><zimg src="%(img_name)s"></a>
+        <a target="%(hint)s" href="spy.editparams(user.diagnostics.refinement.dpr)"><zimg src="%(img_name)s"></a>
       </td>
 
       <td align='center'>
@@ -708,7 +644,6 @@ t:battery_gui{
                 name="DPR"
                 value="%(dpr)s"
                 valign="bottom"
-                width="100%%"
                 fit="true"
                 halign="middle"
               >
@@ -723,7 +658,6 @@ t:battery_gui{
                 type="label"
                 value="%(data)s"
                 valign="bottom"
-                width="100%%"
                 fit="true"
                 halign="middle"
               >
@@ -737,7 +671,6 @@ t:battery_gui{
                 type="label"
                 value="%(parameters)s"
                 valign="bottom"
-                width="100%%"
                 fit="true"
                 halign="middle"
               >
@@ -750,7 +683,6 @@ t:battery_gui{
     </tr>
   </table>
 }
-
 
 t:md_box{
 <body link="#ababff" bgcolor='%(bg_colour)s'>
@@ -787,7 +719,6 @@ t:compile_help{
 <a href="spy.githelp.git_help(False, '%s', True)>>spy.make_help_box -name=$GetVar(last_help_box)>>$SetVar(last_help_box,' ')"
 "><font color="$GetVar('HtmlHighlightColour')">Recompile</font></a><p>
 }
-
 
 t:gui_link{
 #value=

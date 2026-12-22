@@ -139,6 +139,8 @@ def parameter_labels(self, n_params):
   if self.reparametrisation.fc_correction is not None and self.reparametrisation.fc_correction.grad:
     if isinstance(self.reparametrisation.fc_correction, xray.shelx_extinction_correction):
       annotations_1.append("EXTI")
+    elif isinstance(self.reparametrisation.fc_correction, getattr(xray, 'shelx_aniso_extinction_correction', ())):
+      annotations_1 += ["EXTI.X%s" % c for c in ("11", "22", "33", "12", "13", "23")]
     else:
       annotations_1.append("SWAT.U")
       annotations_1.append("SWAT.G")
@@ -165,8 +167,9 @@ def calculate(self, threshold, params, max_reflections, output_to):
   if self.f_mask is None:
     f_mask_data = MaskData(flex.complex_double())
   else:
+    # the constructor wants the mask's own Miller indices (least_squares_twinning.h)
     f_mask_data = MaskData(self.observations, self.xray_structure.space_group(),
-      self.observations.fo_sq.anomalous_flag(), self.f_mask.data())
+      self.observations.fo_sq.anomalous_flag(), self.f_mask.indices(), self.f_mask.data())
 
   fc_correction = self.reparametrisation.fc_correction
   if fc_correction is None:

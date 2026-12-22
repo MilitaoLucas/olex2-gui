@@ -16,7 +16,7 @@
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_CONSTRAINTS';help_ext=Link-Constraints;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_CONSTRAINTS';help_ext=Link-PARTs-with-EADP-or-ISOR;1 -->
   <td width='100%'>
     <b>Link PARTs & Occupanies + </b> &nbsp;
       <a href="if strcmp(sel(),'') then none else 'link_parts_occupancies_with EADP'">EADP</a>&nbsp;
@@ -24,7 +24,7 @@
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_PARTS_2';help_ext=Link-Parts-1;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_PARTS_2';help_ext=Assign-to-PART;1 -->
   <td width='100%'>
     <a href="part sel html.GetValue(part)"><b>%Assign% <i>selection</i> to PART</b></a>
   </td>
@@ -36,7 +36,7 @@
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_PARTS_1';help_ext=Link-Parts-2;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LINK_PARTS_1';help_ext=Assign-to-Two-PARTs;1 -->
   <td width='100%'>
     <a href="part sel html.GetValue(part)"><b>%Assign% <i>selection</i> to two PARTs in order</b></a>&nbsp
   </td>
@@ -45,28 +45,24 @@
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SHOW_PARTS';help_ext=SHOW-PARTS;1 -->
   <td width='100%'>
     <b>%Show% PART </b>
-    <a href="showP 0 1">0 1</a>&nbsp;
-    <a href="showP 0 2">0 2</a>&nbsp;
-    <a href="showP 0 -1">0 -1</a>&nbsp;
-    <a href="showP 0 -2">0 -2</a>&nbsp;
-    <a href="showP 1 2">1 2</a>&nbsp;
-    <a href="showP 1">1</a>&nbsp;
-    <a href="showP 2">2</a>&nbsp;
-    <a href="showP">ALL</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(0 1)">0 1</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(0 2)">0 2</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(0 -1)">0 -1</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(0 -2)">0 -2</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(1 2)">1 2</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(1)">1</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts(2)">2</a>&nbsp;
+    <a href="spy.gui.disorder.show_parts()">ALL</a>&nbsp;
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
-
 
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SPLIT_GROUP';help_ext=Split-Group;1 -->
 <!-- #include model-disorder gui\snippets\snippet-model-disorder.htm;1; -->
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='FIT_GROUP';help_ext=Fit-and-Split-Group;1 -->
 <!-- #include fit-group gui\snippets\snippet-fit-group.htm;1; -->
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
-
-
 
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 

@@ -1,0 +1,10 @@
+user {
+  lanes {
+    colour_range = 0
+      .type = float
+      .help = "History Lanes: 0 colours by the fixed R1 limits of the refinement indicators; otherwise green is the best R1 of the solution and red this many percent above it"
+    click_shows = False
+      .type = bool
+      .help = "History Lanes: a click on a square shows what is known about that refinement instead of loading it"
+  }
+}

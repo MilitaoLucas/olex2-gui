@@ -17,6 +17,38 @@ snum
     .type = str
   current_r1 = 0
     .type = float
+  auto_protein_restraints = True
+    .type = bool
+    .short_caption = Restrain proteins on load
+    .help = "A PDB entry records statistics about the restraints its "
+            "depositors used but never the restraints themselves, so a "
+            "protein read from one arrives with none and diverges on the "
+            "first cycle. This generates them: RIGU within each residue, "
+            "SIMU over the backbone of consecutive residues, and DFIX/DANG "
+            "from the standard amino acid geometry. Done once per structure."
+  protein_restraints_done = False
+    .type = bool
+    .expert_level = 3
+  auto_protein_h_uiso = True
+    .type = bool
+    .short_caption = Riding hydrogen U on load
+    .help = "Once per polymer imported from an mmCIF or PDB file, make the U "
+            "of hydrogens on riding positions ride on their carrier atom (fix "
+            "HUiso). The import brings them in with free U, which on a protein "
+            "adds hundreds of poorly determined parameters. An existing .ins "
+            "or .res is left as it is."
+  protein_h_uiso_done = False
+    .type = bool
+    .expert_level = 3
+  polymer_from_import = False
+    .type = bool
+    .expert_level = 3
+  is_polymer = False
+    .type = bool
+    .help = "Set when the renderer traced a polymer backbone for this "
+            "structure, which is stronger evidence than a residue count. "
+            "Drives the settings that only make sense for a polymer."
+    .expert_level = 2
 
   init
     .short_caption = Skipps history creation and inversion analysis for internal \
@@ -49,7 +81,7 @@ routines requiring structure refinement
 
   atoms
   {
-  style = matt.glds
+  style = default.glds
     .type = str
   azoom = 100
     .type = int
@@ -144,7 +176,7 @@ routines requiring structure refinement
       .type = choice
     secondary_ch2_angle = idealise refine *shelxl
       .type = choice
-    sump = *constraint restraint
+    sump = constraint *restraint
       .type = choice
     }
 
@@ -155,10 +187,86 @@ routines requiring structure refinement
       .type = float
     vata = 0
       .type = float
-    program = ShelXS ShelXS-1997 ShelXS-1986 XS XT ShelXT '*olex2.solve' XM ShelXD ShelXD-1997 SIR2002 SIR2004 SIR2008 SIR2011 SIR2014 SIR2019 Superflip Unknown ShelXS-2013 ShelXS86 ShelXD-2013
+    program = ShelXS ShelXS-1997 ShelXS-1986 XS XT ShelXT '*olex2.solve' XM ShelXD ShelXD-1997 SIR2002 SIR2004 SIR2008 SIR2011 SIR2014 SIR2019 Superflip PhAI Unknown ShelXS-2013 ShelXS86 ShelXD-2013
       .type = choice
-    method = 'Dual Space' '*Charge Flipping' 'Direct Methods' 'Patterson Method' 'Structure Expansion' 'Intrinsic Phasing' Unknown
+    method = 'Dual Space' '*Charge Flipping' 'FLINT' 'Direct Methods' 'Patterson Method' 'Structure Expansion' 'Intrinsic Phasing' Unknown
       .type = choice
+    tidy_cycles = 4
+      .type = int
+      .short_caption = Tidy-up refinement cycles
+      .help = "FLINT only. Cycles of refinement run after solving, to "
+              "find which peaks are real. The peak search deliberately picks "
+              "more maxima than there are atoms, and a peak with no density "
+              "under it cannot hold a sensible displacement parameter, so a "
+              "few cycles separate atoms from noise far better than peak "
+              "height does. 0 turns the tidy-up off."
+    tidy_uiso_factor = 3.0
+      .type = float
+      .short_caption = Tidy-up U factor
+      .help = "FLINT only. After the tidy-up cycles, a peak is removed "
+              "when its U exceeds this multiple of the value expected for its "
+              "element. A ratio rather than a fixed number, because a fixed "
+              "one is confounded by element: palladium belongs near 0.02 and "
+              "carbon near 0.06, so any single cutoff is at once too tight "
+              "for the light atoms and far too loose for the heavy ones. A "
+              "peak that is not an atom has no density holding it and its U "
+              "runs away from its element's expectation whatever that was."
+    retype_after_tidy = True
+      .type = bool
+      .short_caption = Re-assign element types after the tidy-up
+      .help = "FLINT only. Assign the element types a second time once "
+              "the spurious peaks have been removed. The peak search "
+              "over-picks by design -- 30% of its maxima are not atoms, "
+              "measured -- and those extras sit in the real atoms' descriptor "
+              "neighbourhoods and in the density scale fit, so they corrupt "
+              "the typing of everything near them. Re-typing on the cleaned "
+              "model measured +0.05 and +0.03 correct on two independent "
+              "samples, as an oracle bound. Costs about one second, and is "
+              "skipped automatically when the tidy-up removed nothing."
+    missed_symmetry_check = True
+      .type = bool
+      .short_caption = Look for missed symmetry after the tidy-up
+      .help = "FLINT only. The refined model, expanded to P1, is "
+              "searched for symmetry beyond the group it was solved in; "
+              "a supergroup is printed and added to the shortlist as a "
+              "hint. Pseudo-symmetry triggers it on about 1 in 80 correct "
+              "models, so it decides nothing by itself."
+    final_levers = True
+      .type = bool
+      .short_caption = Prune and complete the final model
+      .help = "FLINT only. Last step: every atom whose removal does not "
+              "worsen the fit significantly is dropped, then difference-map "
+              "peaks that improve it significantly are added within the "
+              "formula. Each change must also pass the Hamilton test at 1 % "
+              "after a full refinement and must not leave a blown ADP, or it "
+              "is undone. Whole COD: fully clean 84.90 to 85.98 %, about "
+              "1 s a structure. Twinned data are left alone."
+    twin_lever = True
+      .type = bool
+      .short_caption = Try the twin laws the intensities suggest
+      .help = "FLINT only. After the final levers, the intensity-only twin "
+              "check is rerun on the final model's data; each merohedral law "
+              "it reports is tried as TWIN + BASF, and the best is kept when "
+              "it passes the Hamilton test at 1 % without a blown ADP. "
+              "cod_4132806: R1 0.213 to 0.065, BASF 0.483 as published. "
+              "Under a second when a law is found, nothing otherwise."
+    remember_seeds = True
+      .type = bool
+      .short_caption = Fresh random starts on every solve
+      .help = "FLINT only. The seeds already tried on a structure are noted "
+              "in <name>.flint_seeds in its .olex folder, so solving again "
+              "starts from new random phases instead of repeating the same "
+              "trials. The seed of the last acceptable model is noted too "
+              "and tried first, next to the new ones. Off: seeds 1..n every "
+              "time, reproducible. Delete the file to start over."
+    retry_r1 = 0.15
+      .type = float
+      .short_caption = Solve again above this final R1
+      .help = "FLINT only. A final model with R1 (Fo2 > 2 sigma) above this, "
+              "or with a blown ADP, is solved once more from fresh seeds "
+              "with the other weak-reflection fraction, and the lower-R1 "
+              "model of the two is kept. An acceptable first model costs "
+              "nothing. 0 turns it off."
     graphical_output = False
       .type = bool
     current_atomic_volume = None
@@ -281,8 +389,143 @@ routines requiring structure refinement
       Unknown 
       .type = choice
     method = 'Least Squares' CGLS '*Gauss-Newton' 'Levenberg-Marquardt' \
-      'Full Matrix' Unknown
+      'Full Matrix' FullCG 'L-BFGS-B' 'Newton-CG' SLSQP CGLS-J MLF MLI \
+      Unknown
       .type = choice
+      .help = MLF and MLI are not steps but targets: both take the CGLS-J \
+        step and replace weighted least squares on F squared with a \
+        likelihood, on amplitudes and on intensities respectively. They pay \
+        only below about one reflection per parameter, and the statistics \
+        they report are least-squares ones, so treat GooF, wR2 and the \
+        standard uncertainties from an ML run with care.
+    cgls
+      .help = Settings for CGLS-J, conjugate gradient least squares. One cycle \
+        is one linearisation followed by conjugate gradients on it, so cycles \
+        and DAMP mean what they do for Gauss-Newton.
+    {
+      tolerance = 1e-3
+        .type = float(value_min=0)
+        .help = Stop the conjugate gradients when the residual falls to this \
+          fraction of the right hand side. Loose by default, as SHELXL's CGLS \
+          is, because the linearised system is only a local model of the \
+          objective and solving it tighter than the model is worth wastes \
+          work. Tighten it only if a refinement will not settle.
+        .expert_level = 1
+      max_cg_iterations = None
+        .type = int(value_min=1)
+        .help = Cap on conjugate gradient iterations per cycle. Unset means the \
+          number of parameters. A low cap deliberately under-solves, damping \
+          the directions the data determine worst, as SHELXL relies on.
+        .expert_level = 2
+      mode = *auto stored normal_matrix matrix_free
+        .type = choice
+        .help = How the linearised system is held. stored keeps the design \
+          matrix, the quickest but also the largest. normal_matrix keeps the \
+          normal matrix instead. matrix_free keeps neither and recomputes each \
+          iteration, a way to run at all rather than to run fast. auto takes \
+          the first that fits.
+        .expert_level = 2
+      standard_uncertainties = True
+        .type = bool
+        .help = End the run with a full-matrix build so standard uncertainties \
+          can be had, since the conjugate gradients never form the matrix they \
+          come from. Off skips that build and is faster, as SHELXL's CGLS is. \
+          Turn it off for intermediate work and on for a published structure. \
+          Nothing else the run reports changes.
+        .expert_level = 1
+      single_precision_design_matrix = False
+        .type = bool
+        .help = Hold the stored design matrix in single precision. The matrix \
+          is then half the size and the bandwidth-bound solve is faster. The \
+          products are still accumulated in double precision, so the effect on \
+          the result is negligible. Useful for large structures, and it halves \
+          what the matrix must fit within the memory limit.
+        .expert_level = 1
+      npd_s_target = 0.001
+        .type = float(value_min=-1, value_max=1)
+        .help = For the SHELXL XNPD restraint, applied when the .ins carries an \
+          XNPD instruction: how far above the non-positive-definite boundary \
+          the restraint holds anisotropic ADPs. Larger values push them to be \
+          rounder.
+        .expert_level = 2
+      npd_sigma = 0.01
+        .type = float(value_min=1e-6)
+        .help = How strongly the restraint bites. The weight is 1/sigma^2, so \
+          smaller is stronger.
+        .expert_level = 2
+    }
+    ml
+      .help = Maximum-likelihood refinement, which replaces the least-squares \
+        target with the Rice likelihood. Experimental, and off by default. It \
+        is worth having only where the data barely determine the model: on a \
+        test structure it beat least squares below about one reflection per \
+        refined parameter and lost above it, so an ordinary small-molecule \
+        refinement should leave it alone. It applies to whichever solver is \
+        selected above, changing the target rather than the step.
+    {
+      enabled = False
+        .type = bool
+        .help = Refine against the likelihood instead of weighted least \
+          squares. The weighting scheme is then ignored: the weights come from \
+          alpha and beta, which are re-estimated every cycle.
+        .expert_level = 2
+      target = *mlf mli
+        .type = choice
+        .help = mlf is the amplitude (Rice) target, what Refmac and Phenix use \
+          by default. mli convolves it with the experimental error, so a \
+          negative measured intensity is used rather than rejected and no \
+          French-Wilson conversion is needed. mli costs about twice mlf per \
+          cycle, for a 20-node quadrature per reflection.
+        .expert_level = 2
+      free_fraction = 0.1
+        .type = float(value_min=0.01, value_max=0.5)
+        .help = Fraction of reflections held out to estimate alpha and beta. \
+          The set is derived from the Miller indices, the cell and the space \
+          group, so it is the same on every run and nothing is written into \
+          the file. It is also excluded from the target sum, since estimating \
+          alpha and beta on reflections being refined against is circular. \
+          A free set is required: estimated on the working set, beta falls to \
+          zero as the model overfits and whole shells then contribute nothing.
+        .expert_level = 2
+      free_reflections_per_bin = 140
+        .type = int(value_min=20)
+        .help = Resolution bin width for the alpha/beta estimate, counted in \
+          free reflections. Fewer per bin follows resolution more closely and \
+          is noisier.
+        .expert_level = 2
+    }
+    scipy
+      .help = Settings for the refinement methods driven by \
+        scipy.optimize.minimize: NL-CG, L-BFGS, Newt-CG and SLSQP. These do \
+        not solve the normal equations for a step but evaluate the objective \
+        and its gradient at points of their own choosing, several times per \
+        cycle. A method with no option for a given tolerance ignores it.
+    {
+      max_evaluations = 2000
+        .type = int(value_min=1)
+        .help = Give up after this many evaluations of the objective. Each \
+          costs about what one Gauss-Newton cycle costs, so this bounds the \
+          run time however badly the minimiser behaves.
+        .expert_level = 1
+      g_tolerance = 1e-8
+        .type = float(value_min=0)
+        .help = Stop once the gradient is this small. The objective is \
+          normalised to lie between 0 and 1 and sits near wR2^2/2, so asking \
+          for much less than this is asking for more than the data support.
+        .expert_level = 1
+      f_tolerance = 1e-12
+        .type = float(value_min=0)
+        .help = Stop once a cycle improves the objective by less than this.
+        .expert_level = 1
+      preconditioning = *diagonal none
+        .type = choice
+        .help = Scale the parameters by the square root of the diagonal of \
+          the normal matrix before minimising. Gauss-Newton does not care how \
+          the parameters are scaled but these minimisers do, a fractional \
+          coordinate and a U_iso differing by orders of magnitude in \
+          curvature. Turning this off is for diagnosis only.
+        .expert_level = 2
+    }
     sg_list = None
       .type = str
       .expert_level = 1
@@ -324,8 +567,19 @@ routines requiring structure refinement
       .type = bool
     recompute_mask_before_refinement = False
       .type = bool
-    recompute_mask_before_refinement_prg = *Olex2 Platon
+    recompute_mask_before_refinement_prg = *Olex2 Platon Flat Flip
       .type = choice
+      .help = Which program computes the solvent contribution. Olex2 is \
+              smtbx.masks, which reads the solvent density out of the \
+              difference map. Platon is SQUEEZE. Flat is the two \
+              parameter k_sol/B_sol model macromolecular programs use, \
+              where the region comes from the atoms and only its height \
+              and fall-off are fitted. On ten proteins, scored on \
+              reflections held out of the fit, Flat improved R_free by \
+              13.3 per cent in the lowest resolution shell and left the \
+              outer shells untouched, where Olex2 gained 1.2 per cent \
+              and lost 14.8 per cent in the outer shells. Prefer Flat \
+              for proteins.
     auto_add_masked_moieties = True
       .type = bool
     check_absolute_structure_after_refinement = True
@@ -334,7 +588,7 @@ routines requiring structure refinement
       .type = bool
     check_PDF = True
       .type = bool
-    check_corr = False
+    check_corr = True
       .type = bool
 
     ShelXL
@@ -355,6 +609,44 @@ routines requiring structure refinement
       command_line = ''
         .type = str
     }
+
+    use_free_set = False
+      .type = bool
+      .short_caption = Hold reflections out for R_free
+      .help = Refine against part of the data only and report R_free on the \
+        rest. A deposited set is used where one exists - PdbFetch writes it \
+        beside the hkl - since an R_free the model has already seen cannot be \
+        compared with a published value. Off by default: at small-molecule \
+        data to parameter ratios the reflections cost more than the check is \
+        worth.
+    free_fraction = 0.05
+      .type = float(value_min=0.01, value_max=0.5)
+      .short_caption = Fraction held out
+      .help = How much of the data to hold out when there is no deposited \
+        set. Drawn from the Miller indices, the cell and the space group, so \
+        it is the same on every run and nothing is written into the file. \
+        Ignored when a deposited set is found.
+    free_shell_report = True
+      .type = bool
+      .short_caption = Report the shell composition
+      .help = Print how the test set is spread over resolution when it is \
+        built. A set that is the right size overall can still be badly \
+        composed, and that is not visible from R_free alone.
+    free_shells = 20
+      .type = int(value_min=1, value_max=200)
+      .short_caption = Resolution shells
+      .help = The fraction is taken from each of this many shells of equal \
+        reflection count, rather than from the data as a whole. Drawn \
+        uniformly the test set is not uniform in resolution - the sparse \
+        inner shells can lose a disproportionate share - and R_free is then \
+        noisiest where the model is least constrained. 1 restores an \
+        unstratified draw.
+    free_every_cycle = True
+      .type = bool
+      .short_caption = R_free every cycle
+      .help = With a test set held out, print R_free in every cycle of a \
+        least-squares refinement as well as at the end (likelihood targets \
+        always do). Costs one objective-only pass over the test set per cycle.
 
     auto
       .short_caption = Autotidy
@@ -441,6 +733,10 @@ routines requiring structure refinement
         font_name = #olex2.fnt:frb_14
         .type = str
       }
+      angle_label{
+        font_name = #olex2.fnt:frb_14
+        .type = str
+      }
     }
     povray
       {
@@ -491,6 +787,16 @@ routines requiring structure refinement
           .type = float
       }
       bond_label{
+        font_name = @
+          .type = str
+        font_size = 8
+          .type = int
+        font_colour = #00000
+          .type = colour
+        font_weight = 1.0
+          .type = float
+      }
+      angle_label{
         font_name = @
           .type = str
         font_size = 8
@@ -701,8 +1007,14 @@ routines requiring structure refinement
       .type = str
     operator = None
       .type = str
+    operator_email = None
+      .type = str
+      .help = "Email of the operator when set: checks that operator (a person id) means the same person in the people database in use"
     submitter = None
       .type = str
+    submitter_email = None
+      .type = str
+      .help = "Email of the submitter when set, as for operator_email"
     diffractometer = None
       .type = str
     diffractometer_image = ""
@@ -817,6 +1129,123 @@ routines requiring structure refinement
       .type = float
     resolution_factor = 1/4
       .type = float
+    occupancy_weighting = True
+      .type = bool
+      .help = Give back the bulk solvent that partially occupied atoms \
+              wrongly exclude. around_atoms knows sites and radii and no \
+              occupancies, so a side chain at quarter occupancy excludes \
+              solvent from all of the volume it touches rather than a \
+              quarter of it. Afonine et al. 2024 name this as one of the \
+              three failings of the flat model. Judged on held-out \
+              reflections over five structures. Best where the \
+              correction is large and never worse. A structure with \
+              no partial atoms is untouched.
+    flip_cycles = 12
+      .type = int
+      .help = Iterations of the solvent-region charge flipping. The \
+              atomic model is the fixed channel and only the region is \
+              free, which is the two channel arrangement Roversi 1998 \
+              showed avoids the artefacts of maximum entropy on sharp \
+              atomic cores.
+    flip_threshold_sigma = 0.4
+      .type = float
+      .help = Density below this many sigma of the region is flipped \
+              rather than kept. Flipping enforces positivity without \
+              ever fitting the residual directly, which is a weaker \
+              way to absorb model error than levelling a difference \
+              map is.
+    flat_solvent_radius = 1.1
+      .type = float
+      .help = Probe radius for the flat model's region, in Angstrom. \
+              Defaults to the macromolecular value from mmtbx.masks \
+              rather than the small molecule one used for the \
+              difference-map mask, because the flat model is the \
+              macromolecular one and should be built its way.
+    flat_shrink_radius = 0.9
+      .type = float
+      .help = Shrink truncation radius for the flat model's region, in \
+              Angstrom. Also the mmtbx value. The difference-map mask \
+              uses 1.2, which removes noticeably more of the region. \
+              which removes noticeably more of the region.
+    flat_ignore_hydrogens = True
+      .type = bool
+      .help = Leave hydrogens out of the flat model's region, as \
+              mmtbx.masks does. Including several thousand of them \
+              shrinks the solvent region and roughens its boundary.
+    flat_k_sol_range = 0.05 0.90 35
+      .type = floats(size=3)
+      .help = Lowest, highest and number of trial values for k_sol, the \
+              solvent electron density of the flat model, in e/Angstrom \
+              cubed. Liquid water is 0.334 and fits on ten proteins \
+              landed between 0.30 and 0.50.
+    flat_b_sol_range = 0.0 300.0 61
+      .type = floats(size=3)
+      .help = Lowest, highest and number of trial values for B_sol, how \
+              quickly the flat solvent contribution falls off with \
+              resolution, in Angstrom squared.
+    boundary_smearing = 0
+      .type = float
+      .help = Rounds the solvent region edge over a Gaussian of this many \
+              solvent radii. Zero is the hard edge Olex2 has always used. On \
+              one protein 0.5 is a small improvement judged the right way - wR2 \
+              0.3283 and GooF 2.161 against 0.3294 and 2.169 for the hard edge, \
+              with a more believable density, 0.88 times liquid water against \
+              1.03. R1 moves the other way, which is why it is not the measure \
+              to use. It costs about 1.3 times the mask stage at a 0.12 A grid. \
+              It does little to the high angle f_mask, 30.8 per cent to 28.5, \
+              because most of that comes from the difference map inside the \
+              region rather than from the edge.
+    boundary_smearing_inward = False
+      .type = bool
+      .help = Fold the outward half of the smearing away, so the taper runs \
+              from zero at the region boundary inwards rather than straddling \
+              it. A smoothed step is one half on the surface it came from, so \
+              the default already has its midpoint on the boundary. Folding \
+              keeps the mask off the atoms, at the cost of about a fifth of \
+              the region volume and the electrons in it, and it cannot be \
+              exact where the boundary is concave. Measured worse than the \
+              default on two proteins once solvent_d_min is set.
+    bias_correction = False
+      .type = bool
+      .help = Weight the difference map by how far the model can be trusted, \
+              m*Fo - D*Fc from a sigma_A estimate rather than plain Fo - Fc. The \
+              map the solvent is read out of is computed with phases from a \
+              model that is missing the very atoms the void contains, and that \
+              bias is one reason a void can integrate negative and be discarded \
+              outright. Needs no mmtbx - see smtbx.masks.bias. alpha and beta \
+              are estimated on the data being corrected rather than on a free \
+              set, so it under-corrects, which is the safe direction.
+    solvent_d_min = None
+      .type = float
+      .help = Look for solvent only in data beyond this resolution, in \
+              Angstrom. Disordered solvent scatters at low angle alone, so high \
+              angle reflections carry no information about it, and cutting a \
+              region out of a map built from them can put the model's own error \
+              into f_mask. Whether that is what is happening depends on the \
+              structure and cannot be assumed: on one protein at 0.48 A the mask \
+              held 33 per cent of Fc in every shell, a limit of 3 A removed it \
+              and kept 98 per cent of the electrons, and the refinement then \
+              lost the whole benefit of the mask - wR2 0.546 against 0.330. At \
+              that resolution the region holds ordered solvent, which really \
+              does scatter there. Sweep it and judge on wR2 and GooF, never on \
+              R1, which a limit raises mechanically. Unset uses all the data.
+    f_calc_algorithm = *auto direct fft
+      .type = choice
+      .help = How the spherical-atom F_calc that the solvent mask (Olex2, \
+              Flat and Flip) works from is computed. auto is fft from 30 \
+              residues, where the display switches to the cartoon, and direct \
+              below. direct is the exact sum, \
+              reflections times atoms. fft is cctbx's sampled transform, run \
+              tighter than cctbx's default so that F_calc is within about 0.1 \
+              per cent. fft paid off only for macromolecules: the whole mask \
+              was 1.24 times faster on a 1503-atom protein and 1.08 times on \
+              a 1345-atom one, but 2 to 7 per cent slower on molecules of 36 \
+              to 143 atoms, so keep direct for small molecules. With the \
+              Olex2 mask, electron counts can move by 0.1. With Flip, f_mask \
+              moves by about 10 per cent, because Flip reacts that strongly \
+              to any change in F_calc. The refinement keeps its own exact \
+              F_calc. NoSpherA2, a DispRadial correction and anharmonic \
+              models always use direct.
     use_set_completion = True
       .type = bool
     update_cif = False
@@ -849,9 +1278,9 @@ routines requiring structure refinement
 olex2
   .short_caption = Olex2 Internal Settings
 {
-  news_img_src = http://www.olex2.org/adverts/olex2adverts.txt
+  news_img_src = https://www.olex2.org/adverts/olex2adverts.txt
     .type = str
-  splash_img_src = http://www.olex2.org/adverts/splash.txt
+  splash_img_src = https://www.olex2.org/adverts/splash.txt
     .type = str
 
   stop_current_process = False
@@ -967,7 +1396,101 @@ programs
           .type = int
         max_solving_iterations = 500
           .type = int
+        n_trials = 8
+          .type = int
+          .short_caption = Trials
+          .help = "How many random starts to try. Each is scored and the best "
+                  "kept, instead of using whichever start happened to work. "
+                  "1 restores the old single-run behaviour."
+        max_seconds = 240
+          .type = float
+          .short_caption = Trial budget
+          .help = "No new trial is started after this many seconds."
+        suggest_space_groups = True
+          .type = bool
+          .short_caption = Suggest space groups
+          .help = "After solving, offer the most likely space groups as a "
+                  "clickable list, the way ShelXT does, instead of assuming "
+                  "the one currently set. Costs a second or two."
+        assign_elements = True
+          .type = bool
+          .short_caption = Assign element types
+          .help = "After solving, propose an element for each peak instead of "
+                  "leaving them all as Q peaks to be retyped by hand. Uses "
+                  "integrated density combined with a local-geometry "
+                  "classifier: measured 0.717 correct over 1,162,153 atoms, "
+                  "against 0.635 for density alone, with the right element "
+                  "among the top three suggestions 0.924 of the time. C, N "
+                  "and O differ by one electron and will still be confused, "
+                  "and B, I, P and Si are poor; the labels are a starting "
+                  "point, not an answer. Falls back to the density call alone "
+                  "when the geometry step is unavailable. Adds a second or two."
+        start_in_p1 = False
+          .type = bool
+          .short_caption = Start in P1
+          .help = "Ignore the space group that is set: solve in P1 and take "
+                  "the space-group suggestions from the solution map alone. "
+                  "For data whose Laue class or lattice may be wrong. Off by "
+                  "default: on 10,800 COD structures, where the given group "
+                  "is right, it gave 17.6 points fewer fully clean solutions, "
+                  "mostly from atom typing."
+        add_n_o = False
+          .type = bool
+          .short_caption = Allow N and O
+          .help = "Let FLINT place N and O even when the formula leaves them "
+                  "out, whenever it declares C and no B. For a formula that "
+                  "may have forgotten an element: a missing N costs most "
+                  "solutions, and this recovers about two thirds of them. Off "
+                  "by default: on 27,598 COD structures with a correct "
+                  "formula it gave 0.6 points fewer fully clean solutions."
+        weak_reflection_fraction = 0.2
+          .type = float
+          .short_caption = Weak reflection fraction
+          .help = "Fraction of the weakest reflections given the "
+                  "Oszlanyi-Suto weak-reflection treatment. 0.2 is a measured "
+                  "optimum over the Crystallography Open Database; 0 turns the "
+                  "treatment off and costs about 9 percentage points."
         }
+      }
+    phai
+      .short_caption = PhAI
+      {
+      cycles = 30
+        .type = int
+        .short_caption = Cycles
+        .help = "Number of cycles to let PhAI run."
+      model = ""
+        .type = str
+        .short_caption = Model
+        .help = "PhAI model id. Empty takes the first model the server offers."
+      server = "Auto"
+        .type = str
+        .short_caption = Server
+        .help = "Server name from phai_servers.json, or Auto for the first one that answers."
+      guardrails = True
+        .type = bool
+        .short_caption = Guardrails
+        .help = "Send nothing when the data are outside the model's trained range."
+      phase_extension = False
+        .type = bool
+        .short_caption = Phase extension
+        .help = "Include model-predicted missing-hemisphere reflections in the initial map only."
+      reuse_phases = False
+        .type = bool
+        .short_caption = Use existing phases
+        .help = "Start PhAI from the phases of the current model."
+      symmetry_check = True
+        .type = bool
+        .short_caption = Symmetry check
+        .help = "Let FLINT suggest space groups for the PhAI solution."
+      assign_elements = True
+        .type = bool
+        .short_caption = Assign elements
+        .help = "Let FLINT propose an element for each peak of the PhAI map."
+      donate_data = False
+        .type = bool
+        .short_caption = Donate data
+        .help = "Share the anonymised diffraction data under CC0-1.0 with the PhAI/Olex2 open dataset."
       }
     Sir2002
       .short_caption = olex2.solve
@@ -993,6 +1516,38 @@ programs
 user
   .short_caption = User Specific
   {
+  theme
+    .help = "The look of this Olex2: a theme (etc/themes, Olex2Data/themes), its light or dark look and the size; gui/theme/themes.py"
+  {
+    name = None
+      .type = str
+      .help = "The theme in use, None for the skin alone (as before themes)"
+    look = *light dark
+      .type = choice
+      .help = "The theme's light or dark look"
+    scale = None
+      .type = float
+      .help = "Size of the whole GUI: 0.85, 1.0, 1.25, 1.5, 1.75 or 2.0, for this screen, not part of a theme. None until chosen: Olex2 then picks it for the screen once (gui/theme/scale.py first_choice)"
+    server = None
+      .type = str
+      .help = "Where themes are downloaded from: a folder on the web with olex2-themes.json and the theme zips; None = the OlexSys theme server"
+  }
+  icon_set = *classic flat
+    .type = choice
+    .help = Toolbar and button icons: the original hand-drawn set or the new flat set painted in the skin colours (etc/gui/images/src/icons).
+  file_type_mark = *stripes colour
+    .type = choice
+    .help = "How the title above the HTML panel shows the type of the loaded file: a striped band under a skin-coloured title, or the whole title in a file-type colour (the original look)."
+  r_factors_in_percent = True
+    .type = bool
+    .help = "R factors (R1, wR2, R_int) written as per cent (8.57%) rather than as fractions (0.0857) in the checks and the tools that use them."
+  naming
+    .help = "Atom naming (Work > Naming)"
+  {
+    max_label_length = 4
+      .type = int
+      .help = "Longest atom label the IUPAC labels may give (spy.gui.naming.iupac): 4 for SHELX files, more with olex2.refine only. A refinement with SHELXL keeps 4 whatever is set here."
+  }
   sample_dir = ""
     .type = str
   customisation_dir = ""
@@ -1001,6 +1556,7 @@ user
     .type = str
   email = ""
     .type = str
+    .help = Your email address: it identifies you in the people database (the operator of your structures).
   reference = ""
     .type = str
   def_style_scene_src_dir = BaseDir()/etc/styles/
@@ -1022,6 +1578,66 @@ user
     .type = str
   folder_view_root = None
     .type = path
+
+  pdb
+    .short_caption = PDB entries
+    .caption = Downloading entries from the Protein Data Bank
+    {
+    download_dir = ""
+      .type = path
+      .short_caption = Download folder
+      .help = "Where entries fetched by their code are put, one folder per "
+              "entry. Asked for the first time an entry is fetched and "
+              "remembered here, since a protein and its structure factors are "
+              "too large to put anywhere by default."
+    }
+
+  cartoon
+    .short_caption = Polymer display
+    .caption = How a protein backbone is drawn
+    {
+    representation = *cartoon trace off
+      .type = choice
+      .short_caption = Representation
+      .help = "cartoon draws helix ribbons and strand arrows, trace a plain "
+              "tube along the backbone at about half the triangles, off "
+              "leaves the atoms and bonds Olex2 draws for everything else."
+    non_protein = hide *nowater show
+      .type = choice
+      .short_caption = Ligands and waters
+      .help = "What happens to everything the backbone trace did not claim. "
+              "A deposited entry is mostly not water: hiding the lot takes "
+              "the glycans off an antibody and the haem out of a haem "
+              "protein, with nothing on screen to say so, while showing the "
+              "lot buries the ribbon in ordered waters. nowater is the "
+              "middle ground and the default."
+    colour = *chain rainbow polarity charge residue ueq ss
+      .type = choice
+      .short_caption = Colour by
+      .help = "chain gives one colour per chain, rainbow runs along each "
+              "chain from a blue N terminus, ss colours by secondary "
+              "structure, and the rest by the chemistry of the residue."
+    sidechains = *off focus all
+      .type = choice
+      .short_caption = Sidechains
+      .help = "Which residues are drawn as atoms inside their own ribbon. "
+              "The backbone always stays with the ribbon, so what this adds "
+              "is the sidechain. focus means whatever isolate leaves on "
+              "screen. Named residues are set with 'cartoon -sc=A:45-60'."
+    }
+
+  solution
+    .short_caption = Structure solution
+    {
+    flint = False
+      .type = bool
+      .short_caption = Offer FLINT
+      .help = "Register FLINT (FLipping, INterpretation, Typing: multi-trial charge flipping "
+              "with space-group suggestions and element assignment). Needs a "
+              "cctbx with smtbx.ab_initio; without it the method is silently "
+              "left out. Takes effect at the next start."
+    }
+
   use_fader = 0
     .type = float
   show_tooltips = 1
@@ -1046,8 +1662,11 @@ user
   alert_solve_anyway = Y
     .type = str
     .expert_level = 1
-  start_where = home
+  start_where = Home
     .type = str
+  language = None
+    .type = str
+    .help = "GUI language, a column of dictionary.txt (None: as Olex2 starts)"
   remember_last = True
     .type = bool
   report_style = styles/default.css
@@ -1068,14 +1687,49 @@ user
       .type = choice
     padding = 60
       .type = str
-  }  
+    width = None
+      .type = float
+      .help = "Width of the atom legend in pixels, measured with spy.gui.theme.legend_measure()"
+    row_height = None
+      .type = float
+      .help = "Height of one legend row (element type) in pixels, measured with spy.gui.theme.legend_measure()"
+    font_size = None
+      .type = float
+      .help = "Size of the atom label font when the legend was measured: the legend scales with it"
+    symbol_chars = 1
+      .type = int
+      .help = "Characters of the longest element symbol when the legend was measured"
+    char_width = None
+      .type = float
+      .help = "Pixels one more symbol character adds to the legend, from two measurements"
+    nudge_x = 0
+      .type = int
+      .help = "Pixels the placed legend is moved to the right (negative: to the left)"
+    nudge_y = 0
+      .type = int
+      .help = "Pixels the placed legend is moved down (negative: up)"
+    auto = False
+      .type = bool
+      .help = "Put the legend at the bottom right of the structure after every file is opened"
+  }
   edit_ins_atom_order = ins_atom
     .type = str
   parts{
-    keep_unique = True
+    keep_unique = False
       .type = bool
-    select = True
+    select = False
       .type = bool
+    colour = True
+      .type = bool
+    fix_u = False
+      .type = bool
+      .help = "Split button (mode fit -s): fix U of both halves when the mode ends"
+    fix_u_value = 0.05
+      .type = float
+      .help = "The U that fixiso, dpart and fitsplit use when none is given"
+    palette = contrast
+      .type = str
+      .help = PART colours: a palette in gui/disorder/palette.py (contrast, blues, greens, warm, berry, earth)
   }
 
   solution{
@@ -1088,6 +1742,9 @@ user
   }
 
   refinement{
+    oxl_chirality = False
+      .type = bool
+      .help = "olex2.refine listing (.oxl): add the R/S table by CIP rules (rsa). Off by default, because rsa can take a minute on structures with metal centres."
     default_program = ""
       .type = str
     default_method = ""
@@ -1095,6 +1752,27 @@ user
     hide_nsff = False
       .type = bool
       .expert_level = 2
+    show_experimental = False
+      .type = bool
+      .short_caption = Show experimental refinement options
+      .help = Offer the experimental refinement work in the GUI - the \
+              maximum-likelihood targets ML - F and ML - I in the method \
+              list, and the R_free settings beside them. Off by default \
+              because none of it helps an ordinary small-molecule \
+              refinement and the likelihood in particular reports \
+              least-squares statistics that must not be published. Set it \
+              the way user.NoSpherA2.show_partitioning is set, per user \
+              rather than per structure. Turning it off again does not \
+              change a structure already refining against a likelihood - \
+              the method stays selected and stays visible, so nothing \
+              silently switches target underneath it.
+    dispradial = False
+      .type = bool
+      .short_caption = Offer DispRadial
+      .help = Load DispRadial, the refinable radial falloff of f' and f'' \
+              (disprad.* macros and the Tools panel), and let refinement \
+              apply it. Off, a structure set up with it refines without the \
+              correction. Takes effect at the next start.
     refln_loop = False
       .type = bool
     use_openmp = False
@@ -1109,6 +1787,9 @@ user
       .type = bool
     client_mode = False
       .type = bool
+    refine_cif_in_place = False
+      .type = bool
+      .help = "Refine a loaded CIF and write the result back into it (experimental)"
     shelxl_convergence = 0.000
       .type = float
     shelxl_convergence_use = True
@@ -1130,6 +1811,16 @@ user
 
     .short_caption = Analysis Graphs
     {
+
+    use_theme_bg_colour = False
+      .type = bool
+      .short_caption = Use theme colours
+      .help = "Graphs (GUI and reports) in the colours and fonts of the theme; off: Olex2's own colours and fonts as shipped in gui.params (white background, dark text), so graphs made in a dark theme still read on a white page"
+
+    dark_follows_theme = True
+      .type = bool
+      .short_caption = Dark look: theme colours
+      .help = "In a dark look the graphs take the theme's colours even with Use theme colours off; unticking Use theme colours switches this off too"
 
     non_highlight_colour = "#ababab"
       .type = str
@@ -1165,6 +1856,9 @@ user
         .type = int
       fig_height = 8
         .type = int
+      size_scale = 1.0
+        .type = float
+        .help = "Text, lines and markers of the graphs, in proportion to the figure: 1 is the sizes below on a figure fig_width inches wide"
       font_name = 'Consolas'
         .type = str
       title_fontsize = 20
@@ -1576,6 +2270,8 @@ user
           .type = str
         target = "Data/Parameter Ratio"
           .type = str
+        show_if_lower_than = 999
+          .type = int
       }
 
       hooft_str{
@@ -1819,7 +2515,7 @@ user
           .type = float
         top = -5
           .type = float
-        href = echo "Please add PLAN -n to your ins file first"
+        href = "spy.make_reflection_graph('fractal_dimension')"
           .type = str
       }
       _refine_diff_density_min{
@@ -2272,7 +2968,7 @@ user
 
   atoms
   {
-  style = matt.glds
+  style = default.glds
     .type = str
   azoom = 100
     .type = int
@@ -2288,6 +2984,9 @@ user
       .type = bool
     finalise = *Ignore Include Exclude
       .type = choice
+    hklf5_as_loop = False
+      .type = bool
+      .help = "Write HKLF 5 reflections into the CIF as the _twin_refln loop of the IUCr twinning dictionary, not as _shelx_hkl_file text (experimental)"
     checkcif{
       url = https://checkcif.iucr.org/cgi-bin/checkcif_hkl.pl
         .type = str
@@ -2297,10 +2996,31 @@ user
         .help = The URL to which the cif and fcf file will be sent
       format = *pdf html
         .type = choice
+      valout = *vrfa vrfab vrfabc vrfno
+        .type = choice
       send = False
         .type = bool
         .help = If set to TRUE (default), the cif file will be sent to the checkcif url on pressing 'Validate Cif'
     }
+  }
+  fromoxm
+    .help = "Experimental Growing from oxm (gui/fromoxm, View > Symmetry Generation)"
+  {
+    file = ""
+      .type = str
+      .help = "The saved model (.oxm) to take the picture from"
+    parts = "all"
+      .type = str
+      .help = "What to take: all, grow, view, styles, planes, lines (comma separated)"
+    names = "ask"
+      .type = str
+      .help = "Atoms with other names than in the oxm: ask, names (take them) or keepnames"
+    margin = 0.5
+      .type = float
+      .help = "How far (Angstrom) an atom may be from the sample's to count as the same"
+    style = "oxm"
+      .type = str
+      .help = "Colours of atoms, bonds, planes and lines: oxm (from the saved model) or current (the style in use)"
   }
   image{
     if_file_exists = *ask increment replace
@@ -2319,6 +3039,10 @@ user
            .type = str
        }
        BondLabels{
+         font = '#olex2.fnt:fr__14'
+           .type = str
+       }
+       AngleLabels{
          font = '#olex2.fnt:fr__14'
            .type = str
        }
@@ -2342,7 +3066,92 @@ user
          .type = float
        trim_border = 0
          .type = float
+       trim_reach = 0.5
+         .type = float
+         .help = "Trim: how far (Angstrom) the drawn atoms reach beyond their centres"
+       trim_map_defines_box = False
+         .type = bool
+         .help = "Trim: a shown electron density map counts for the box; off: the box is the structure and legend only, map parts beyond them are cut off"
      }
+    perspective = 0
+      .type = float
+      .help = "Perspective angle set with spy.gui.images.perspective, 0 = off; Olex2 cannot be asked, the trim of vector mode needs it"
+    labels
+      .help = "Atom labels drawn by Python into saved images (gui.images.labels)"
+    {
+      smart = False
+        .type = bool
+        .help = "Place the atom labels automatically and draw them in a real font when an image is saved, labels moved by hand keep their place"
+      height = 0.26
+        .type = float
+        .help = "Height of the atom label text in Angstrom for the vector label font @20, other sizes in proportion, so the image follows the screen"
+      bond_scale = 0.75
+        .type = float
+        .help = "Bond labels as a fraction of the atom label height"
+      font = ""
+        .type = str
+        .help = "Font file for the labels, empty: the default font of the GUI"
+      colour = ""
+        .type = str
+        .help = "Label colour as #rrggbb, empty: black on light, white on dark backgrounds"
+      gap = 0.12
+        .type = float
+        .help = "Space in Angstrom between an atom and its label, and at both ends of a leader line"
+      leader_width = 0.025
+        .type = float
+        .help = "Width of leader lines in Angstrom"
+      shift_scale = 1.0
+        .type = float
+        .help = "Calibration of hand-moved label positions, see spy.gui.images.labels_probe"
+      moved_min = 3.0
+        .type = float
+        .help = "A label dragged less than this many pixels counts as not moved and is placed automatically"
+      leader_after = 0.15
+        .type = float
+        .help = "A label moved by hand further than this (Angstrom) from its atom gets a line along the move"
+      legend_size = 0
+        .type = float
+        .help = "Point size of the legend font in saved images, 0 follows the atom labels"
+      bonds = True
+        .type = bool
+        .help = "Also place and draw the bond labels"
+      mode = normal
+        .type = str
+        .help = "normal: labels as Olex2 always drew them. vector: zooming labels on screen, drawn in a real font where they are on screen when an image is saved. See spy.gui.images.label_mode"
+      vector_atom_size = 12
+        .type = int
+        .help = "Vector font size of atom labels in vector mode"
+      vector_bond_size = 7
+        .type = int
+        .help = "Vector font size of bond labels in vector mode"
+      normal_atom_font = ""
+        .type = str
+        .help = "The atom label font before vector mode, back in normal mode"
+      normal_bond_font = ""
+        .type = str
+        .help = "The bond label font before vector mode, back in normal mode"
+      calib_size_per_pt = 0
+        .type = float
+        .help = "Measured label height in Angstrom per vector font point, spy.gui.images.label_calibrate, 0 = estimate"
+      calib_drag_scale = 0
+        .type = float
+        .help = "Measured Angstrom per unit of a label drag, 0 = estimate"
+      calib_offset_x = 0
+        .type = float
+        .help = "Measured label offset from its anchor, Angstrom"
+      calib_offset_y = 0
+        .type = float
+        .help = "Measured label offset from its anchor, Angstrom"
+      calib_size_k = 0
+        .type = float
+        .help = "Measured label size constant: height = k * font size / CalcZoom, right for grown structures too"
+      ttf_scale = 1.18
+        .type = float
+        .help = "Size of the printed labels against Olex2's printed vector labels"
+      vector_both = False
+        .type = bool
+        .help = "Vector mode images: keep Olex2's own vector labels under the printed ones, for comparing"
+    }
     ps
       {
       type = *eps
@@ -2382,6 +3191,16 @@ user
           .type = float
       }
       bond_label{
+        font_name = @
+          .type = str
+        font_size = 8
+          .type = int
+        font_colour = #00000
+          .type = colour
+        font_weight = 1.0
+          .type = float
+      }
+      angle_label{
         font_name = @
           .type = str
         font_size = 8
@@ -2431,6 +3250,30 @@ user
       .type = str
     show_partitioning = False
       .type = bool
+    show_broken_sym = False
+      .type = bool
+      .expert_level = 2
+    show_OCC = True
+      .type = bool
+      .expert_level = 2
+      .help = Offer OCC as a wavefunction calculator in the NoSpherA2 source list
+    show_CE = False
+      .type = bool
+      .expert_level = 2
+      .help = Show the SALTED interaction-energy row in NoSpherA2 Properties
+    show_XCW = False
+      .type = bool
+      .expert_level = 2
+      .help = Show the experimental X-ray constrained wavefunction block
+    show_BondAtlas = False
+      .type = bool
+      .expert_level = 2
+      .help = Show the experimental bonding analysis block (also needs debug or guru mode)
+    guru_mode = False
+      .type = bool
+      .expert_level = 2
+      .help = Offer the development sources (SALTED, fragHAR, Hybrid) without debug mode - \
+              spy.NoSpherA2.set_guru_mode() sets it with every other development switch
   }
   Server{
     host=localhost

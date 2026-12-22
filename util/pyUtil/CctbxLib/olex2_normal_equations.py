@@ -15,15 +15,23 @@ import olex
 import olex_core
 
 # need this pattern to use 'dynamic' base
-def normal_equation_class():
-  #Overwrite to force BLAS Normal Equations from cctbx, since OpenMP builds them itself
+def normal_equation_class(*args, **kwds):
   def get_base_class():
-    OpenMP = OV.GetParam('user.refinement.use_openmp')
-    if OpenMP == True:
-      from scitbx.lstbx import normal_eqns
-      return least_squares.crystallographic_ls_class(
-        normal_eqns.non_linear_ls_with_separable_scale_factor_BLAS_2)
-    return least_squares.crystallographic_ls_class()
+    """ Whichever accumulator cctbx picks, OpenMP or not.
+
+    This used to force the BLAS 2 accumulator whenever OpenMP was on, because
+    the OpenMP accumulation was only implemented for that one and asking for
+    BLAS 3 threw. It is implemented for both now, and forcing BLAS 2 is an
+    expensive thing to do: on a structure of a few thousand parameters the
+    difference between the two accumulators is the best part of an order of
+    magnitude, far more than OpenMP itself is worth.
+
+    The size of the problem and whether the build will be threaded are passed
+    on where the caller knows them, because which accumulator is quicker
+    depends on both -- see smtbx.refinement.least_squares. Given neither, the
+    choice is what it has always been.
+    """
+    return least_squares.crystallographic_ls_class(*args, **kwds)
 
   class normal_eqns(get_base_class()):
     log = None
@@ -35,10 +43,17 @@ def normal_equation_class():
       super(normal_eqns, self).__init__(
         observations, refinement.reparametrisation, initial_scale_factor=OV.GetOSF(),
         **kwds)
+      # both branches, or the radial f'/f'' correction would quietly do nothing
+      # for exactly the refinements it is most likely to be used on
+      disp_correction = getattr(refinement, 'dispersion_radial', None)
       if table_file_name:
         try:
+          from cctbx_olex_adapter import get_table_contribution
           one_h_linearisation = direct.f_calc_modulus_squared(
-            self.xray_structure, table_file_name=table_file_name)
+            self.xray_structure,
+            scatterer_contribution=get_table_contribution(
+              self.xray_structure, table_file_name),
+            disp_correction=disp_correction)
         except Exception as e:
           e_str = str(e)
           if "stoks.size() == scatterer" in e_str:
@@ -47,8 +62,14 @@ def normal_equation_class():
             print("OpenMP Error during Normal Equation build-up, likely missing reflection in .tsc file")
           raise e
       else:
+        try:
+          from cctbx_olex_adapter import note_table_not_used
+          note_table_not_used()
+        except ImportError:
+          pass
         one_h_linearisation = direct.f_calc_modulus_squared(
-          self.xray_structure, reflections=self.observations)
+          self.xray_structure, reflections=self.observations,
+          disp_correction=disp_correction)
       self.refinement = refinement
       self.one_h_linearisation = f_calc_function_default(one_h_linearisation)
       self.f_mask_data = None
@@ -63,16 +84,39 @@ def normal_equation_class():
       self.olx_atoms = olx_atoms
       self.n_current_cycle = 0
 
-    def step_forward(self):
+    def begin_cycle(self):
+      """ Note where the structure stands, so shifts can be reported against it.
+      """
       self.n_current_cycle += 1
       self.xray_structure_pre_cycle = self.xray_structure.deep_copy_scatterers()
-      super(normal_eqns, self).step_forward()
-      self.show_cycle_summary(log=self.log)
+
+    def end_cycle(self):
+      """ Report the cycle and hand the structure back to Olex2. """
+      # one summary for both streams: a second show_cycle_summary only redid
+      # the R factors and set the same parameters again
+      from io import StringIO
+      line = StringIO()
+      self.show_cycle_summary(log=line)
+      (sys.stdout if self.log is None else self.log).write(line.getvalue())
+      try:
+        self.record_cycle()
+      except Exception as e:
+        print("cycle history: %s" % e)
       self.show_sorted_shifts(max_items=10, log=self.log)
+      # the worst 10 of each type; the .oxl lists every restraint once, at the end
       self.restraints_manager.show_sorted(
-        self.xray_structure, f=self.log)
-      self.show_cycle_summary()
+        self.xray_structure, f=self.log, max_items=10)
+      sys.stdout.write(line.getvalue())
       self.feed_olex()
+
+    def step_forward(self):
+      # Gauss-Newton and Levenberg-Marquardt move once per cycle, so the whole
+      # of a cycle happens here. The scipy minimisers move many times per cycle
+      # and call begin_cycle and end_cycle themselves, so that Olex2 is fed once
+      # per iteration rather than once per evaluation of the objective.
+      self.begin_cycle()
+      super(normal_eqns, self).step_forward()
+      self.end_cycle()
       return self
 
     def step_backward(self):
@@ -105,6 +149,12 @@ def normal_equation_class():
       # store step info
       self.step_info['_refine_ls_shift/su_mean'] = self.mean_shift_esd
       self.step_info['_refine_ls_shift/su_max'] = self.max_shift_esd
+      if self.scale_factor() <= 0:   # R1 would fail on sqrt(scale) with 'math domain error'
+        from olexFunctions import ModelError
+        raise ModelError(
+          "the overall scale factor became negative in cycle %d: the model no longer fits the data. Check the "
+          "starting values, most often the twin fractions (the BASF must add up to less than 1, the first "
+          "component gets the rest) or a large EXTI." % self.n_current_cycle)
       self.step_info['_refine_ls_R_factor_all'] = self.r1_factor()[0]
       R1_4sig = self.r1_factor(cutoff_factor=2)[0]
       self.step_info['_refine_ls_R_factor_gt'] = R1_4sig
@@ -133,6 +183,64 @@ def normal_equation_class():
         if hasattr(self.iterations_object,'mu'):
           header += "  % 8.2e"
           params += (self.iterations_object.mu,)
+        # a scipy minimiser evaluates the objective many times per cycle, and
+        # how many is the thing to watch: each costs about one Gauss-Newton
+        # cycle, so it is what its speed comes down to
+        if hasattr(self.iterations_object, 'n_evaluations'):
+          header += "  % 8i"
+          params += (self.iterations_object.n_evaluations,)
+        # conjugate gradient least squares reports the conjugate gradient
+        # iterations it has spent, which are what its cost comes down to
+        if hasattr(self.iterations_object, 'n_cg_iterations'):
+          header += "  % 8i"
+          params += (self.iterations_object.n_cg_iterations,)
+        # Under a likelihood target, the two statistics that judge it: the
+        # free log-likelihood per reflection - the functional being
+        # minimised, evaluated where the refinement cannot see - and the
+        # free R factor beside it. Tickle (2007) argues the first is what a
+        # weighting parameter should be chosen against, the second knowing
+        # nothing about the error model that the weights are.
+        #
+        # Guarded on the attribute rather than on the method: an older
+        # cctbx bundle in this run directory has no log_likelihood, and a
+        # missing column is better than a refinement that stops.
+        # free_only: the columns show LL_free alone, and the working sum
+        # is the expensive nine tenths - 12-21% of an MLI cycle measured
+        ll = None
+        if hasattr(self, 'log_likelihood'):
+          try:
+            ll = self.log_likelihood(free_only=True)
+          except TypeError:
+            # a bundle older than free_only still has the method, so
+            # hasattr says yes and the call then dies on the keyword.
+            # That killed every refinement, not only the likelihood
+            # ones, because this runs for all of them.
+            ll = self.log_likelihood()
+        if ll is not None and ll.n_free:
+          header += "  % 10.4f"
+          params += (ll.free_per_reflection(),)
+          r_free, n_free = self.r_free()
+          if r_free is not None:
+            header += "  % 8.4f"
+            params += (r_free*100,)
+            self.step_info['_refine_ls_R_factor_R_free'] = r_free
+            self.step_info['_refine_ls_number_reflns_R_free'] = n_free
+        elif (ll is None and getattr(self.refinement, 'free_cycle_column', None)
+              and self.refinement.free_cycle_column()):
+          # least squares with a held-out test set: R_free every cycle, from the
+          # refinement's own model (see FullMatrixRefine._r_free_least_squares)
+          r_free = self.refinement.compute_r_free()
+          header += "  % 8.4f" if r_free is not None else "  %8s"
+          params += (r_free*100 if r_free is not None else "n/a",)
+          if r_free is not None:
+            self.step_info['_refine_ls_R_factor_R_free'] = r_free
+            self.step_info['_refine_ls_number_reflns_R_free'] = self.refinement.f_sq_obs_free.size()
+        # DAMP shortened this cycle's step: say so on the cycle's own row (report_damp)
+        damp = getattr(self.iterations_object, 'last_damp', None)
+        if damp is not None:
+          self.iterations_object.last_damp = None
+          header += "  DAMP %.3g%%"
+          params += (100*damp[0],)
         print(header %params, file=log)
 
       else:
@@ -154,8 +262,74 @@ def normal_equation_class():
           max_shift_u[1].label,
         ), file=log)
 
+    def restraint_rmsd(self):
+      """ {'dist': (rmsd A, n), 'angle': (rmsd deg, n)} of the DFIX/DANG and angle
+      restraints at the current model, the geometry figures Phenix prints per stage. """
+      rm = self.restraints_manager
+      out = {}
+      if rm is None:
+        return out
+      from cctbx import geometry_restraints
+      uc, sc = self.xray_structure.unit_cell(), self.xray_structure.sites_cart()
+      for key, proxies, fn in (('dist', rm.bond_proxies, geometry_restraints.bond_deltas),
+                               ('angle', rm.angle_proxies, geometry_restraints.angle_deltas)):
+        if proxies is not None and proxies.size():
+          try:
+            d = fn(unit_cell=uc, sites_cart=sc, proxies=proxies)
+            out[key] = (math.sqrt(flex.mean(d*d)), d.size())
+          except Exception:
+            pass
+      return out
+
+    def record_cycle(self):
+      """ One row of the per-run history (cycle_history), also written to the .log. """
+      row = dict(cycle=self.n_current_cycle,
+                 r1=self.step_info.get('_refine_ls_R_factor_gt'),
+                 wr2=self.step_info.get('_refine_ls_wR_factor_ref'),
+                 goof=self.step_info.get('_refine_ls_goodness_of_fit_ref'),
+                 r_free=self.step_info.get('_refine_ls_R_factor_R_free'))
+      try:
+        row['restrained_goof'] = self.restrained_goof()
+      except Exception:
+        row['restrained_goof'] = None
+      row.update(self.restraint_rmsd())
+      if not hasattr(self, 'cycle_history'):
+        self.cycle_history = []
+      self.cycle_history.append(row)
+      if self.log is not None and self.log is not sys.stdout:
+        geo = ", ".join("%s rmsd %.4f (%d)" % ({'dist': 'DFIX/DANG'}.get(k, k), row[k][0], row[k][1])
+                        for k in ('dist', 'angle') if k in row)
+        print("  cycle %d geometry: %s%s" % (
+          row['cycle'], geo or "no distance/angle restraints",
+          ", restrained GooF %.3f" % row['restrained_goof'] if row['restrained_goof'] else ""),
+          file=self.log)
+
     def max_shift_site(self):
+      """ The largest site shift over atoms that are not riding H.
+
+      A riding H moves with its pivot by construction, and at disorder
+      boundaries (30OR proline CH2) riders flip between mirror positions every
+      cycle, 1.7 A, which made the column and the summary say "not converged"
+      about atoms the data do not refine. The .log list keeps every atom.
+      """
+      riding = self._riding_site_indices()
+      for item in self.iter_shifts_sites(max_items=None, skip=riding):
+        return item
       return next(self.iter_shifts_sites(max_items=1))
+
+    def _riding_site_indices(self):
+      riding = getattr(self, '_riding_sites', None)
+      if riding is None:
+        riding = set()
+        try:
+          from smtbx.refinement.constraints.geometrical.hydrogens import hydrogens
+          for c in (getattr(self.refinement, 'constraints', None) or []):
+            if isinstance(c, hydrogens):
+              riding.update(c.constrained_site_indices)
+        except Exception:
+          pass
+        self._riding_sites = riding
+      return riding
 
     def max_shift_u(self):
       return next(self.iter_shifts_u(max_items=1))
@@ -165,12 +339,14 @@ def normal_equation_class():
       return next(self.iter_shifts_u(max_items=1))
 
 
-    def iter_shifts_sites(self, max_items=None):
+    def iter_shifts_sites(self, max_items=None, skip=None):
       scatterers = self.xray_structure.scatterers()
       sites_shifts = self.xray_structure.sites_cart() -\
                   self.xray_structure_pre_cycle.sites_cart()
       distances = sites_shifts.norms()
       i_distances_sorted = flex.sort_permutation(data=distances, reverse=True)
+      if skip:
+        i_distances_sorted = flex.size_t([i for i in i_distances_sorted if i not in skip])
       if max_items is not None:
         i_distances_sorted = i_distances_sorted[:max_items]
       for i_seq in iter(i_distances_sorted):
@@ -284,6 +460,12 @@ def normal_equation_class():
       OV.SetOSF(self.scale_factor())
       #update FVars
       for var in self.shared_param_constraints:
+        # smtbx skips a constraint that conflicts with an earlier one (only a
+        # ConflictingConstraintWarning), so it never gets a value; the FVAR
+        # keeps its input value (e.g. a free variable on U of an atom that is
+        # also in a rotated/rotating ADP constraint)
+        if not hasattr(var[1], 'value'):
+          continue
         if var[3]:
           OV.SetFVar(var[0], var[1].value.value*var[2])
         else:
@@ -294,6 +476,9 @@ def normal_equation_class():
       if self.reparametrisation.fc_correction and self.reparametrisation.fc_correction.grad:
         if isinstance(self.reparametrisation.fc_correction, xray.shelx_extinction_correction):
           OV.SetExtinction(self.reparametrisation.fc_correction.value)
+        elif isinstance(self.reparametrisation.fc_correction, getattr(xray, 'shelx_aniso_extinction_correction', ())):
+          from cctbx_olex_adapter import set_exti_aniso
+          set_exti_aniso(self.reparametrisation.fc_correction.values)
         elif isinstance(self.reparametrisation.fc_correction, xray.shelx_SWAT_correction):
           OV.SetSWAT(self.reparametrisation.fc_correction.g,
             self.reparametrisation.fc_correction.U)
@@ -305,12 +490,26 @@ def normal_equation_class():
           olx.xf.rm.UpdateCR('olex2.constraint.rotating_adp', i, r.scale.value,
             r.alpha.value*180/math.pi, r.beta.value*180/math.pi, r.gamma.value*180/math.pi)
       self.complete_update()
-      olx.xf.EndUpdate()
-      if OV.HasGUI():
-        olx.Refresh()
+      # c33: headless refinements defer EndUpdate (TLattice::Init) to the end
+      # of the run - nothing reads the lattice between cycles, the setters
+      # above touch only the AU and RM. See refinementWrapper.do.
+      if self.defer_end_update:
+        self._end_update_pending = True
+      else:
+        olx.xf.EndUpdate()
+        if OV.HasGUI():
+          olx.Refresh()
       if OV.isInterruptSet():
         self.iterations_object.n_iterations = self.iterations_object.n_max_iterations
         self.iterations_object.interrupted = True
+    defer_end_update = False
+    _end_update_pending = False
+
+    def flush_olex(self):
+      if self._end_update_pending:
+        self._end_update_pending = False
+        olx.xf.EndUpdate()
+
     # interface functions - do not delete
     def complete_update(self):
       pass
@@ -334,12 +533,33 @@ class iterations_with_shift_analysis(normal_eqns_solving.iterations):
   max_ls_shift_over_su = None
   iteration_listeners = []
 
+  def shifts_to_analyse(self):
+    """ The shifts whose size is to be reported.
+
+    For the solvers here that is the step about to be taken, which is what the
+    normal equations were just solved for. A solver which does not move along
+    that step reports the shifts it actually applied instead.
+    """
+    return self.non_linear_ls.step()
+
+  def standard_uncertainties(self):
+    """ The s.u. of the independent parameters.
+
+    This is the expensive half of the shift analysis: it solves the normal
+    equations, which costs a Cholesky decomposition and, since solving consumes
+    the normal matrix, obliges anything still needing the normal equations to
+    build them again.
+    """
+    return flex.sqrt(
+      self.non_linear_ls.covariance_matrix().matrix_packed_u_diagonal())
+
   def analyse_shifts(self, limit_shift_over_su=None):
     if self.max_ls_shift_over_su is not None:
       return
-    x = self.non_linear_ls.step()
-    esd = self.non_linear_ls.covariance_matrix().matrix_packed_u_diagonal()
-    ls_shifts_over_su = x/flex.sqrt(esd)
+    x = self.shifts_to_analyse()
+    # kept for the parameter table of the .oxl
+    self.ls_shifts, self.ls_su = x, self.standard_uncertainties()
+    ls_shifts_over_su = x/self.ls_su
     max_shift_i = 0
     s_sum = 0
     for i,s in enumerate(ls_shifts_over_su):
@@ -361,6 +581,14 @@ class iterations_with_shift_analysis(normal_eqns_solving.iterations):
            max_shift_i >= r.fc_correction.grad_index and\
            max_shift_i < r.fc_correction.grad_index + r.fc_correction.n_param:
         self.max_shift_for = "EXTI/SWAT"
+      elif r.dispersion_radial is not None and r.dispersion_radial.grad and\
+           max_shift_i >= r.dispersion_radial.grad_index and\
+           max_shift_i < r.dispersion_radial.grad_index + r.dispersion_radial.n_param:
+        # last of the independent scalars, so without this branch its shifts
+        # fall through to the BASF fallback and are reported as a twin fraction
+        from DispRadial.disp_radial import coefficient_label
+        self.max_shift_for = coefficient_label(
+          r.dispersion_radial, max_shift_i - r.dispersion_radial.grad_index)
       else:
         self.max_shift_for = "BASF%s" %(max_shift_i - (J.n_cols - spc) + 1)
     else:
@@ -374,7 +602,19 @@ class iterations_with_shift_analysis(normal_eqns_solving.iterations):
     if limit_shift_over_su is not None and abs(self.max_ls_shift_over_su) > limit_shift_over_su:
       shift_scale = limit_shift_over_su/self.max_ls_shift_over_su
       x *= abs(shift_scale)
+      self.report_damp(abs(shift_scale), abs(self.max_ls_shift_over_su), self.max_shift_for)
     return False
+
+  def report_damp(self, scale, largest, label):
+    """ Say that DAMP shortened this cycle's step, by how much and for which parameter.
+
+    A DAMP-limited step was invisible: on a protein every cycle of a run can be
+    shortened by one parameter (a freely refined H U_iso, say) and R1 then barely
+    moves, which reads as a refinement that does not converge.
+    """
+    # kept for the cycle's row (show_cycle_summary prints and clears it); the shift/su
+    # column of that row names the parameter
+    self.last_damp = (scale, largest, label)
 
   def reset_shifts(self):
     self.max_ls_shift_over_su = None
@@ -419,6 +659,233 @@ class naive_iterations_with_damping_and_shift_limit(
     return "Gauss-Newton with damping and shift scaling"
 
 
+from smtbx.refinement import cgls, minimisers
+
+
+class cgls_iterations(iterations_with_shift_analysis, cgls.cgls_iterations):
+  """ Refine by conjugate gradient least squares.
+
+  A cycle is one linearisation followed by conjugate gradients on it, so it
+  counts as a refinement cycle in the same sense a Gauss-Newton cycle does, and
+  the two are directly comparable. The normal matrix is never formed; the
+  design matrix is, which is what limits this to structures of up to a thousand
+  parameters or so, beyond which Gauss-Newton is faster again.
+  """
+
+  def begin_cycle(self):
+    self.non_linear_ls.actual.begin_cycle()
+
+  def end_cycle(self):
+    self.reset_shifts()
+    self.non_linear_ls.actual.end_cycle()
+    self.on_cycle_completion(self.n_iterations, self.n_max_iterations)
+
+  def had_small_enough_shifts(self, step, ls):
+    """ Converged on the same criterion Gauss-Newton uses here.
+
+    The base class compares the step against the size of the parameter vector,
+    having no s.u. to hand. Olex2 does have an estimate of them by this point,
+    end_cycle having just worked the shift/su out for the table, so the same
+    threshold as every other solver in this file can be applied and the methods
+    stay comparable. It is an estimate from the block diagonal and so errs
+    towards saying not-yet-converged, which is the right way to err.
+    """
+    if self.max_ls_shift_over_su is None:
+      return cgls.cgls_iterations.had_small_enough_shifts(self, step, ls)
+    return abs(self.max_ls_shift_over_su) < self.convergence_as_shift_over_esd
+
+  # SHELXL's DAMP, second argument, and the same default the Gauss-Newton path
+  # here uses. Olex2 reads both from the .ins file and hands them over.
+  max_shift_over_esd = 15
+
+  def scale_shifts(self, step, problem, ls):
+    """ Hold the largest shift/su to max_shift_over_esd, as DAMP asks.
+
+    The s.u. are the block diagonal estimate the shift/su column of the table
+    already rests on. They understate the true ones, correlations between atoms
+    being ignored, so this errs towards limiting a step which did not need it,
+    which is the safe direction for a damping instruction.
+    """
+    if not self.max_shift_over_esd:
+      return step
+    su = self.standard_uncertainties()
+    if su is None or su.size() != step.size():
+      return step
+    shifts_over_su = step/su
+    abs_s = flex.abs(shifts_over_su)
+    largest = flex.max(abs_s)
+    if largest > self.max_shift_over_esd:
+      step = step*(self.max_shift_over_esd/largest)
+      self.report_damp(self.max_shift_over_esd/largest, largest,
+                       self._parameter_label(flex.max_index(abs_s)))
+    return step
+
+  def _parameter_label(self, i):
+    """ Atom.parameter label of independent parameter i, as the shift/su column shows it. """
+    try:
+      r = self.non_linear_ls.actual.reparametrisation
+      J = r.jacobian_transpose_matching_grad_fc().transpose()
+      if i < J.n_cols:
+        for e in J.col(i):
+          return r.component_annotations[e[0]]
+    except Exception:
+      pass
+    return "parameter #%d" % i
+
+  def shifts_to_analyse(self):
+    """ The shifts this cycle applied, which conjugate gradients produced
+    rather than the normal equations.
+    """
+    if getattr(self, 'latest_step', None) is None:
+      return flex.double(self.non_linear_ls.actual.n_parameters, 0)
+    return self.latest_step
+
+  def standard_uncertainties(self):
+    """ Estimated from the block diagonal of the normal matrix.
+
+    There is no covariance matrix to be had here, that being the whole point,
+    so the shift/su column of a CGLS cycle rests on the preconditioner's
+    blocks: each atom's own parameters against each other, and the correlations
+    between atoms ignored. That understates the s.u. and so overstates
+    shift/su, which is the safe direction for something being read as a
+    convergence indicator. The values which reach the CIF are not these: the
+    run ends with an ordinary build and solve, and refinement.py takes them
+    from that.
+    """
+    problem = getattr(self, 'latest_problem', None)
+    if problem is None:
+      return iterations_with_shift_analysis.standard_uncertainties(self)
+    variances = flex.double(problem.n_parameters, 0)
+    for indices, inverse in self.latest_preconditioner:
+      for j, i in enumerate(indices):
+        variances[int(i)] = inverse[j, j]
+    variances /= problem.sum_w_yo_sq
+    # deliberately the goodness of fit even under a likelihood, where the
+    # covariance itself does not want it (see
+    # crystallographic_ls.variance_goof_factor). These s.u. are not reported;
+    # DAMP divides the shifts by them, and its limit is a number users choose
+    # against least-squares behaviour. Dropping the factor here raises the ML
+    # s.u. about twelvefold on a restrained protein, DAMP then admits a step
+    # about twelve times longer, and one protein ends a three cycle run at R1
+    # 0.158 instead of 0.133. Keeping it holds the limiter to one scale across
+    # targets, which is what makes a DAMP value mean the same thing in each.
+    variances *= self.non_linear_ls.actual.restrained_goof()**2
+    variances.set_selected(variances <= 0, 1e-30)
+    return flex.sqrt(variances)
+
+  def __str__(self):
+    # which of the three ways the system was held is not a detail: it decides
+    # how much memory the run wanted and how it spent its time, and auto may
+    # have chosen differently from one structure to the next
+    described = {'stored': 'stored design matrix',
+                 'normal_matrix': 'normal matrix',
+                 'matrix_free': 'recomputed design matrix'}
+    mode = getattr(self, 'chosen_mode', None)
+    if mode is None:
+      return "conjugate gradient least squares"
+    # smtbx records why (e.g. "design matrix 14470 MB (double precision) against a
+    # budget of 2000 MB"); without it a protein silently took the slow normal-matrix path
+    reason = getattr(self, 'mode_reason', None)
+    return ("conjugate gradient least squares, %s%s"
+            % (described.get(mode, mode), " (%s)" % reason if reason else ""))
+
+
+class scipy_iterations(iterations_with_shift_analysis,
+                       minimisers.crystallographic_scipy_iterations):
+  """ Refine with one of the minimisers of scipy.optimize.
+
+  Unlike Gauss-Newton and Levenberg-Marquardt, these move the structure several
+  times per iteration -- a line search or a trust region tries points and
+  discards most of them -- so a cycle here is one iteration of the minimiser
+  and not one move of the structure. Olex2 is fed, and a row printed, once per
+  cycle; the number of objective evaluations that took is reported alongside,
+  each of them costing about what one Gauss-Newton cycle costs.
+  """
+
+  # Working out shift/su every cycle would about double what a cycle costs: it
+  # solves the normal equations, and because solving consumes the normal matrix
+  # the next evaluation has to build them again, which is as much again as the
+  # evaluation itself. The s.u. barely move from one cycle to the next, so they
+  # are recomputed only every so often and reused in between. The shifts
+  # themselves stay exact; only the scale they are measured against is allowed
+  # to age, and the value which reaches the CIF is the one from the cycle where
+  # the refinement has settled anyway.
+  su_refresh_interval = 5
+  # do() resets these; an L.S. 0 never calls it but still asks for the s.u.
+  cached_su = None
+  cached_su_cycle = 0
+
+  def do(self):
+    self.p_cycle_start = None
+    self.cached_su = None
+    self.cached_su_cycle = 0
+    self.non_linear_ls.actual.begin_cycle()
+    minimisers.crystallographic_scipy_iterations.do(self)
+    if self.n_iterations:
+      # Each cycle opens the next as it ends and none follows the last, so the
+      # shift analysis after the run would measure an empty cycle and say 0.
+      # Report the last cycle that ran, as Gauss-Newton does, against s.u. from
+      # the final build (refinement.py solves it for the covariance anyway).
+      (self.p_cycle_start,
+       self.non_linear_ls.actual.xray_structure_pre_cycle) = self.last_cycle_start
+      self.cached_su = None
+
+  def standard_uncertainties(self):
+    if (self.cached_su is None
+        or self.n_iterations - self.cached_su_cycle
+           >= self.su_refresh_interval):
+      self.cached_su = \
+        iterations_with_shift_analysis.standard_uncertainties(self)
+      self.cached_su_cycle = self.n_iterations
+      # solving for them has taken the normal matrix away
+      self.invalidate_evaluation()
+    return self.cached_su
+
+  def shifts_to_analyse(self):
+    """ The shifts applied since the cycle began, in units of the parameters.
+
+    There is no step from the normal equations to report here, the minimiser
+    having chosen where to go by itself.
+    """
+    if getattr(self, 'p_cycle_start', None) is None:
+      # No cycle has completed. Either this is an L.S. 0, where the refinement
+      # wrapper has built and solved the normal equations without ever calling
+      # do(), and the step they give is what would be reported for
+      # Gauss-Newton too; or the run stopped before its first cycle was over,
+      # and nothing was applied at all.
+      if self.non_linear_ls.step_equations().solved:
+        return iterations_with_shift_analysis.shifts_to_analyse(self)
+      return flex.double(self.non_linear_ls.opposite_of_gradient().size(), 0)
+    shifts = self.p_model - self.p_cycle_start
+    if self.parameter_scale is not None:
+      shifts /= self.parameter_scale
+    return shifts
+
+  def on_iteration_completion(self):
+    normal_eqns = self.non_linear_ls.actual
+    if self.p_cycle_start is None:
+      # the first cycle starts where the minimiser does, at p = 0
+      self.p_cycle_start = flex.double(self.p_model.size(), 0)
+    # where this cycle began, for do() to report against if it is the last
+    self.last_cycle_start = (self.p_cycle_start,
+                             normal_eqns.xray_structure_pre_cycle)
+    # What gets reported and handed back to Olex2 must be the point the
+    # minimiser accepted, not whichever trial point it last happened to try.
+    # This usually costs nothing, the two being the same point.
+    self.build_at(self.p_accepted)
+    # end_cycle reports the cycle, which may or may not solve the normal
+    # equations for fresh s.u.; standard_uncertainties invalidates the
+    # evaluation itself on the cycles where it does
+    normal_eqns.end_cycle()
+    self.reset_shifts()
+    self.p_cycle_start = self.p_model.deep_copy()
+    normal_eqns.begin_cycle()
+    self.on_cycle_completion(self.n_iterations, self.n_max_iterations)
+
+  def __str__(self):
+    return "%s via scipy.optimize.minimize" % self.method
+
+
 class levenberg_marquardt_iterations(iterations_with_shift_analysis):
   tau = 1e-3
 
@@ -447,6 +914,9 @@ class levenberg_marquardt_iterations(iterations_with_shift_analysis):
     self.mu = self.tau*flex.max(a.matrix_packed_u_diagonal())
     while self.n_iterations < self.n_max_iterations:
       self.reset_shifts()
+      # fetched afresh each cycle: an OpenMP build (use_openmp) hands out new
+      # storage, and the array held from before the loop would be damped instead
+      a = self.non_linear_ls.normal_matrix_packed_u()
       a.matrix_packed_u_diagonal_add_in_place(self.mu)
       objective = self.non_linear_ls.objective()
       g = -self.non_linear_ls.opposite_of_gradient()
@@ -462,6 +932,7 @@ class levenberg_marquardt_iterations(iterations_with_shift_analysis):
       objective_new = self.non_linear_ls.objective()
       actual_decrease = objective - objective_new
       rho = actual_decrease/expected_decrease
+      rejected = False
       if rho > 0:
         if self.has_gradient_converged_to_zero(): break
         self.mu *= max(1/3, 1 - (2*rho - 1)**3)
@@ -471,6 +942,7 @@ class levenberg_marquardt_iterations(iterations_with_shift_analysis):
       else:
         if self.mu < 1e16:
           self.non_linear_ls.step_backward()
+          rejected = True
           self.mu *= nu
           nu *= 2
           if OV.IsDebugging():
@@ -480,6 +952,10 @@ class levenberg_marquardt_iterations(iterations_with_shift_analysis):
         elif OV.IsDebugging():
           print("Mu is too big, skip increase")
       self.non_linear_ls.build_up()
+      if rejected:
+        # step_forward fed Olex2 the trial point just undone; fed again after
+        # the rebuild so that the OSF is the restored point's, not the trial's
+        self.non_linear_ls.feed_olex()
     # get proper s.u.
     self.non_linear_ls.build_up()
     self.non_linear_ls.on_completion()

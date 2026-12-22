@@ -1,0 +1,54 @@
+<!-- model, 2theta, KP, delta-lambda, Dirac and EXAFS act on Kleemiss curves only -->
+  <td width="12%">
+  $+
+    html.Snippet("gui/snippets/input-combo",
+    "name=anom_disp@model",
+    "items=spy.disprad.models()",
+    "value=spy.GetParam('snum.DispRadial.model')",
+    "onchange=spy.disprad.set_model(html.GetValue('~name~'))>>html.Update()")
+  $-
+  </td>
+  <td width="8%" align="right">2&theta;</td>
+  <td width="9%">
+  $+
+    html.Snippet("gui/snippets/input-text",
+    "name=anom_disp@tth",
+    "value=spy.GetParam('snum.DispRadial.anom_tth')",
+    "onchange=spy.disprad.set_anom('tth',html.GetValue('~name~'))")
+  $-
+  </td>
+  <td width="7%" align="right">KP</td>
+  <td width="4%">
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=anom_disp_tc",
+    "checked=spy.GetParam('snum.DispRadial.total_cor')",
+    "onclick=spy.disprad.set_total_cor(html.GetState('~name~'))")
+  $-
+  </td>
+  <td width="7%" align="right">&Delta;&lambda;</td>
+  <td width="4%">
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=anom_disp_delta",
+    "checked=spy.GetParam('snum.DispRadial.anom_delta')",
+    "onclick=spy.disprad.set_anom('delta',html.GetState('~name~'))")
+  $-
+  </td>
+  <td width="9%" align="right">Dirac</td>
+  <td width="4%">
+  $+
+    html.Snippet("gui/snippets/input-checkbox",
+    "name=anom_disp_dirac",
+    "checked=spy.GetParam('snum.DispRadial.dirac_sea')",
+    "onclick=spy.disprad.set_dirac_sea(html.GetState('~name~'))")
+  $-
+  </td>
+  $+
+    html.Snippet("gui/snippets/gui-link-button",
+    "value='EXAFS'",
+    "onclick=spy.disprad.structure_exafs(GetVar('anom_disp_el'))>>spy.AnomDispPlot()>>spy.ExafsPlot()",
+    "bgcolor=GetVar(HtmlTableRowBgColour)",
+    "td1=<td width="20%" align='center'>",
+    )
+  $-

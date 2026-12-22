@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+<style>.f-ink{fill:#262B33}.s-ink{stroke:#262B33}.f-acc{fill:#4D82C6}.s-acc{stroke:#4D82C6}.f-sec{fill:#1069DA}.s-sec{stroke:#1069DA}.f-mut{fill:#C9CACC}.s-mut{stroke:#C9CACC}</style>
+<!-- CrysAlisPro logo: official colour #4D82C6, fixed in flaticons.LAYOUT (not the skin accent) -->
+<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><path fill="#000" d="M5.899 5.383L34.463 14.554L34.054 15.742ZM5.899 5.383L33.369 17.442L32.817 18.628ZM5.899 5.383L31.958 20.247L31.257 21.414ZM5.899 5.383L30.231 22.932L29.410 24.018ZM5.899 5.383L28.229 25.418L27.333 26.373ZM5.899 5.383L25.973 27.678L25.022 28.499ZM5.899 5.383L23.490 29.685L22.414 30.429ZM5.899 5.383L20.854 31.390L19.705 32.018ZM5.899 5.383L18.101 32.790L16.846 33.315Z"/></mask>
+<circle class="f-acc" cx="12" cy="12" r="9" mask="url(#m)"/>
+</svg>

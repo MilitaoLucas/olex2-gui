@@ -12,6 +12,7 @@ from ins_header import ins_header
 from decors import gui_only
 
 import time
+import threading
 
 try:
   olx.olex2_tag
@@ -26,6 +27,10 @@ HasGUI = olx.HasGUI() == 'true'
 class SilentException(Exception):
   def __init__(self, cause):
     self.cause = cause
+
+class ModelError(Exception):
+  """Model or data that cannot be refined as they are, and that the user can fix (e.g. TWIN with HKLF 5 data):
+  printed as one line with what to do, without a traceback."""
 
 class OlexFunctions(guiFunctions.GuiFunctions):
   def __init__(self):
@@ -119,8 +124,9 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     ins_header.delete(param)
     #olx.xf.rm.ClearParams(param)
 
-  def GetHeaderParam(self, param, default=None):
-    return ins_header.get(param, default)
+  def GetHeaderParam(self, param, default=None, src=None):
+    """src: a stored header text (e.g. from a History node) to read instead of the loaded file's"""
+    return ins_header.get(param, default, src=src)
 
   def GetParam(self, variable, default=None, get_list=False):
     retVal = default
@@ -253,11 +259,10 @@ class OlexFunctions(guiFunctions.GuiFunctions):
 
   def set_cif_item(self, key, value):
     if olx.cif_model is not None:
-      try:
-        value.encode('ascii')
-      except:
-        print("Please use only ASCII characters")
-        return
+      # CIF 1.1 is ASCII: umlauts, Greek, en dashes etc. become CIF codes
+      # (they used to make the whole entry disappear)
+      import CifInfo
+      value = CifInfo.cif_text(value, key)
       data_name = self.ModelSrc().replace(' ', '')
       data_block = olx.cif_model[data_name]
       if isinstance(value, str):
@@ -279,6 +284,15 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     elif key.startswith('_exptl_crystal_size'):
       self.update_crystal_size()
 
+  def get_sNum_and_path(self):
+    """Return a stable, globally unique identifier for the current structure."""
+    if olx.IsFileType("ires") == 'true':
+      sNum = OV.ModelSrc()
+    else:
+      sNum = olx.xf.DataName(int(olx.xf.CurrentData()))
+    # Combine with the directory to make it globally unique
+    directory = os.path.normpath(OV.FilePath())
+    return sNum, directory
 
   def GuiParams(self):
     if hasattr(olx, 'gui_phil_handler'):
@@ -309,7 +323,7 @@ class OlexFunctions(guiFunctions.GuiFunctions):
       import ExternalPrgParameters
       if pname is None:
         pname = self.GetParam('snum.refinement.program')
-      prg = ExternalPrgParameters.defineExternalPrograms()[1].programs[pname]
+      prg = ExternalPrgParameters.get_program_dictionaries()[1].programs[pname]
       version = self.GetProgramVersionByName(pname)
       if pname.lower().startswith("shelx") or pname.lower().startswith('x'):
         pname = pname.upper()
@@ -522,7 +536,7 @@ class OlexFunctions(guiFunctions.GuiFunctions):
         if not os.path.exists(fab_path):
           try:
             import cctbx_olex_adapter as COA
-            from cctbx_olex_adapter import OlexCctbxAdapter
+            #from cctbx_olex_adapter import OlexCctbxAdapter
             mask = COA.OlexCctbxAdapter().load_mask()
             if mask:
               COA.write_fab(mask, fab_path)
@@ -538,12 +552,32 @@ class OlexFunctions(guiFunctions.GuiFunctions):
         olx.CifMerge(*filepath, **opts)
       else:
         olx.CifMerge(filepath, **opts)
+      self.cif_loops_after_merge()
       if report:
         pass
         #print "Refinement CIF file has been merged with the meta-data cif file"
     except Exception as ex:
       print("An error occurred whilst trying to find merge cif files", file=sys.stderr)
       sys.stderr.formatExceptionInfo()
+
+  def cif_loops_after_merge(self, cif_path=None):
+    """After CifMerge: reflection data that belongs in a loop moves there (user.cif.hklf5_as_loop: HKLF 5 as
+    the _twin_refln loop). The merged CIF is changed in place, and only when the loop reads back to the
+    very same reflections; otherwise it is left as it is."""
+    if not self.GetParam('user.cif.hklf5_as_loop', False):
+      return
+    cif_path = cif_path or os.path.join(self.FilePath(), self.FileName()) + ".cif"
+    if not os.path.isfile(cif_path):
+      return
+    try:
+      import twin_refln
+      done = twin_refln.convert_cif_file(cif_path)
+      if done:
+        print("CIF: HKLF 5 reflections also written as the _twin_refln loop (%s)" % "; ".join(done))
+    except Exception as e:
+      print("CIF: HKLF 5 reflections kept as text, the _twin_refln loop failed: %s" % e)
+      if hasattr(sys, '_wing_debugger'):
+        raise
 
   def reset_file_in_OFS(self,fileName,txt=" ",copyToDisk = False):
     try:
@@ -575,18 +609,12 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     except:
       pass
 
-  def Reap(self, path):
-    if path.startswith("'") or path.startswith('"'):
-      pass
-    else:
-      path = '"%s"' %path
-    olex.m('reap %s' %path)
+  def Reap(self, path, **kwds):
+    #return olex.run(True, "reap", path, kwds)
+    return olex.f_ex("reap", True, [path], kwds)
 
   def AtReap(self, path):
-    path = path.strip("'")
-    path = path.strip('"')
-    path = '"%s"' %path
-    olex.m('@reap %s' %path)
+    olx.Atreap(path)
     if self.HasGUI():
       olex.m('spy.run_skin sNumTitle')
       self.UpdateHtml()
@@ -819,6 +847,12 @@ class OlexFunctions(guiFunctions.GuiFunctions):
   def ModelSrc(self, force_cif_data=False):
     try: #remove later!!HP
       model_src = olx.xf.rm.ModelSrc()
+      # a CIF with several structures: always the structure's (data block's)
+      # name, never the file's -- Olex2 gives the file name here
+      if (not model_src or model_src == self.FileName()) and self._is_multi_cif():
+        name = olx.xf.DataName(int(olx.xf.CurrentData()))
+        if name:
+          return name
       if not model_src:
         i = int(olx.xf.CurrentData())
         if i != 0 or force_cif_data:
@@ -828,6 +862,31 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     except:
       return self.FileName()
     return model_src
+
+  def StructureName(self):
+    """The name of the structure: what everything made for it (pictures,
+    reports, logs, graphs, titles) is called.  In a CIF holding several
+    structures the current data block's name, never the CIF's; otherwise the
+    file name.  Files that Olex2 or a refinement program writes or reads next
+    to the loaded file (.ins/.res/.hkl/.lst/.fcf, .tsc, ...) stay with
+    FileName()."""
+    try:
+      if self._is_multi_cif():
+        name = olx.xf.DataName(int(olx.xf.CurrentData()))
+        if name:
+          return name
+    except Exception as err:  # no model loaded, odd CIF: the file name will do
+      print("StructureName: %s; using the file name" % err)
+    return self.FileName()
+
+  def _is_multi_cif(self):
+    """Whether the loaded file is a CIF holding more than one structure
+    (named data blocks; an unnamed global block does not count)."""
+    if not self.FileFull().lower().endswith('.cif'):
+      return False
+    names = set(olx.xf.DataName(i) for i in range(int(olx.xf.DataCount())))
+    names.discard('')
+    return len(names) > 1
 
   def FilePath(self,FilePath=None):
     if FilePath is not None:
@@ -871,6 +930,16 @@ class OlexFunctions(guiFunctions.GuiFunctions):
   def HasGUI(self):
     return HasGUI
 
+  def HasParts(self):
+    try:
+      olx.xf.rm.FVar(1)
+      return True
+    except:
+      return False
+
+  def IsMainThread(self):
+    return threading.current_thread() is threading.main_thread()
+
   def IsDebugging(self):
     return self.GetParam("olex2.debug", False)
 
@@ -878,8 +947,13 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     return self.GetParam("olex2.developing", False)
 
   def IsNoSpherA2(self):
-    return self.GetParam("snum.NoSpherA2.use_aspherical") and\
-      self.GetParam("snum.refinement.program") == "olex2.refine"
+    from variableFunctions import nsa2_get_param
+    use_aspherical = nsa2_get_param("use_aspherical", False)
+    if isinstance(use_aspherical, str):
+      use_aspherical = use_aspherical.strip().lower() in ('1', 'true', 'yes', 'on', 'y')
+    else:
+      use_aspherical = bool(use_aspherical)
+    return use_aspherical and self.GetParam("snum.refinement.program") == "olex2.refine"
 
   def get_diag(self, param):
     v = None
@@ -961,13 +1035,27 @@ class OlexFunctions(guiFunctions.GuiFunctions):
       return (v, True) if ext else v
 
   def GetACI(self):
-    import AC7 as ac
-    return ac.get_aci()
+    try:
+        import AC7 as ac
+        return ac.get_aci()
+    except Exception as e:
+        # The bare `except: return None` this replaces hid *why* AC was
+        # unavailable, and every caller then failed later and elsewhere with
+        # "'NoneType' object has no attribute 'EDI'" -- a message that names
+        # neither the plugin nor the reason. Reported once per session so a
+        # repeated call in a refinement loop cannot flood the log.
+        if not self.GetVar("aci.failure_reported", False):
+          import traceback
+          print("GetACI: AC is unavailable -- %s: %s"
+                % (type(e).__name__, e))
+          traceback.print_exc()
+          self.SetVar("aci.failure_reported", True)
+        return None
 
   def ListParts(self):
     import olexex
-    parts = set(olexex.OlexRefinementModel().disorder_parts())
-    if len(parts) == 1:
+    parts = set(olexex.OlexRefinementModel().disorder_parts()) - {0}
+    if len(parts) == 0:
       return None
     else:
       return parts
@@ -1156,8 +1244,8 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     olexex.setAllMainToolbarTabButtons()
 
   def GetCrystalData(self):
-    crystal_data_file = olex.m("cif2doc crystal_data.htm -n=%s_crystal_data.htm" %OV.FileName())
-    rFile = open('%s_crystal_data.htm' %OV.FileName(),'r')
+    crystal_data_file = olex.m("cif2doc crystal_data.htm -n=%s_crystal_data.htm" %OV.StructureName())
+    rFile = open('%s_crystal_data.htm' %OV.StructureName(),'r')
     crystal_data = rFile.read()
     rFile.close()
     return crystal_data
@@ -1369,6 +1457,59 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     self.SetParam('snum.refinement.data', data)
     self.DelVar(olx.var_name_param_N)
 
+  def PrintStackTrace(self, force=False):
+    if force or self.IsDebugging():
+      sys.stderr.formatExceptionInfo()
+
+  def ReadCIFCellWavelength(self, cif_block):
+    "Returns a, a_su, .... gamma, gamma_su, wavelength"
+    import re
+    _CIF_NUM = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+))(?:\((\d+)\))?(?:[eE]([+-]?\d+))?$")
+    def split_cif_value(s): # by Calude
+      """'10.2(2)' -> (10.2, 0.2); '10(2)' -> (10.0, 2.0); '10.2' -> (10.2, None)"""
+      s = s.strip().strip("'\"")
+      if s in ("?", "."):                      # unknown / not applicable
+        return None, None
+      m = _CIF_NUM.match(s)
+      if not m:
+        raise ValueError(f"Not a CIF number: {s!r}")
+      mantissa, su, exp = m.groups()
+      exp = int(exp) if exp else 0
+      value = float(f"{mantissa}e{exp}")
+      if su is None:
+        return value, 0
+      decimals = len(mantissa.split(".")[1]) if "." in mantissa else 0
+      return value, float(f"{su}e{exp - decimals}")
+    rv = []
+    for t in ("a", "b", "c"):
+      rv.append(split_cif_value(cif_block[f"_cell_length_{t}"]))
+    for t in ("alpha", "beta", "gamma"):
+      rv.append(split_cif_value(cif_block[f"_cell_angle_{t}"]))
+    rv.append(float(cif_block['_diffrn_radiation_wavelength']))
+    return rv
+
+  def FindPhil(self, name):
+    def full_name(obj):
+      path = [obj.name]
+      p = obj.primary_parent_scope
+      while p and p.name:
+        path.append(p.name)
+        p = p.primary_parent_scope
+      path.reverse()
+      return '.'.join(path)
+    def rec_find(scope, name):
+      for o in scope.objects:
+        if name in o.name.lower():
+          print(full_name(o))
+        if hasattr(o, "objects"):
+          rec_find(o, name)
+    try:
+      rec_find(olx.phil_handler.master_phil, name.lower())
+      rec_find(olx.gui_phil_handler.master_phil, name.lower())
+    except:
+      print("Failed to avaluate root entry")
+    pass
+
 def GetParam(variable, default=None):
   # A wrapper for the function spy.GetParam() as exposed to the GUI.
   return OV.GetParam_as_string(variable, default)
@@ -1476,3 +1617,6 @@ OV.registerFunction(OV.IsDeveloping)
 OV.registerFunction(OV.GetHeaderParam)
 OV.registerFunction(OV.GetHeaderParamBool)
 OV.registerFunction(OV.SetHeaderParam)
+OV.registerFunction(OV.get_sNum_and_path)
+OV.registerFunction(OV.ListParts)
+OV.registerFunction(OV.FindPhil)

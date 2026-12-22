@@ -7,15 +7,22 @@ from olexFunctions import OV
 from ImageTools import IT
 import htmlTools
 from . import restraints
+from . import disorder
 import re
 
-table_col = OV.GetVar('HtmlTableFirstcolColour')
-green_text = OV.GetParam('gui.green_text')
-green = OV.GetParam('gui.green')
-notification_base_colour = OV.GetParam('gui.notification_base_colour')
-notification_highlight_colour = OV.GetParam('gui.notification_highlight_colour')
-red = OV.GetParam('gui.red')
-orange = OV.GetParam('gui.orange')
+from .theme.live import on_skin_change
+
+def _skin_colours():
+  # read again after every skin change (gui.theme.live)
+  global table_col, green_text, green, notification_base_colour, notification_highlight_colour, red, orange
+  table_col = OV.GetVar('HtmlTableFirstcolColour')
+  green_text = OV.GetParam('gui.green_text')
+  green = OV.GetParam('gui.green')
+  notification_base_colour = OV.GetParam('gui.notification_base_colour')
+  notification_highlight_colour = OV.GetParam('gui.notification_highlight_colour')
+  red = OV.GetParam('gui.red')
+  orange = OV.GetParam('gui.orange')
+on_skin_change(_skin_colours)
 white = "#ffffff"
 black = "#000000"
 
@@ -83,9 +90,9 @@ olex.registerFunction(SwitchPanel, False, "gui")
 
 
 def SwitchTool(name=None):
-  #e.g h2-tools-images
-  l = name.split("-")
-  SwitchPanel(l[1])
+  #e.g h2-tools-images; the tab is where the user's layout has put it
+  from gui import layout
+  SwitchPanel(layout.tab_of(name))
   OV.SetItemState("%s 1" %name)
 olex.registerFunction(SwitchTool, False, "gui")
 
@@ -240,11 +247,13 @@ def do_sort():
     args[0] += 'h'
   args += olx.GetVar("sorting.atom_order", "").split()
   arg3 = OV.GetParam("user.sorting.moiety")
-  if arg3 is not None:
+  moiety_order = olx.GetVar("sorting.moiety_order", "").split()
+  # names after 'moiety' order the moieties, those before it the atoms
+  if arg3 or moiety_order:
     args.append("moiety")
-    if arg3 != 'default':
+    if arg3 and arg3 != 'default':
       args.append('+' + arg3)
-  args += olx.GetVar("sorting.moiety_order", "").split()
+  args += moiety_order
   olx.Sort(*args)
 olex.registerFunction(do_sort, False, "gui")
 
@@ -397,20 +406,20 @@ def zipToOlexVFS(zip_path, base=None):
     OlexVFS.write_to_olex(filename, fc)
 olex.registerFunction(zipToOlexVFS, False, "tools")
 
-def get_default_notification(txt="", txt_col='green_text'):
+def get_default_notification(txt="", txt_col='green_text', update=True):
+  txt = txt or "" # callers pass a missing param straight through
   txt_col = OV.GetVar("gui.%s" %txt_col, '#ff0000')
   poly = ""
   _ = olx.xf.latt.IsPolymeric()
   if _ == 'true':
     poly = " | polymeric"
   if txt == "__structure___loaded_":
-    txt = "%s is loaded" %olx.FileName()
+    txt = "%s is loaded" %OV.StructureName()
     prg = OV.GetParam("snum.solution.program")
-    if prg:
-      cl = OV.GetParam("snum.solution.%s.command_line" %prg)
+    cl = OV.GetParam("snum.solution.%s.command_line" %prg) if prg else None
     if cl:
       txt += ", <font color='red'>Warning: %s</font>" %cl
-  set_notification("%s%s;%s;%s" %(txt, poly, table_col,'#888888'))
+  set_notification("%s%s;%s;%s" %(txt, poly, table_col,'#888888'), update=update)
 
 #https://stackoverflow.com/questions/753052/strip-html-from-strings-in-python
 def strip_html_tags(html):
@@ -432,7 +441,8 @@ def strip_html_tags(html):
   s.feed(html)
   return s.get_data()
 
-def set_notification(string=None, fg = None):
+def set_notification(string=None, fg = None, update=True):
+  """ update=False only sets the var; the caller's own html.Update shows it """
   if not string:
     string = OV.GetVar('gui_notification')
   if not OV.HasGUI():
@@ -450,6 +460,8 @@ def set_notification(string=None, fg = None):
   string = f"<font color={fg}>{string} </font>"
 
   OV.SetVar('GuiNotification', string)
+  if not OV.get_bool_from_any(update):
+    return
   olx.Freeze(True)
   OV.UpdateHtml()
   olx.Freeze(False)
@@ -828,3 +840,5 @@ def cbtn_on(cmds: str):
   olx.Run(cmds)
 
 olex.registerFunction(cbtn_on, False, "gui")
+
+from . import layout  # spy.gui.layout.*: the user's tab layouts

@@ -44,7 +44,7 @@ $spy.gui.images.get_action_button_html('edit', "spy.gui.SwitchTool(h2-work-sorti
     $+
     html.Snippet(GetVar(default_link),
     "value=Go",
-    "bgcolor=GetVar(gui.green)",
+    "bgcolor=GetVar(gui.action_colour)",
     "fgcolor=#ffffff",
     "onclick=spy.gui.images.MakeBitmapImage()",
     )$-
@@ -56,7 +56,8 @@ $spy.gui.images.get_action_button_html('edit', "spy.gui.SwitchTool(h2-tools-imag
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 
-
-
+$spy.gui.moiety._report()
+$spy.gui.moiety.show_tab()
+<!-- #include moiety moiety-content.htm;1; -->
 
 

@@ -12,9 +12,15 @@ import variableFunctions
 import olex
 from gui.images import GI
 
-gui_green = OV.GetParam('gui.green')
-gui_orange = OV.GetParam('gui.orange')
-gui_red = OV.GetParam('gui.red')
+from gui.theme.live import on_skin_change
+
+def _skin_colours():
+  # read again after every skin change (gui.theme.live)
+  global gui_green, gui_orange, gui_red
+  gui_green = OV.GetParam('gui.green')
+  gui_orange = OV.GetParam('gui.orange')
+  gui_red = OV.GetParam('gui.red')
+on_skin_change(_skin_colours)
 
 
 class GeneratedGuiMaker(object):
@@ -118,6 +124,8 @@ class GeneratedGuiMaker(object):
        'multiline': 'multiline'
        }
     )
+    import twin_details
+    list += twin_details.gui_fields()
     return htmlTools.makeHtmlTable(list)
 
   def crystalMetadataHtmlMaker(self):
@@ -411,7 +419,7 @@ class GeneratedGuiMaker(object):
       today = datetime.date.today()
       date = today.strftime("%x")
       journal = OV.get_cif_item('_publ_requested_journal')
-      fileName = olx.FileName()
+      fileName = OV.StructureName()
       authorList = OV.GetParam('snum.metacif.publ_author_names')
       authors = ''
       if authorList is None:
@@ -500,6 +508,7 @@ OV.registerFunction(GGM.move)
 
 
 def restraint_builder(cmd):
+  from gui.htmltools.elements import go_input
   height = OV.GetParam('gui.html.combo_height')
   colspan = 3
 
@@ -620,7 +629,8 @@ def restraint_builder(cmd):
   if name == 'AFIX':
     controls.append('$spy.MakeHoverButton("button_small-clear@Afix","%s")' % clear_onclick)
     controls.append('$spy.MakeHoverButton("button_small-mode@Afix","%s")' % mode_ondown)
-  controls.append('$spy.MakeHoverButton("button_small-go@%s","%s")' % (name, onclick))
+  # a plain control, not a function argument: the brackets need no escaping
+  controls.append(go_input("BUTTON_GO_%s" % name, onclick.replace('\\(', '(')))
 
   html = ""
   colw = int(100 / len(controls))
@@ -668,36 +678,38 @@ def actaGuiDisplay(val=None):
   if OV.IsControl("REFINEMENT_ACTA"):
     OV.SetControlItems('REFINEMENT_ACTA', 'No ACTA;ACTA NOHKL;ACTA', check=False)
     OV.SetControlValue('REFINEMENT_ACTA', val, check=False)
-    OV.SetControlBG('REFINEMENT_ACTA', refinement_acta_bg_colour(), check=False)
+    OV.SetControlFG('REFINEMENT_ACTA', refinement_acta_colour(), check=False)
   olx.SetVar('refinement_acta', val)
 
 OV.registerFunction(actaGuiDisplay)
 
-def refinement_acta_bg_colour():
+def refinement_acta_colour():
+  """The ACTA box's text colour, by status: green for ACTA, orange for NOHKL,
+  red for none. Only the text is coloured: a coloured box gets a frame tinted
+  from its background, which shows round the dark arrow part. The colours are
+  read here, so a change of look is followed."""
   ctrl_name = "REFINEMENT_ACTA"
-  retval = ""
+  green = OV.GetParam('gui.green_text').hexadecimal
+  retVal = OV.GetParam('gui.red').hexadecimal
   if OV.IsControl(ctrl_name):
-    OV.SetControlFG(ctrl_name, '#000000', check=False)
-    retVal = gui_red.hexadecimal
     if OV.IsFileType('cif'):
       return retVal
     val = olx.Ins('acta')
     if not val:
-      retVal = gui_green.hexadecimal
+      retVal = green
       OV.SetControlValue(ctrl_name, 'ACTA', check=False)
     elif val == "n/a":
       OV.SetControlValue(ctrl_name, 'No ACTA', check=False)
-      OV.SetControlFG(ctrl_name, '#ffffff', check=False)
     elif val == "NOHKL":
       OV.SetControlValue(ctrl_name , 'ACTA NOHKL', check=False)
-      retVal = gui_orange.hexadecimal
+      retVal = OV.GetParam('gui.orange').hexadecimal
     else:
       try:
         float(val)
-        retVal = gui_green.hexadecimal
+        retVal = green
         OV.SetControlValue(ctrl_name, 'ACTA %s' % val, check=False)
-      except:
+      except ValueError:
         pass
   return retVal
 
-OV.registerFunction(refinement_acta_bg_colour)
+OV.registerFunction(refinement_acta_colour)

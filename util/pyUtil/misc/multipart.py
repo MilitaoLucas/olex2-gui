@@ -225,8 +225,8 @@ try:
         return http.client.HTTPSConnection(host, context=fs_ssl_context)
       return http.client.HTTPSConnection(host)
 
-
-  urllib.request.HTTPSHandler = HTTPSHandler
+  # leave default HTTPS without overrides
+  #urllib.request.HTTPSHandler = HTTPSHandler
   import sys
   if sys.platform == 'darwin' or sys.platform[:3] == 'lin':
     ssl_certs = os.environ.get('SSL_CERT_FILE', None)

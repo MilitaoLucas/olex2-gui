@@ -34,6 +34,56 @@ def adjust_skin_colours():
                 IT.adjust_colour(base_colour.rgb, luminosity=OV.GetParam('gui.snumtitle.filefullinfo_colour_L')))
 
 
+APPEARANCES = ('skin', 'light', 'dark', 'system')
+
+
+def skin_is_dark():
+  """True when the skin's HTML panel background (gui.html.bg_colour) is dark."""
+  from gui.theme.glcolours import to_hex
+  c = to_hex(OV.GetParam('gui.html.bg_colour'))
+  if not c:
+    return False
+  r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128
+
+
+def appearance_wanted():
+  """light, dark or system, from gui.appearance; 'skin' follows the skin."""
+  value = str(OV.GetParam('gui.appearance', 'skin') or 'skin').strip().lower()
+  if value not in APPEARANCES:
+    print("gui.appearance: '%s' is not one of %s; following the skin"
+          % (value, ', '.join(APPEARANCES)))
+    value = 'skin'
+  if value == 'skin':
+    return 'dark' if skin_is_dark() else 'light'
+  return value
+
+
+def appearance_function():
+  """Olex2's get/set function for light/dark/system native controls, or None
+  in builds before it existed.  The 2026-11-20 build spells it 'Appearence';
+  'Appearance' is accepted too, should the name be corrected."""
+  for name in ('Appearance', 'Appearence'):
+    if hasattr(olx, name):
+      return getattr(olx, name)
+  return None
+
+
+def apply_appearance():
+  """Native controls light or dark, on the fly, as gui.appearance says."""
+  fn = appearance_function()
+  if fn is None:
+    return
+  want = appearance_wanted()
+  try:
+    if fn() != want:
+      fn(want)
+  except Exception as err:
+    print("Could not set the appearance to '%s': %s" % (want, err))
+    if hasattr(sys, '_wing_debugger'):
+      raise
+
+
 def adjust_skin_luminosity():
   base_colour = OV.GetParam('gui.base_colour')
 
@@ -81,6 +131,22 @@ def SetGrad():
   olx.Grad(v[0], v[1], v[2], v[3])
 
 
+def set_gl_fonts():
+  """Console and 3D label fonts of the skin or the theme (gui.console_font,
+  gui.labels_font).  olx.SetFont, not the macro: a system font description
+  ends in the face name, which may hold spaces ('JetBrains Mono')."""
+  for area, param in (('Default', 'gui.console_font'), ('Labels', 'gui.labels_font')):
+    font = OV.GetParam(param)
+    if not font:
+      continue
+    try:
+      olx.SetFont(area, str(font))
+    except Exception as err:
+      print("Could not set the %s font to '%s': %s" % (area, font, err))
+      if hasattr(sys, '_wing_debugger'):
+        raise
+
+
 def SetMaterials():
   if OV.GetParam('gui.skin.materials_have_been_set'):
     return
@@ -89,10 +155,20 @@ def SetMaterials():
   olx.SetMaterial("Console.Text", OV.GetParam('gui.infobox_text'))
   olx.SetMaterial("XGrid.+Surface", OV.GetParam('gui.xgrid.positive_surface_material'))
   olx.SetMaterial("XGrid.-Surface", OV.GetParam('gui.xgrid.negative_surface_material'))
+ 
+  # PART collections, from gui/disorder/palette.py
+  from gui.disorder import palette, part_material
+  for part in range(1, 7):
+    olx.SetMaterial(palette.collection(part), part_material(part))
+  # the common part (gui.disorder.set_pC) is PART -1
+  olx.SetMaterial('_pC', part_material(-1))
+  olx.SetMaterial('dp1', OV.GetParam('gui.materials.dp1'))
+
   olex.m("gl.lm.ClearColor(%s)" % OV.GetParam('gui.skin.clearcolor'))
-  olex.m("SetFont Default %s" % OV.GetParam('gui.console_font'))
-  olex.m("SetFont Labels %s" % OV.GetParam('gui.labels_font'))
-  # olx.HtmlPanelWidth(OV.GetParam('gui.htmlpanelwidth'))
+  set_gl_fonts()
+  # console and label text colours of the skin or the theme (gui.console_colours, gui.label_colours)
+  from gui.theme import glcolours
+  glcolours.apply()
 
   olex.m("lines %s" % OV.GetParam('gui.lines_of_cmd_text'))
 
@@ -114,6 +190,52 @@ def check_os():
   else:
     return "lin"
 
+
+gui_image_key = None
+
+def rebuild_stale_gui_images(skin):
+  # Images made on demand (h2 headers, buttons) persist in global.odb and are reused for as long as
+  # they exist, so rebuild them as a first run would when what they are drawn from changed since:
+  # width, dpi, gui phil, fonts, drawing code. Once per process; change_skin stores the key.
+  global gui_image_key
+  if gui_image_key is not None or not OV.HasGUI():
+    return
+  from gui.tools import _timage_key
+  IT.get_available_width()
+  gui_image_key = _timage_key('global.odb', '%s %s' % (IT.skin_width, IT.skin_width_table)) or ''
+  if getattr(olx, 'SkinUpdated', False): # a first run, rebuilding anyway
+    return
+  if OlexVFS.read_from_olex('gui_image_key.txt') != gui_image_key.encode():
+    skin.change_skin(OV.GetParam('gui.skin.name', 'default'), internal_change=True)
+
+# Info tables of the loaded structure that Olex2 writes only when a file is
+# loaded or refined; the value is their persistence (OlexVFS.write_to_olex)
+_KEPT_FILES = {'recent_files.htm': 2, 'badrefs.htm': 1, 'refinedata.htm': 1,
+               'solution-settings-extra.htm': 1, 'refinement-settings-extra.htm': 1}
+
+def _read_kept_files():
+  return {name: OlexVFS.read_from_olex(name) for name in _KEPT_FILES
+          if olx.fs.Exists(name) == 'true'}
+
+def _write_kept_files(kept):
+  """Put back what olx.fs.Clear took (change_skin)."""
+  for name, data in kept.items():
+    OlexVFS.write_to_olex(name, data, _KEPT_FILES[name])
+  if OV.HasGUI() and olx.IsFileLoaded() == 'true':
+    olx.UpdateQPeakTable()  # qpeaks.htm
+
+def store_gui_image_key():
+  # The images in global.odb are now drawn from the current skin, scale and
+  # width: record that, not the key worked out at start-up, or the next start
+  # compares against what the images were BEFORE this change (gui/theme/scale.py)
+  global gui_image_key
+  if gui_image_key is None or not OV.HasGUI():
+    return
+  from gui.tools import _timage_key
+  IT.get_available_width()
+  gui_image_key = _timage_key('global.odb', '%s %s' % (IT.skin_width, IT.skin_width_table)) or ''
+  if gui_image_key:
+    OlexVFS.write_to_olex('gui_image_key.txt', gui_image_key, 2)
 
 def check_for_first_run():
   import olexex
@@ -146,19 +268,21 @@ def deal_with_gui_phil(action):
   if action == 'load':
     OV.SetHtmlFontSize()
     OV.SetHtmlFontSizeControls()
-    olx.gui_phil_handler.reset_scope('gui')
+    skin_phils = []
     gui_skin_phil_path = "%s/etc/skins/%s.phil" % (OV.BaseDir(), skin_name)
     if not os.path.isfile(gui_skin_phil_path):
       gui_skin_phil_path = "%s/gui.params" % (OV.BaseDir())
     if os.path.isfile(gui_skin_phil_path):
-      gui_skin_phil = open(gui_skin_phil_path, 'r', encoding="utf-8").read()
-      olx.gui_phil_handler.update(phil_string=gui_skin_phil)
+      skin_phils.append(open(gui_skin_phil_path, 'r', encoding="utf-8").read())
 
     if skin_extension:
       gui_skin_phil_path = "%s/etc/skins/%s.phil" % (OV.BaseDir(), skin_extension)
       if os.path.isfile(gui_skin_phil_path):
-        gui_skin_phil = open(gui_skin_phil_path, 'r', encoding="utf-8").read()
-        olx.gui_phil_handler.update(phil_string=gui_skin_phil)
+        skin_phils.append(open(gui_skin_phil_path, 'r', encoding="utf-8").read())
+    from gui.theme import overlay, scale
+    skin_phils.append(overlay.phil_for(skin_name))
+    skin_phils = scale.with_scaled(olx.gui_phil_handler, skin_name, skin_phils)
+    olx.gui_phil_handler.reset_scope_and_update('gui', skin_phils)
   else:
     gui_phil_path = "%s/gui.phil" % (OV.DataDir())
     olx.gui_phil_handler.save_param_file(
@@ -274,8 +398,25 @@ class Skin():
     self.data_index = ""
     import PilTools
     self.TI = PilTools.TI
+    # Modules read skin colours on import (gui.tools: weight buttons, battery),
+    # and ImageTools its fonts, before the skin and the theme were loaded; a
+    # normal start does not go through change_skin, so re-read them here too
+    from gui.theme import live
+    live.skin_loaded()
+    # Solve/Refine show a run in progress on their top bar (cbtn style 'tab');
+    # registered here, late, so gui.theme does not pull RunPrg in at import
+    from gui.theme import runmark
+    runmark.register()
+    # a normal start does not run SetMaterials either; the theme's console and
+    # label fonts (theme font files are registered by now, gui.theme import)
+    set_gl_fonts()
+    # nor apply_appearance: a dark skin or theme (gui.appearance) left the
+    # native controls light after every restart
+    if OV.HasGUI():
+      apply_appearance()
     OV.registerFunction(self.change_skin)
     OV.registerFunction(self.adjust_font_size_for_ppi, True, 'gui.skin')
+    rebuild_stale_gui_images(self)
     # self.change()
 
   def change_skin(self, info, internal_change=False):
@@ -302,8 +443,12 @@ class Skin():
         OV.SetParam('gui.skin.extension', toks[1])
         deal_with_gui_phil('load')
 
+    kept = _read_kept_files()
     olx.fs.Clear()
+    _write_kept_files(kept)
     OlexVFS.write_to_olex('logo1_txt.htm', " ", 2)
+    if gui_image_key:
+      OlexVFS.write_to_olex('gui_image_key.txt', gui_image_key, 2)
 
     if timing:
       t1 = time.time()
@@ -327,9 +472,13 @@ class Skin():
       print("After 'adjust_skin_luminosity': %.2f s (%.5f s)" % ((t - t1), (t - t2)))
       t2 = t
 
+    # colours that modules read at import, and the image fonts, from this skin
+    from gui.theme import live
+    live.skin_loaded()
+
     self.TI.run_timage(force_images=False)
     if olx.IsFileLoaded() =='true':
-      im = self.TI.make_timage('snumtitle', OV.FileName(), 'on', titleCase=False)
+      im = self.TI.make_timage('snumtitle', OV.StructureName(), 'on', titleCase=False)
       OlexVFS.save_image_to_olex(im, "sNumTitle.png", 1)
     #import initpy
     # initpy.set_plugins_paths()
@@ -349,6 +498,7 @@ class Skin():
       SetMaterials()
       OV.setAllMainToolbarTabButtons()
       olex.m('htmlpanelswap %s' % OV.GetParam('gui.htmlpanel_side'))
+      apply_appearance()
 
     if OV.FileFull() != "none":
       from History import hist
@@ -369,9 +519,15 @@ class Skin():
 
     export_parameters(load_phil=False)
     deal_with_gui_phil('save')
+    store_gui_image_key()
 
     if olx.IsFileLoaded() =='true':
       olex.m("spy.make_HOS()")
+
+    # olx.fs.Clear above also took the plugins' index entries and header images
+    from gui import layout
+    layout.before_vfs_restore()
+    live.restore_vfs()
 
     try:
       for item in olx.VFSDependent:
@@ -381,20 +537,12 @@ class Skin():
           print("Could not load ressources for '%s': %s" % (item, err))
     except:
       pass
+    layout.after_vfs_clear()
 
     try:
-      olex.m(f"console.offset {OV.GetParam('gui.console_offset', 6)}")
-    except:
-      pass
-
-    #try:
-      #for plugin in olx.InstalledPlugins:
-        #try:
-          #plugin.setup_gui(force=True)
-        #except Exception as err:
-          #print("Could not update images for plugin '%s': %s" % (plugin, err))
-    #except:
-      #pass
+      olex.m(f"console.offset {OV.GetParam('gui.console_offset', 10)}")
+    except Exception as err:
+      print("Could not set the console indent: %s" % err)
 
     olx.FlushFS()
 
@@ -444,13 +592,13 @@ class Skin():
         sg =  olex.f('sg()')
       except:
         return
-      if olex_fs.Exists("sNumTitle.png") and self.sNum == OV.FileName()\
+      if olex_fs.Exists("sNumTitle.png") and self.sNum == OV.StructureName()\
          and self.sg == sg and self.data_index == data_idx:
         if timing:
           print("run_skin sNumTitle took %.4fs (not run)" % (time.time() - t))
         return
       items = {}
-      sNum = items.setdefault("sNum", OV.FileName())
+      sNum = items.setdefault("sNum", OV.StructureName())
       image = self.TI.make_timage('snumtitle', sNum, 'on', titleCase=False)
       name = r"sNumTitle.png"
       OlexVFS.save_image_to_olex(image, name, 1)
@@ -458,7 +606,7 @@ class Skin():
 
       if timing:
         print("run_skin sNumTitle took %.4fs" % (time.time() - t))
-      self.sNum = OV.FileName()
+      self.sNum = OV.StructureName()
       try:
         self.sg = olex.f('sg()')
       except:

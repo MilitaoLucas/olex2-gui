@@ -52,30 +52,24 @@ $spy.MakeHoverButton('toolbar-center@sNumInfo','compaq>>compaq -a>>center')
 </tr>
 #ignoreif -->
 
-<tr align='left'>
-<td>
-  <table border="0"  width="100%" cellpadding="1" cellspacing="1" bgcolor=$GetVar(HtmlTableBgColour)>
-  <tr>
-    <td width='57%' bgcolor=$GetVar(HtmlTableBgColour)>
-      <table border="0"  width="100%" cellpadding="1" cellspacing="1" bgcolor='$GetVar(HtmlTableFirstcolColour)'>
+<tr align='left'><td>
+  <!-- cell | data/parameter battery | R factors.  The cell takes what it
+       needs (its values do not break), the battery its own size, the R
+       factors the rest; the widths add up to the whole -->
+  <table border="0" cellpadding="1" cellspacing="1" align='center' bgcolor=$GetVar(HtmlTableBgColour) width='100%' >
+    <tr bgcolor=$GetVar(HtmlTableBgColour)>
+      <td width='60%' valign='middle'>
 $spy.gui.tools.make_cell_dimensions_display()
-      </table>
-    </td>
-      
-    <td align='center' width='12%'>
-      $spy.GetDPRInfo()
-    </td>
-
-    <td width='35%' align='right' bgcolor=$GetVar(HtmlTableBgColour)>
-      <table border="0"  width="100%" height="100%" cellpadding="1" cellspacing="1" >
-        <tr>
-          <td align='right'>
-            $spy.GetRInfo()
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
+      </td>
+      <td align='center' valign='middle'>
+          $spy.GetDPRInfo()
+      </td>
+      <td width='30%' align='right' valign='middle' bgcolor=$GetVar(HtmlTableBgColour)>
+          $spy.GetRInfo()
+      </td>
+    </tr>
+  </table>
+</td></tr>
 </table>
 </td></tr>
 
@@ -84,13 +78,14 @@ $spy.gui.tools.make_cell_dimensions_display()
 <!-- #include hos hos.htm;1 -->
 </td></tr>
 #ignoreif -->
+$spy.gui.maps.disp_warning()
 
 <!-- #include more-snum-info gui\blocks\more-snum-info.htm;2 -->
 
 </table>
 </td></tr></table>
 
-<table border="0"  width="100%" cellpadding="1" cellspacing="1" bgcolor=$GetVar(HtmlTableBgColour)>
+<table border="0"  width="100%" cellpadding="0" cellspacing="2" bgcolor=$GetVar(HtmlTableBgColour)>
 <tr><td>
 $spy.gui.get_notification()
 </td>
@@ -99,5 +94,6 @@ $spy.GetTwinLawAndBASF(html)
 </td>
 </tr>
 </table>
+$spy.modulation.panel(html)
 
 

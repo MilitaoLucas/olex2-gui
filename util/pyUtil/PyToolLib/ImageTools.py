@@ -19,6 +19,29 @@ import sys
 #debug = OV.IsDebugging()
 debug = False
 
+_font_codepoints = {}
+
+
+def font_codepoints(path):
+  '''Set of code points font file 'path' has glyphs for (first font of a
+  .ttc), read once with fontTools; None when it cannot be read.'''
+  if path in _font_codepoints:
+    return _font_codepoints[path]
+  cmap = None
+  try:
+    from fontTools.ttLib import TTFont
+    font = TTFont(path, lazy=True, fontNumber=0)
+    cmap = set(font.getBestCmap() or ())
+    font.close()
+  except ImportError as err:
+    print("fontTools missing, font coverage is guessed: %s" % err)
+  except Exception as err:
+    print("Cannot read the glyphs of %s: %s" % (path, err))
+    if hasattr(sys, '_wing_debugger'):
+      raise
+  _font_codepoints[path] = cmap
+  return cmap
+
 global dpi_scale
 global dpi_scaling
 
@@ -47,25 +70,44 @@ else:
 # self.params.red.rgb = self.params.red.rgb
 
 # Compatibility function for text size to allow newer Pillow versions to work with older Olex versions
+# NB: Pillow<10 textsize()/getsize() measured from the drawing origin (0, 0),
+# i.e. (bbox right, bbox bottom) -- the height includes the space above the
+# glyphs and is constant for a given font.  bbox[3] - bbox[1] is the ink height
+# only, which varies with the text and shifts vertically centred lettering.
 def get_text_size_old(draw, text, font):
   if hasattr(draw, 'textbbox'):
     bbox = draw.textbbox((0, 0), text, font=font)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
+    return bbox[2], bbox[3]
   else:
     return draw.textsize(text, font=font)
 
 # Compatibility function for text size to allow newer Pillow versions to work with older Olex versions
 def get_text_size(draw, text, font):
-  if hasattr(draw, 'textbbox'):
+  text = str(text)  # Pillow requires str; callers sometimes pass int/float
+  # Try font-level bbox first (no draw object needed, works in all Pillow versions)
+  if font is not None:
     bbox = text_bbox(text=text, font=font)
-    if bbox is None: # fall back to the _old
-      try:
-        bbox = draw.textbbox((0, 0), text, font=font)
-      except:
-        return draw.textsize(text, font=font)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-  else:
-    return draw.textsize(text, font=font)
+    if bbox is not None:
+      return bbox[2], bbox[3]
+  # draw.textbbox — available in Pillow >= 8.0.0 (replaces textsize)
+  if hasattr(draw, 'textbbox'):
+    try:
+      bbox = draw.textbbox((0, 0), text, font=font)
+      return bbox[2], bbox[3]
+    except Exception:
+      pass
+  # draw.textsize — removed in Pillow 10.0.0; keep as last resort for older installs
+  if hasattr(draw, 'textsize'):
+    try:
+      return draw.textsize(text, font=font)
+    except Exception:
+      pass
+  # Hard fallback: approximate using font metrics or fixed character width
+  try:
+    w, h = font.getsize(text)
+    return w, h
+  except Exception:
+    return len(text) * 8, 12
 
 class ImageTools(FontInstances):
   def __init__(self):
@@ -134,24 +176,24 @@ class ImageTools(FontInstances):
     if debug:
       print("====== dpi_scaling set to %s ======" %self.dpi_scale)
 
-  def show_image(self, IM):
-    import sys
-    sys.path.append("C:\\Users\Horst\Documents\olex-trunk\Python26\Lib\site-packages\wx-2.8-msw-unicode")
-    import wx
-    a = wx.PySimpleApp()
-    wximg = wx.Image('%s/splash.jpg' % OV.BaseDir(), wx.BITMAP_TYPE_JPEG)
-    wxbmp = wx.BitmapFromImage(wximg)
-    f = wx.Frame(None, -1, "Show JPEG demo")
-    f.SetSize(wxbmp.GetSize())
-    wx.StaticBitmap(f, -1, wxbmp, (0, 0))
-    f.Show(True)
-
-    def callback(evt, a=a, f=f):
-      # Closes the window upon any keypress
-      f.Close()
-      a.ExitMainLoop()
-      wx.EVT_CHAR(f, callback)
-      a.MainLoop()
+  #def show_image(self, IM):
+  #  import sys
+  #  #sys.path.append("C:\\Users\Horst\Documents\olex-trunk\Python26\Lib\site-packages\wx-2.8-msw-unicode")
+  #  import wx
+  #  a = wx.PySimpleApp()
+  #  wximg = wx.Image('%s/splash.jpg' % OV.BaseDir(), wx.BITMAP_TYPE_JPEG)
+  #  wxbmp = wx.BitmapFromImage(wximg)
+  #  f = wx.Frame(None, -1, "Show JPEG demo")
+  #  f.SetSize(wxbmp.GetSize())
+  #  wx.StaticBitmap(f, -1, wxbmp, (0, 0))
+  #  f.Show(True)
+#
+  #  def callback(evt, a=a, f=f):
+  #    # Closes the window upon any keypress
+  #    f.Close()
+  #    a.ExitMainLoop()
+  #    wx.EVT_CHAR(f, callback)
+  #    a.MainLoop()
 
 
   def get_unicode_characters(self, txt):
@@ -234,10 +276,15 @@ class ImageTools(FontInstances):
     # if olx.IsCurrentLanguage('Chinese') == "true":
     #  self.language = 'Chinese'
     self.fonts = self.defineFonts()
-    self.gui_red = OV.GetParam('gui.red').rgb
-    self.gui_green = OV.GetParam('gui.green').rgb
-    self.gui_blue = OV.GetParam('gui.blue').rgb
-    self.gui_grey = OV.GetParam('gui.grey').rgb
+    # Defensive: parameters may not be available during early module import
+    gui_red_param = OV.GetParam('gui.red')
+    self.gui_red = gui_red_param.rgb if gui_red_param else (255, 0, 0)
+    gui_green_param = OV.GetParam('gui.green')
+    self.gui_green = gui_green_param.rgb if gui_green_param else (0, 255, 0)
+    gui_blue_param = OV.GetParam('gui.blue')
+    self.gui_blue = gui_blue_param.rgb if gui_blue_param else (0, 0, 255)
+    gui_grey_param = OV.GetParam('gui.grey')
+    self.gui_grey = gui_grey_param.rgb if gui_grey_param else (128, 128, 128)
 
   def dec2hex(self, n):
     """return the hexadecimal string representation of integer n"""
@@ -767,40 +814,76 @@ class ImageTools(FontInstances):
     return im
 
   def deal_with_encodings_and_languages(self):
-    ''' Determines the font and some font settings for various encodings '''
-
-    encoding = 'unic'
-    original_font_size = self.font_size
-    if self.gui_language_encoding not in self.good_encodings:
-      self.gui_language_encoding = "unic"
-      encoding = 'unic'
-      if self.gui_current_language == "Chinese":
-        self.font_name = OV.GetParam('gui.chinese_font_name')
-      else:
-        self.font_name = 'Arial UTF'
-      if not self.translate:
-        self.font_name = "DefaultFont"
-        self.font_size = original_font_size
-
+    '''Picks a font that has every character of self.txt: the one asked for
+    when it does, else gui.chinese_font_name (Chinese only), else one of the
+    Noto fonts (FontInstances; not shipped).  Decided by the text, so a
+    translated label or an English one with a Greek sigma both get glyphs,
+    whatever the encoding row of dictionary.txt says.  When no installed font
+    has the characters, a line names the Noto font to install.'''
     try:
-      self.txt.encode('ascii')
-    except:
-      if self.gui_current_language != "Chinese":
-        self.font_name = 'DefaultFont'
-        # self.top -= 3
-      else:
-        pass
-
+      self.gui_current_language = olx.CurrentLanguage() if OV.HasGUI() else 'English'
+    except Exception as err:  # keep the language read at start
+      print("Current language not read: %s" % err)
+      if hasattr(sys, '_wing_debugger'):
+        raise
+    if self.font_covers(self.font_name, self.txt):
+      return
+    bold = self.font_name.endswith(' Bold')
+    fallbacks = list(self.noto_fonts_for(self.txt))
     if self.gui_current_language == "Chinese":
-      self.font_peculiarities.setdefault("Arial UTF", {"top_adjust":-0.7,
-                                                 "rel_adjust":+0.4})
-    elif self.gui_current_language == "Greek":
-      self.font_peculiarities.setdefault("Arial UTF", {"top_adjust":-1,
-                                                 "rel_adjust":+0.4})
-    elif self.gui_current_language == "Russian":
-      self.font_peculiarities.setdefault("Arial UTF", {"top_adjust":-1,
-                                                 "rel_adjust":+0.4})
+      fallbacks.insert(0, OV.GetParam('gui.chinese_font_name'))
+    for name in fallbacks:
+      if name and bold and self.font_covers(name + ' Bold', self.txt):
+        self.font_name = name + ' Bold'
+        return
+      if name and self.font_covers(name, self.txt):
+        self.font_name = name
+        return
+    for name in self.noto_fonts_for(self.txt):
+      if not self.font_installed(name):
+        self.report_missing_font(name, reason=self.txt)
 
+  @staticmethod
+  def noto_fonts_for(txt):
+    '''The Noto fonts (FontInstances keys) with the scripts of txt.'''
+    names = []
+    for c in txt:
+      o = ord(c)
+      if o <= 0x24F or c.isspace():
+        continue
+      if 0x370 <= o <= 0x52F or 0x1E00 <= o <= 0x1FFF:
+        name = 'Noto Sans'  # Greek, Cyrillic, more Latin
+      elif 0x600 <= o <= 0x6FF or 0x750 <= o <= 0x77F or 0xFB50 <= o <= 0xFEFF:
+        name = 'Noto Sans Arabic'
+      else:
+        name = 'Noto Sans SC'  # CJK, kana, full-width forms and the rest
+      if name not in names:
+        names.append(name)
+    return names
+
+  def font_installed(self, font_name):
+    '''True when a file of font key 'font_name' can be found.'''
+    return any(self.find_font(src)
+               for src in self.fonts.get(font_name, {}).get('font_src', ()))
+
+
+  def font_covers(self, font_name, txt):
+    '''True when the font behind key 'font_name' has a glyph for every
+    character of txt.  ASCII is taken as covered; a font file that cannot be
+    found or read counts as covering only Latin (up to U+024F).'''
+    needed = set(c for c in txt if ord(c) > 127 and not c.isspace())
+    if not needed:
+      return True
+    cmap = None
+    for src in self.fonts.get(font_name, {}).get('font_src', ()):
+      path = self.find_font(src)
+      if path:
+        cmap = font_codepoints(path)
+        if cmap is not None:
+          break
+    if cmap is None:
+      return all(ord(c) <= 0x24F for c in needed)
+    return all(ord(c) in cmap for c in needed)
 
   def get_font_peculiarities(self):
     self.font_peculiarities = {
@@ -823,10 +906,55 @@ class ImageTools(FontInstances):
       }
     self.font_peculiarities.setdefault("DefaultFont", self.font_peculiarities["Signika"])
 
-  def sys_top_adjust(self, top, scale=1): ##PY39
-    if sys.version_info.major == 3 and sys.version_info.minor <= 8:
-      top += round(top * (0.02 * scale))
+  def sys_top_adjust(self, top, scale=1):
+    # Formerly applied only on Python <= 3.8 (as a stand-in for the Pillow
+    # version); the release builds always use it, so apply it unconditionally.
+    top += round(top * (0.02 * scale))
     return top
+
+  # --- string-independent text placement (gui.theme.fontfiles) -------------
+  @staticmethod
+  def _font_measure(name, font, *args):
+    try:
+      from gui.theme import fontfiles
+      return getattr(fontfiles, name)(font, *args)
+    except Exception as err:
+      print("Font measure %s of %s failed: %s" % (name, getattr(font, 'path', font), err))
+      if hasattr(sys, '_wing_debugger'):
+        raise
+    ascent, descent = font.getmetrics()
+    return {'shift_px': 0, 'baseline_px': ascent, 'line_px': ascent + descent,
+            'middle_px': ascent / 2}[name]
+
+  def font_shift_px(self, font, text=''):
+    """Pixels text in font is moved up so its capitals sit where Signika's do."""
+    return self._font_measure('shift_px', font, text)
+
+  @staticmethod
+  def type_shift_px(font, item_type):
+    """Pixels up from the fine shift of an image type: gui.timage.<type>.text_shift,
+    percent of the font size.  The font is already at its drawn size (Enlarge
+    and the internal scale included), so the shift scales with them."""
+    if not item_type:
+      return 0.0
+    try:
+      percent = float(OV.GetParam('gui.timage.%s.text_shift' % item_type, 0) or 0)
+    except (TypeError, ValueError):
+      print("gui.timage.%s.text_shift must be a number (percent)" % item_type)
+      return 0.0
+    return percent / 100.0 * (getattr(font, 'size', 0) or 0)
+
+  def baseline_px(self, font):
+    """Drawing point to baseline, the same for every text in font."""
+    return self._font_measure('baseline_px', font)
+
+  def line_px(self, font):
+    """Height of one line of text in font, the same for every text."""
+    return self._font_measure('line_px', font)
+
+  def middle_px(self, font, text=''):
+    """Drawing point to the middle of the capitals: draw at y - middle_px to centre on y."""
+    return self._font_measure('middle_px', font, text)
 
   def get_text_modifications(self):
     if self.translate:
@@ -841,7 +969,8 @@ class ImageTools(FontInstances):
       self.txt_top += self.top_adjust + OV.GetParam('gui.font_top_system_adjust', 0)
       return
     try:
-      letting_width, lettering_height = get_text_size(self.draw, self.txt, font=self.font)
+      # the height of the font, not of this text's ink (descenders made labels jump)
+      lettering_height = self.baseline_px(self.font)
       rel_size = self.valign[1]
       position = self.valign[0]
       self.font_size = int(rel_size * self.image_size[1])
@@ -896,7 +1025,18 @@ class ImageTools(FontInstances):
                          valign=None,
                          translate=True,
                          getXY_only=False,
-                         scale=1):
+                         scale=1,
+                         centre_height=None,
+                         centre_top=0,
+                         extra_nudge=0,
+                         shift_type=''):
+    """centre_height: the capitals are centred in an image of this height
+    (pixels, as drawn) from the font's own measures; top_left[1] and the old
+    top adjustments are then not used. centre_top: that space starts this
+    far down (e.g. below a tab's highlight bar). extra_nudge: screen pixels
+    up added to gui.timage.text_nudge (gui.timage.<type>.text_nudge).
+    shift_type: the image type whose fine shift (gui.timage.<type>.text_shift,
+    percent of the font size) moves the text up."""
 
     # if max_width < 100:
     #  max_width = OV.GetParam('gui.htmlpanelwidth')
@@ -920,12 +1060,30 @@ class ImageTools(FontInstances):
     txt = self.txt = OV.correct_rendered_text(self.txt)
     font = self.get_font(font_name=self.font_name, font_size=self.font_size)
     self.font = font
+    # capitals where Signika's would be: from the font actually drawn (after a
+    # fallback font was chosen for the text), see gui.theme.fontfiles
+    if centre_height:
+      # gui.timage.text_nudge: screen pixels up for all centred image text
+      # (set per GUI scale by gui.theme.scale: rounding at 1.25x)
+      try:
+        nudge = (float(OV.GetParam('gui.timage.text_nudge', 0) or 0) + float(extra_nudge or 0)) \
+                * float(OV.GetParam('gui.internal_scale', 1) or 1)
+      except (TypeError, ValueError):
+        nudge = 0
+      self.txt_top = int(round(centre_top + centre_height / 2.0
+                               - self.middle_px(font, txt) - nudge
+                               - self.type_shift_px(font, shift_type)))
+    else:
+      self.txt_top -= int(round(self.font_shift_px(font, txt)
+                                + self.type_shift_px(font, shift_type)))
+    line_height = self.line_px(font)
 
     if txt == "%%":
       txt = "%"
     self.font_colour = font_colour
 
-    self.get_valign_font_modifications()
+    if not centre_height:  # the old per-font top adjustments
+      self.get_valign_font_modifications()
 
     if align == "centre" or align == 'middle':
       self.txt_left = (self.centre_text(draw, txt, font, max_width))
@@ -979,7 +1137,7 @@ class ImageTools(FontInstances):
         i = 0
         for txt in txt_l:
           left = self.txt_left
-          top_n = self.txt_top + wY * i
+          top_n = self.txt_top + line_height * i
           if '<sub>' in txt:
             t = txt.split('<sub>')
             _ = t[1].split('</sub>')
@@ -1074,11 +1232,11 @@ class ImageTools(FontInstances):
     if not font:
       font = self.registerFontInstance(font_name, font_size)
     wX, wY = get_text_size(sizedraw_dummy_draw, txt, font=font)
-    try:
+    # font.getoffset() was removed in Pillow 10; the bbox top is the same value
+    if hasattr(font, 'getbbox'):
+      offset = font.getbbox(str(txt))[1]
+    else:
       offset = font.getoffset(txt)[1]
-    except Exception as e:
-      #print e
-      offset = 0
     return wX, wY, offset
 
   def get_font(self, font_name=None, font_size=None):
@@ -1087,15 +1245,18 @@ class ImageTools(FontInstances):
     if not font_size: font_size = self.font_size
     self.top_adjust = 0
     self.rel_adjust = 0
+    font = None
     try:
-      font = self.fonts[font_name]["fontInstance"].get(font_size, None)
+      font = self.fonts.get(font_name, {}).get("fontInstance", {}).get(font_size, None)
       if not font:
         font = self.registerFontInstance(font_name, font_size)
       if self.font_peculiarities.get(font_name):
         self.top_adjust = self.font_peculiarities[self.font_name].get('top_adjust', 0) + system_top_adjust
         self.rel_adjust = self.font_peculiarities[self.font_name].get('rel_adjust', 0) + system_top_adjust
-    except:
-      pass
+    except Exception as err:
+      print("Font %s at size %s could not be loaded: %s" % (font_name, font_size, err))
+      if hasattr(sys, '_wing_debugger'):
+        raise
     self.font = font
     return font
 
@@ -1190,7 +1351,32 @@ class ImageTools(FontInstances):
     # OlexVFS.save_image_to_olex(IM, "new", 2)
 
 
-  def create_arrows(self, image, draw, height, direction, colour, type='simple', h_space=4, v_space=4, offset_y=0, char_pos=(0, 0), char_char="+", width=10, align='left', scale=1.0):
+  def paint_disc(self, image, box, colour, supersample=4):
+    """Paints an antialiased filled disc of colour into box (l, t, size) of image."""
+    l, t, size = box
+    big = size * supersample
+    mask = Image.new('L', (big, big), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, big - 1, big - 1), fill=255)
+    mask = mask.resize((size, size), Image.LANCZOS)
+    image.paste(Image.new('RGBA', (size, size), colour), (l, t), mask)
+    return image
+
+  @staticmethod
+  def cbtn_background(image, x, top_bar=0):
+    """The button background (r, g, b) behind the open/close mark: the
+    pixel at x, halfway down the space below the top bar."""
+    w, h = image.size
+    px = image.getpixel((min(w - 1, max(0, int(x))), min(h - 1, int((top_bar + h) / 2.0))))
+    if not isinstance(px, tuple):
+      px = (px, px, px)
+    return tuple(px[:3])
+
+  @staticmethod
+  def is_light_rgb(rgb):
+    r, g, b = rgb[:3]
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 >= 0.5
+
+  def create_arrows(self, image, draw, height, direction, colour, type='simple', h_space=4, v_space=4, offset_y=0, char_pos=(0, 0), char_char="+", width=10, align='left', scale=1.0, disc_colour=None, top_bar=0, state=None):
     if align == 'right':
       adval_parameter = OV.GetParam('gui.timage.adval')
       adval = int(round(adval_parameter * scale, 0))
@@ -1279,13 +1465,119 @@ class ImageTools(FontInstances):
       r = width - pad
 
       mark = self.get_PIL_image_from_olex_VFS('%s_raw.png' % direction)
+      # ring and arrow as two layers (flat or classic set, gui.theme.icons.
+      # mark_layers), painted apart below in the skin's icon colours; the
+      # mark is then only their outline, for size and place
+      from gui.theme import icons as theme_icons
+      layers = theme_icons.mark_layers('%s_raw.png' % direction)
+      if layers:
+        mark = Image.new('RGBA', layers['ring'].size, (0, 0, 0, 0))
+        mark.putalpha(ImageChops.lighter(layers['ring'], layers['arrow']))
+
+      # the mark's square: the image height less the pads; under a bar on top
+      # (top_bar, image pixels) its bottom stays and its top sits right under
+      # the bar, the same share of the button at every GUI scale
+      mark_size = int(image.size[1] - (pad*scale*2))
+      # disc_L and ring_mix: None (auto) follows the button background
+      # behind the mark (light or dark); size and place are the same (2026-12-02)
+      back = self.cbtn_background(image, l + mark_size / 2.0, top_bar)
+      light = self.is_light_rgb(back)
+
+      def auto(name, on_light, on_dark):
+        v = OV.GetParam('gui.timage.cbtn.%s' % name)
+        return (on_light if light else on_dark) if v is None else v
+
+      if not OV.GetParam('gui.timage.cbtn.disc_fill', True):
+        disc_colour = None
+      elif disc_colour:
+        # the inside of the ring: on light buttons the button background, on
+        # dark ones the bar colour, both a little darker (gui.timage.cbtn.disc_L)
+        disc_colour = self.adjust_colour(back if light else disc_colour,
+                                         luminosity=auto('disc_L', 0.93, 0.85))
+      ring = mark.split()[3].point(lambda v: 255 if v > 128 else 0).getbbox() if (mark and top_bar and mark.mode == 'RGBA') else None
+      if ring:
+        # under a bar on top: the ring itself (not its sprite cell, which has
+        # a margin) fills the space below the bar, less gui.timage.cbtn.
+        # disc_margin screen pixels all round, centred there; same middle across
+        margin = (OV.GetParam('gui.timage.cbtn.disc_margin', 1) or 0) * scale
+        space = image.size[1] - top_bar
+        want = max(4, space - 2 * margin)
+        mw, mh = mark.size
+        cell = want / (float(max(ring[2] - ring[0], ring[3] - ring[1])) / mw)
+        mid_x = l + mark_size / 2.0
+        l = mid_x - cell * (ring[0] + ring[2]) / 2.0 / mw
+        # gui.timage.cbtn.disc_nudge: screen pixels up from the centre (1x, 2026-11-26)
+        nudge = (OV.GetParam('gui.timage.cbtn.disc_nudge', 1) or 0) * scale
+        t = top_bar + space / 2.0 - cell * (ring[1] + ring[3]) / 2.0 / mh - nudge
+        # gui.timage.cbtn.disc_top: screen pixels off the top of the ring,
+        # its bottom and right edges stay where they are
+        inset = (OV.GetParam('gui.timage.cbtn.disc_top', 1) or 0) * scale
+        if inset and inset < want:
+          shrink = cell * inset / float(want)
+          l += shrink * ring[2] / float(mw)
+          t += shrink * ring[3] / float(mh)
+          cell -= shrink
+        mark_size = int(round(cell))
+      elif top_bar:
+        bottom = t + mark_size
+        new_size = max(4, int(bottom - top_bar))
+        l += (mark_size - new_size) / 2.0  # same middle across
+        t = bottom - new_size
+        mark_size = new_size
+
+      if disc_colour:
+        # the ring of the mark is transparent inside and out: the disc gives
+        # it its fill, outside the disc the button background stays
+        _ = mark_size
+        box = (int(round(l)), int(round(t)), _)
+        if mark:
+          # the ring is not centred in its sprite cell: fit the disc to the
+          # ring itself, with its edge under the middle of the ring
+          ring = mark.resize((_, _), Image.LANCZOS).split()[3].point(lambda v: 255 if v > 128 else 0).getbbox()
+          if ring:
+            d = min(ring[2] - ring[0], ring[3] - ring[1])
+            inset = max(1, int(round(d * 0.04)))
+            d -= 2 * inset
+            box = (box[0] + ring[0] + inset, box[1] + ring[1] + inset, d)
+        image = self.paint_disc(image, box, disc_colour)
+        draw = ImageDraw.Draw(image)
 
       if mark:
         watermark = True
         if watermark:
-          _ = image.size[1] - (pad*scale*2)
-          mark = mark.resize((_,_), Image.LANCZOS)
-          image = self.watermark(image, mark, (int(round(l)), int(round(t))), opacity=1)
+          _ = mark_size
+          pos = (int(round(l)), int(round(t)))
+          opacity = 1.0
+          if layers:
+            # the ring: the button background mixed towards the button's text
+            # colour (gui.timage.cbtn.ring_mix), so it is lighter than a dark
+            # button and shows on a grey one; the arrow the same way but
+            # stronger (gui.timage.cbtn.arrow_mix): a grey that suits light
+            # and dark buttons, not the icon palette's accent.  Open (state
+            # on): ring and arrow in the highlight colour
+            text = OV.GetParam('gui.timage.cbtn.font_colour')
+            text = text.rgb if text is not None else ((0, 0, 0) if light else (255, 255, 255))
+
+            def towards_text(name, on_light, on_dark):
+              mix = min(1.0, max(0.0, float(auto(name, on_light, on_dark))))
+              return tuple(int(round(b + (f - b) * mix)) for b, f in zip(back, text[:3]))
+            ring_colour = towards_text('ring_mix', 0.65, 0.45)
+            arrow_colour = towards_text('arrow_mix', 0.8, 0.75)
+            if state in ('on', 'hoveron'):
+              ring_colour = arrow_colour = OV.GetParam('gui.html.highlight_colour').rgb
+            if image.mode != 'RGBA':
+              image = image.convert('RGBA')
+            for cover, colour, strength in ((layers['ring'], ring_colour, opacity),
+                                            (layers['arrow'], arrow_colour, 1.0)):
+              a = cover.resize((_, _), Image.LANCZOS)
+              if strength < 1:
+                a = a.point(lambda v, s=strength: int(round(v * s)))
+              layer = Image.new('RGBA', (_, _), tuple(colour[:3]) + (255,))
+              layer.putalpha(a)
+              image.alpha_composite(layer, pos)
+          else:
+            mark = mark.resize((_,_), Image.LANCZOS)
+            image = self.watermark(image, mark, pos, opacity=opacity)
         else:
           mark_colouriszed = self.colourize(mark, (0, 0, 0), self.params.html.base_colour.rgb)
           IM = Image.new('RGBA', mark.size)
@@ -1535,7 +1827,7 @@ class ImageTools(FontInstances):
 
       wX, wY = self.textsize(draw, var, font_size, font_name)
       left = (center[0] + math.sin(angle) * rad_width / rad_factor) - wX / 2
-      top = ((center[1] + (math.cos(angle) * -1) * rad_height / 3.2)) - wY / 2
+      top = ((center[1] + (math.cos(angle) * -1) * rad_height / 3.2)) - self.middle_px(font, var)
 
       draw.text((int(left), int(top)), var, font=font, fill=font_colour)
       curr_end = end
@@ -1584,7 +1876,8 @@ class ImageTools(FontInstances):
     if not border:
       border = float(OV.GetParam('user.image.bitmap.trim_border',1))
     if not border_col:
-      border_col = OV.GetParam('user.image.trim_border_colour')
+      # declared in params.phil as user.image.bitmap.trim_border_colour
+      border_col = OV.GetParam('user.image.bitmap.trim_border_colour') or '#bbbbbb'
 
     from PIL import Image, ImageChops, ImageOps
     p = None
@@ -1610,6 +1903,9 @@ class ImageTools(FontInstances):
     original_width = im.size[0]
     bg = Image.new(im.mode, im.size, trimcolour)
     diff = ImageChops.difference(im, bg)
+    if p and p.lower().endswith(('.jpg', '.jpeg')):
+      # compression changes the background a little: small differences are not content
+      diff = diff.point(lambda v: v if v > 8 else 0)
     bbox = diff.getbbox()
     im = im.crop(bbox)
 
@@ -1648,48 +1944,7 @@ class ImageTools(FontInstances):
   from PIL import ImageFont
   def text_bbox(self, font: ImageFont.FreeTypeFont, text: str):
     """Return bbox (left, top, right, bottom) for text, or None if it cannot be determined."""
-    # 1) Pillow's getbbox (newer versions)
-    try:
-      bbox = font.getbbox(text)
-      if bbox is not None:
-        return bbox
-    except AttributeError:
-      pass
-    except Exception:
-      # some versions may raise for certain inputs; ignore and try fallback
-      pass
-
-    # 2) Pillow's getlength + font metrics to build bbox if available
-    try:
-      # getlength gives advance width for the string (Pillow >= 8+)
-      if hasattr(font, "getlength"):
-        width = font.getlength(text)
-        ascent, descent = font.getmetrics()
-        # bounding box left, top, right, bottom in pixels relative to baseline:
-        # we approximate top as -ascent and bottom as descent
-        return (0, -ascent, int(width), descent)
-    except Exception:
-      pass
-
-    # 3) getmask fallback (works broadly, returns pixel bbox)
-    try:
-      mask = font.getmask(text)
-      bbox = mask.getbbox()  # may be None for empty strings or whitespace
-      if bbox:
-        return bbox
-    except Exception:
-      pass
-
-    # 4) conservative fallback using getsize (older API)
-    try:
-      w, h = font.getsize(text)
-      ascent, descent = font.getmetrics()
-      # approximate top as 0, bottom as h (not perfect but deterministic)
-      return (0, 0, w, h)
-    except Exception:
-      pass
-
-    return None
+    return text_bbox(font=font, text=text)
 
   def text_advance(font: ImageFont.FreeTypeFont, text: str):
     """Return the horizontal advance width (float or int)."""
@@ -1792,47 +2047,43 @@ OV.registerFunction(IT.trim_image, False, 'it')
 
 def text_bbox(font: ImageFont.FreeTypeFont, text: str):
   """Return bbox (left, top, right, bottom) for text, or None if it cannot be determined."""
-  # 1) Pillow's getbbox (newer versions)
-  try:
-    bbox = font.getbbox(text)
-    if bbox is not None:
-      return bbox
-  except AttributeError:
-    pass
-  except Exception:
-    # some versions may raise for certain inputs; ignore and try fallback
-    pass
+  # All branches return coordinates relative to the draw.text() origin
+  # (top-left, anchor 'la'), so text drawn at (0, 0) ends at (right, bottom).
+  #
+  # 1) Pillow >= 8.0: getbbox
+  if hasattr(font, "getbbox"):
+    try:
+      bbox = font.getbbox(text)
+      if bbox is not None:
+        return bbox
+    except Exception as ex:
+      print("text_bbox: getbbox failed for %r: %s" % (text, ex))
 
-  # 2) Pillow's getlength + font metrics to build bbox if available
-  try:
-    # getlength gives advance width for the string (Pillow >= 8+)
-    if hasattr(font, "getlength"):
+  # 2) Pillow < 8.0 (Olex2 still runs on Python 3.8 / Pillow 7.1.2):
+  #    getsize already includes the offset of the ink from the origin, i.e.
+  #    it returns (right, bottom) -- exactly what textsize() used to return.
+  if hasattr(font, "getsize"):
+    try:
+      w, h = font.getsize(text)
+      left = top = 0
+      if hasattr(font, "getoffset"):
+        left, top = font.getoffset(text)
+      return (left, top, w, h)
+    except Exception as ex:
+      print("text_bbox: getsize failed for %r: %s" % (text, ex))
+
+  # 3) Advance width + line metrics
+  if hasattr(font, "getlength"):
+    try:
       width = font.getlength(text)
       ascent, descent = font.getmetrics()
-      # bounding box left, top, right, bottom in pixels relative to baseline:
-      # we approximate top as -ascent and bottom as descent
-      return (0, -ascent, int(width), descent)
-  except Exception:
-    pass
+      return (0, 0, int(width), ascent + descent)
+    except Exception as ex:
+      print("text_bbox: getlength failed for %r: %s" % (text, ex))
 
-  # 3) getmask fallback (works broadly, returns pixel bbox)
-  try:
-    mask = font.getmask(text)
-    bbox = mask.getbbox()  # may be None for empty strings or whitespace
-    if bbox:
-      return bbox
-  except Exception:
-    pass
-
-  # 4) conservative fallback using getsize (older API)
-  try:
-    w, h = font.getsize(text)
-    ascent, descent = font.getmetrics()
-    # approximate top as 0, bottom as h (not perfect but deterministic)
-    return (0, 0, w, h)
-  except Exception:
-    pass
-
+  # NB: font.getmask(text).getbbox() is deliberately NOT used: it returns
+  # the ink box relative to the ink itself (offset dropped), which makes all
+  # text measure too short and shifts / clips anything positioned with it.
   return None
 
 def text_advance(font: ImageFont.FreeTypeFont, text: str):

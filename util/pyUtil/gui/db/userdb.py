@@ -5,6 +5,7 @@ import olx
 from olexFunctions import OV
 
 class UsersDB:
+  CLEAR = 'clear'   # Manage(): the user chose 'nobody' for the role
   site_items = ('name', 'department', 'address', 'city', 'country', 'postcode')
   person_items = ('firstname', 'middlename', 'lastname', 'email', 'phone', 'orchid_id', 'add_author')
   bool_items = {'add_author': True}
@@ -19,19 +20,45 @@ class UsersDB:
   def setMessage(self, txt=""):
     OV.SetControlLabel(self.ctrl("message"), txt)
 
-  def Manage(self):
-    w, h = 650, 650
+  _opened = 0  # Manage() calls this session: each gets a popup of its own
+
+  def Manage(self, clear_label=None):
+    """The picked person (OK), CLEAR (clear_label button) or None."""
+    # A popup name used before froze Olex2: on the second Manage() of a
+    # session (Submitter, then Operator) ShowModal returned at once and Olex2
+    # then waited modally for the window, which it never showed (seen
+    # 2026-11-25 with a user's database; the hidden window was there).  A new
+    # name each time gives a fresh window; the page refers to itself only
+    # through ~popup_name~ and ~name~.
+    UsersDB._opened += 1
+    self.pop_name = "users-db-%d" % UsersDB._opened
+    # taller than the form needs at 1x, so OK is always in view (people who
+    # could not see it pressed 'Add as new' instead: duplicates); grows with
+    # the GUI scale, never taller than the Olex2 window
+    from gui.theme import scale
+    s = scale.current()
+    w, h = int(760 * s), int(900 * s)
+    try:
+      h = min(h, int(olx.GetWindowSize().split(',')[3]) - 40)
+    except (ValueError, IndexError) as err:
+      print("Users window: Olex2 window size not read: %s" % err)
     x, y = gui.GetBoxPosition(w, h)
-    path = "%s/etc/gui/tools/users-db.htm" % (olx.BaseDir())
-    path = os.path.join(olx.BaseDir(), "etc", "gui", "tools", "users-db.htm")
-    olx.Popup(self.pop_name, path, s=True, b="tc", t="Manage users and sites",
+    # built in the style of the Help window (form.py), written to OlexFS;
+    # it replaces etc/gui/tools/users-db.htm
+    from . import form
+    page = "%s.htm" % self.pop_name
+    OV.write_to_olex(page, form.users_page(clear_label=clear_label))
+    olx.Popup(self.pop_name, page, s=True, b="tc", t="Manage users and sites",
            w=w, h=h, x=x, y=y)
+    OV.SetPopBorder(self.pop_name, 0)
     self.setSite(None)
     self.setPerson(None)
     self.setMessage()
     res = OV.ShowModal(self.pop_name)
     if res == "1":
       return self.person
+    if res == "2" and clear_label:
+      return self.CLEAR
     return None
 
   def getSiteList(self):

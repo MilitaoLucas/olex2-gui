@@ -1,0 +1,15 @@
+<!-- the plot's f'/f'' source; Kleemiss only in guru or debug mode with its tools present -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='ANOM_DISP_KLEEMISS';help_ext=DispRadial_Source;1 -->
+  <td width="16%">
+  $+
+    html.Snippet("gui/snippets/input-combo",
+    "name=anom_disp@source",
+    "items=spy.disprad.anom_sources()",
+    "value=spy.disprad.anom_source()",
+    "onchange=spy.disprad.set_anom('source',html.GetValue('~name~'))>>html.Update()")
+  $-
+  </td>
+<!-- #includeif strcmp(spy.disprad.anom_source(),Kleemiss) anom_disp_kleemiss gui\anom-disp-kleemiss.htm;1; -->
+  <td></td>
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->

@@ -22,12 +22,18 @@ debug = OV.IsDebugging()
 global mask_info_has_updated
 mask_info_has_updated = False
 
-gui_green = OV.GetParam('gui.green').hexadecimal
-gui_orange = OV.GetParam('gui.orange').hexadecimal
-gui_red = OV.GetParam('gui.red').hexadecimal
-gui_grey = OV.GetParam('gui.grey').hexadecimal
-gui_light_grey = OV.GetParam('gui.light_grey').hexadecimal
-gui_highlight = OV.GetParam('gui.html.highlight_colour').hexadecimal
+from gui.theme.live import on_skin_change
+
+def _skin_colours():
+  # read again after every skin change (gui.theme.live)
+  global gui_green, gui_orange, gui_red, gui_grey, gui_light_grey, gui_highlight
+  gui_green = OV.GetParam('gui.green').hexadecimal
+  gui_orange = OV.GetParam('gui.orange').hexadecimal
+  gui_red = OV.GetParam('gui.red').hexadecimal
+  gui_grey = OV.GetParam('gui.grey').hexadecimal
+  gui_light_grey = OV.GetParam('gui.light_grey').hexadecimal
+  gui_highlight = OV.GetParam('gui.html.highlight_colour').hexadecimal
+on_skin_change(_skin_colours)
 gui_width = OV.GetParam('gui.htmlpanelwidth')
 
 OV.SetParam('snum.masks.special_detail_colour', gui_green)
@@ -75,11 +81,7 @@ def get_mask_info():
   global current_sNum
   current_sNum = OV.ModelSrc().replace(" ", "")
 
-  prg = OV.GetParam('snum.refinement.recompute_mask_before_refinement_prg', "Olex2")
-  if prg == "Platon":
-    base = "platon_squeeze"
-  else:
-    base = "smtbx_masks"
+  base = _get_mask_base()
 #  change_hklsrc_according_to_mask_prg(prg)
 
   d = {}
@@ -182,6 +184,13 @@ def get_mask_info():
   content_disp_all_l = []
   content_disp_all = "No content!"
 
+  # set before the loop: when every void is below 15 A^3 the loop skips them all
+  # and the mask_output_based_on row still needs it
+  moiety = OV.get_cif_item('_chemical_formula_moiety', None)
+  if not moiety or "[]" in moiety or "[+ solvents]" in moiety:
+    moiety = olx.xf.latt.GetMoiety()
+  d['moiety'] = moiety
+
   for number, volume, electron, content in zip(numbers, volumes, electrons, contents):
     multi_idx = []
     electrons_accounted_for = 0
@@ -209,10 +218,6 @@ def get_mask_info():
     accounted_for.setdefault(volume, [])
     accounted_for[volume].append(_[0])
 
-    moiety = OV.get_cif_item('_chemical_formula_moiety', None)
-    if not moiety or "[]" in moiety or "[+ solvents]" in moiety:
-      moiety = olx.xf.latt.GetMoiety()
-
     electron = float(electron) * multiplicity
     volume = float(volume) * multiplicity
 
@@ -228,7 +233,6 @@ def get_mask_info():
     d['volume'] = "%.0f" % float(volume)
     d['multiplicity'] = format_number(multiplicity)
     d['formula'] = get_rounded_formula(as_string_sep=" ")
-    d['moiety'] = moiety
     d['based_on'] = based_on
     d['based_on_display'] = based_on_display
 
@@ -416,11 +420,15 @@ def get_mask_info():
 
   template_value = get_template('mask_special_detail_default', path=template_path, force=debug) % d
   template_value = template_value.strip()
+  stored_special_details = (mask_special_details or "").strip()
   if mask_special_details:
     if "[]" in mask_special_details:
       mask_special_details = template_value
 
-  if mask_special_details == "?" or not mask_special_details or mask_info_has_updated:
+  # The special details must always reflect the current masking information:
+  # regenerate them if the void contents were just edited.
+  contents_updated = mask_info_has_updated
+  if mask_special_details == "?" or not mask_special_details or contents_updated:
     mask_special_details = template_value
     mask_info_has_updated = False
   if mask_special_details == template_value:
@@ -435,11 +443,13 @@ def get_mask_info():
       #mask_special_details = ""
   if mask_special_details:
     mask_special_details = mask_special_details.strip().lstrip('"').rstrip('"').replace("\r", " ")
-  if mask_info_has_updated:
-    olx.cif_model[current_sNum]['_%s_special_details' % base] = mask_special_details
-    update_sqf_file(current_sNum, '_%s_special_details' % base)
   if mask_special_details is None:
     mask_special_details = ''
+  # persist whenever the generated text differs from what is stored, so the
+  # sqf/CIF never keeps stale (or "?") special details
+  if (contents_updated or mask_special_details == template_value) and mask_special_details != stored_special_details:
+    olx.cif_model[current_sNum]['_%s_special_details' % base] = mask_special_details
+    update_sqf_file(current_sNum, '_%s_special_details' % base)
   d['mask_special_details'] = mask_special_details
   d['mask_special_details_vn'] = mask_special_details_vn
   d['ADD_TO_MASK_FORMULA_BG'] = OV.GetVar('ADD_TO_MASK_FORMULA_BG')
@@ -612,10 +622,9 @@ def update_metacif(sNum, file_name):
 
 def get_sqf_name(base=None):
   import time
-  prg = OV.GetParam('snum.refinement.recompute_mask_before_refinement_prg', "Olex2")
   HKLSrc_base = os.path.splitext(OV.HKLSrc())[0]
   sqfs = []
-  if prg == "Platon":
+  if _prg_is_platon():
     sqfs.append(f"{HKLSrc_base}_sqd.sqf")
     sqfs.append(f"{HKLSrc_base}_sq.sqf")
   else:
@@ -655,8 +664,9 @@ def update_sqf_file(current_sNum, scope, scope2=None):
   if os.path.exists(sqf_file):
     with open(sqf_file, 'r') as original:
       data = original.read()
-    with open(sqf_file, 'w') as modified:
-      modified.write("data_%s\n" % OV.ModelSrc() + data)
+    if not data.startswith("data_"):
+      with open(sqf_file, 'w') as modified:
+        modified.write("data_%s\n" % current_sNum + data)
     with open(sqf_file, 'r') as f:
       cif_block = iotbx.cif.reader(file_object=f).model()
 
@@ -667,28 +677,26 @@ def update_sqf_file(current_sNum, scope, scope2=None):
 
     with open(sqf_file, 'w') as f:
       print(cif_block, file=f)
-    CifInfo.MergeCif()
+    # force_create=False: never let a merge trigger a refinement here (MergeCif
+    # runs 'refine' when the cif is missing/older than the .res and
+    # user.cif.autorefine_if_no_cif_for_cifmerge is set)
+    CifInfo.MergeCif(edit=False, force_create=False, evaluate_conflicts=False)
+
+
+def _prg_is_platon():
+  prg = OV.GetParam('snum.refinement.recompute_mask_before_refinement_prg', "Olex2")
+  return str(prg).lower() == "platon"
 
 
 def _get_mask_base():
-  if OV.IsControl('SNUM_REFINEMENT_RECOMPUTE_MASK_BEFORE_REFINEMENT_PRG'):
-    base = OV.GetControlValue('SNUM_REFINEMENT_RECOMPUTE_MASK_BEFORE_REFINEMENT_PRG')
-    if "platon" in base.lower():
-      base = "platon_squeeze"
-    elif "olex2" in base.lower():
-      base = "smtbx_masks"
-  else:
-    if OV.HKLSrc().rstrip(".hkl").endswith("_sq"):
-      base = "platon_squeeze"
-    else:
-      base = "smtbx_masks"
-  return base
+  # single source of truth for the CIF data-name prefix of the active masking program
+  return "platon_squeeze" if _prg_is_platon() else "smtbx_masks"
 
 
 def add_mask_content(i, which):
   global mask_info_has_updated
   global current_sNum
-  current_sNum = OV.ModelSrc()
+  current_sNum = OV.ModelSrc().replace(" ", "")
 
   base = _get_mask_base()
 
@@ -697,13 +705,9 @@ def add_mask_content(i, which):
     i_l = [str(i)]
   else:
     i_l = i.split(":")
-  current_sNum = OV.ModelSrc()
   contents = olx.cif_model[current_sNum].get('_%s_void_%s' % (base, which))
-  if not contents:
-    if is_CIF:
-      contents = olx.Cif('_%s_void_nr' % base).split(",")
-    else:
-      contents = olx.cif_model[current_sNum].get('_%s_void_%s' % (base, which))
+  if not contents and is_CIF:
+    contents = olx.Cif('_%s_void_%s' % (base, which)).split(",")
   if not contents:
     return return_note(note="No void has been found.", col=gui_orange)
 
@@ -881,33 +885,78 @@ def escape_param_names(name):
   return name
 
 
-def get_hkl_base(path):
-  base, ext = os.path.splitext(path)
-  if '_sq' in base:
-    base = base[::-1].replace('_qs'[::-1], '', 1)[::-1]
-  return base
+## The active mask is always <HKLSrc base>.fab: load_mask reads it, write_fab
+## writes it and Platon's <base>_sq.fab is moved there. Olex2 and Platon share
+## that one file, so each program's last mask is also kept as
+## <base>_olex2.fab / <base>_platon.fab and swapped back in when the program is
+## chosen again - otherwise switching with "recompute" off overwrote the other
+## program's mask and the next switch had to recompute it.
+## The base is the HKLSrc name as it is: never strip a trailing _sq. When the
+## data file itself is X_sq.hkl (e.g. extracted from a CIF), X_sq.fab is the
+## active mask and X_sq.hkl the data, and Platon's output is X_sq_sq.*.
+
+def _fab_paths():
+  base = os.path.splitext(OV.HKLSrc())[0]
+  return base + ".fab", {"Olex2": base + "_olex2.fab", "Platon": base + "_platon.fab"}
+
+
+def _fab_origin(path):
+  """ 'Platon', 'Olex2', or None when there is no such file """
+  if not os.path.exists(path):
+    return None
+  with open(path) as f:
+    return "Platon" if "_platon_squeeze" in f.read() else "Olex2"
+
+
+def keep_active_fab():
+  """ Copy the active .fab to its program's kept copy; call before overwriting it. """
+  active, kept = _fab_paths()
+  origin = _fab_origin(active)
+  if origin:
+    shutil.copy2(active, kept[origin])
+
+
+def select_fab(prg):
+  """ Make the active .fab prg's mask, from its kept copy if need be. The active
+  one is kept first, so nothing is lost. True when the active .fab is now prg's. """
+  active, kept = _fab_paths()
+  origin = _fab_origin(active)
+  if origin == prg:
+    return True
+  if origin:
+    shutil.copy2(active, kept[origin])
+  if os.path.exists(kept.get(prg, "")):
+    shutil.copy2(kept[prg], active)
+    if debug:
+      print(f"-- {os.path.basename(kept[prg])} -> {os.path.basename(active)}")
+    return True
+  return False
 
 
 def change_hklsrc_according_to_mask_prg(prg, where='internal'):
   OV.SetParam('snum.refinement.recompute_mask_before_refinement_prg', prg)
-  target = ""
   OV.SetVar('current_mask_sqf', "")
-  hkl_base = get_hkl_base(OV.HKLSrc())
-  dst = hkl_base + ".fab"
+  hkl_src = OV.HKLSrc()
+  hkl_base = os.path.splitext(hkl_src)[0]
+  active, kept = _fab_paths()
   if prg == "Platon":
     src = hkl_base + "_sq.fab"
     if os.path.exists(src):
-      shutil.move(src, dst)
-      tidy_l = ["_sqd.hkl", "_sq.hkl"] #,  "_sqd.ins", "_sq.ins", "_pl.spf"]
-      for f in tidy_l:
-        if os.path.exists(f):
-          os.remove(hkl_base + f)
-    else:
-      if where == "internal":
-        import olexex
-        print("There is no masking file. Has the masking routine failed?")
-        olexex.SetMasking(False)
-        return
+      # a fresh Platon run
+      keep_active_fab()
+      shutil.move(src, active)
+      for f in ("_sqd.hkl", "_sq.hkl"):
+        p = hkl_base + f
+        same = os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(hkl_src))
+        if os.path.exists(p) and not same:
+          os.remove(p)
+  have_mask = select_fab(prg)
+  if prg == "Platon" and not have_mask and where == "internal":
+    # only called internally right after Platon has run
+    import olexex
+    print("There is no masking file. Has the masking routine failed?")
+    olexex.SetMasking(False)
+    return
   get_mask_info()
   OV.UpdateHtml(force=True)
 
@@ -937,8 +986,8 @@ def change_based_on_button_states():
 
 def get_masking_method():
   prg = OV.GetParam("snum.refinement.recompute_mask_before_refinement_prg")
-  method = "smbtx"
-  if prg == "Platon":
+  method = "smtbx"
+  if _prg_is_platon():
     method = "SQUEEZE"
   return method
 
@@ -978,10 +1027,11 @@ def get_and_check_mask_origin(fab_path=None, prg=None, check_time=False):
     platon_in_file = any(find in line for line in reversed(lines))
 
     msg = ""
+    fab_name = os.path.basename(fab_path)
     if prg == "Platon" and not platon_in_file:
-      msg = f"-- .fab was created by Olex2, and we want a {prg} mask. Not Good"
+      msg = f"-- existing {fab_name} is not a Platon mask; not used"
     elif prg == "Olex2" and platon_in_file:
-      msg = f"-- .fab was created by Platon, and we want a {prg} mask. Not Good"
+      msg = f"-- existing {fab_name} is a Platon mask, not an Olex2 one; not used"
     if msg:
       if debug:
         print(msg)

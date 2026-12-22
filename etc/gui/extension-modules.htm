@@ -54,7 +54,7 @@ contact you in the case of new releases or feature updates.
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- #include tool-row gui\blocks\tool-row.htm;name=MODULES_INFO;1; -->
-<td bgcolor="#FFD699">$spy.plugins.gui.getInfo()</td>
+<td>$spy.plugins.gui.getInfo()</td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
 <!-- #ignoreif not(fs.Exists('modules-info.htm'))
@@ -82,7 +82,7 @@ contact you in the case of new releases or feature updates.
 <!-- #include tool-top gui\blocks\tool-top.htm;image=#image;onclick=#onclick;1; -->
 
 <!-- #include tool-row gui\blocks\tool-row-help.htm;name=MODULES_1;help_ext=Extension-Modules;1; -->
-  <td width='75%'>Network commincation is disabled</td><td>
+  <td width='75%'>Network communication is disabled</td><td>
 $+
   html.Snippet("gui/snippets/input-button", "name=MODULES_ENABLE_NET",
       "value=Enable", "fit=true", "flat=false",

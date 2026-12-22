@@ -1,6 +1,7 @@
 import os
-import string
-import glob
+import sys
+import time
+import traceback
 from io import StringIO
 import datetime
 import math
@@ -15,9 +16,10 @@ from ArgumentParser import ArgumentParser
 import userDictionaries
 import variableFunctions
 from olexFunctions import OV
-imer = debug = OV.IsDebugging()
+debug = OV.IsDebugging()
 
 import ExternalPrgParameters
+import References
 
 import iotbx.cif
 from iotbx.cif import model
@@ -25,19 +27,43 @@ from iotbx.cif import validation
 from libtbx.utils import format_float_with_standard_uncertainty
 olx.cif_model = None
 
-import time
-global now
-now = time.time()
-start = now
-timings = []
-global sum_totals
-sum_totals = 0
+# the paper to cite for a dynamical (N-Beam) ED refinement (etc/CIF/references.bib)
+ED_NBEAM_DOI = References.doi('nbeam')
+ED_NBEAM_REFERENCE = References.cif('nbeam')
+
+def is_ed_nbeam_reference(ref):
+  """ any form of it: in press, with page numbers, accented or not """
+  return 'nbeam' in References.identify(ref)
+
+
+def _report(what, error=None):
+  """Unexpected trouble while gathering metadata: say what failed (the merge goes on without that piece);
+  with debugging on the traceback too, and under the Wing debugger it is raised so it is seen."""
+  print("%s%s" % (what, ": %s" % error if error is not None else ""))
+  if debug:
+    traceback.print_exc()
+  if hasattr(sys, '_wing_debugger'):
+    raise
+
+
+def read_definition_cif(path):
+  """A diffractometer definition file (CIF items without a data_ line) as a CIF block. UTF-8 or a Windows
+  code page; curly quotes from a word processor become plain ones (the CIF parser chokes on them)."""
+  with open(path, 'rb') as f:
+    raw = f.read()
+  try:
+    content = raw.decode('utf-8')
+  except UnicodeDecodeError:  # written by a Windows editor
+    content = raw.decode('cp1252', errors='replace')
+  content = content.replace('\u2018', "'").replace('\u2019', "'").replace('\u201c', '"').replace('\u201d', '"')
+  return list(iotbx.cif.reader(input_string="data_diffractometer_def\n" + content).model().values())[0]
+
 
 class MetacifFiles:
   def __init__(self):
     self.tools = [
       'smart', 'saint', 'integ', 'cad4', 'sad', 'pcf', 'frames', 'p4p', 'cif_od',
-      'crystal_images', 'crystal_clear', 'cif_def', 'twin', 'abs', 'cfx', 'cfx_LANA']
+      'od_frame_images', 'crystal_images', 'crystal_clear', 'cif_def', 'twin', 'abs', 'cfx', 'cfx_LANA']
 
     for t in self.tools:
       setattr(self, "curr_" + t, None)
@@ -76,7 +102,9 @@ class CifTools(ArgumentParser):
     'snum.report.date_completed': '_olex2_date_sample_completion',
   }
 
-  def __init__(self):
+  def __init__(self, refresh=True):
+    """refresh=False: only load the metacif model (an ExtractCifInfo made inside MergeCif, whose own
+    CifTools part has just refreshed the same model)."""
     super(CifTools, self).__init__()
     model_src = OV.ModelSrc(force_cif_data=True)
     self.metacif_path = os.path.join(OV.StrDir(), model_src + ".metacif")
@@ -103,6 +131,8 @@ class CifTools(ArgumentParser):
     self.cif_block = olx.cif_model[self.data_name]
     if just_loaded:
       self.update_specials()
+    if not refresh:
+      return
     #since reference formatting got changed - clearing the section to avoid
     #accumulation
     date = self.cif_block.get('_audit_creation_date', '')
@@ -110,12 +140,11 @@ class CifTools(ArgumentParser):
       try:
         if int(date.replace('-', '')) < 20140319:
           self.update_cif_block({'_publ_section_references' : ''}, force=True)
-      except:
+      except ValueError:  # not a yyyy-mm-dd date
         self.update_cif_block({'_publ_section_references' : ''}, force=True)
     version = OV.GetProgramVersionByName('Olex2')
-    self.olex2_reference_brief = "Olex2 %s (Dolomanov et al., 2009)" %version
-    self.olex2_reference = """Dolomanov, O.V., Bourhis, L.J., Gildea, R.J, Howard, J.A.K. & Puschmann, H.
- (2009), J. Appl. Cryst. 42, 339-341."""
+    self.olex2_reference_brief = "Olex2 %s (%s)" %(version, References.brief('olex2'))
+    self.olex2_reference = References.cif('olex2')
     olx.SetVar('olex2_reference_short', self.olex2_reference_brief)
     olx.SetVar('olex2_reference_long', self.olex2_reference)
 
@@ -132,7 +161,7 @@ class CifTools(ArgumentParser):
     for special_item, special_cif in CifTools.specials.items():
       sv = OV.GetParam(special_item, '')
       if sv:
-        self.cif_block[special_cif] = sv
+        self.cif_block[special_cif] = cif_text(sv, special_cif)
       elif special_cif in self.cif_block:
         del self.cif_block[special_cif]
 
@@ -151,18 +180,26 @@ class CifTools(ArgumentParser):
 
   def update_manageable(self):
     self.sort_crystal_dimensions()
+    self.ed_crystal_defaults()
     self.sort_crystal_colour()
     self.sort_publication_info()
     self.sort_diffractometer()
 
   def read_metacif_file(self):
+    """The metacif model, or None. An unreadable metacif is kept aside as <name>.metacif.unreadable (it was
+    overwritten before, losing what was typed in) and Olex2 starts afresh."""
     if os.path.isfile(self.metacif_path):
       try:
         with open(self.metacif_path, 'r') as file_object:
           reader = iotbx.cif.reader(file_object=file_object)
           return reader.model()
-      except:
-        print("Failed reading the metadata, removing the file")
+      except Exception as e:
+        bad = self.metacif_path + ".unreadable"
+        print("Could not read the metadata file %s (%s); kept as %s, starting afresh" % (self.metacif_path, e, bad))
+        try:
+          os.replace(self.metacif_path, bad)
+        except OSError as e2:
+          print("Could not keep it aside: %s" % e2)
     return None
 
   def write_metacif_file(self):
@@ -176,23 +213,38 @@ class CifTools(ArgumentParser):
         self.cif_block.get('_diffrn_measurement_device_type'))
 
 
+  exptl_crystal_sizes = ('_exptl_crystal_size_min',
+                         '_exptl_crystal_size_mid',
+                         '_exptl_crystal_size_max')
+
   def sort_crystal_dimensions(self):
-    dimensions = []
-    exptl_crystal_sizes = ('_exptl_crystal_size_min',
-                           '_exptl_crystal_size_mid',
-                           '_exptl_crystal_size_max')
+    """Put the three sizes in min/mid/max order. Only when all three are
+    numbers: '?' or '.' (not measured, e.g. ED) stay as they were entered."""
     sz = olx.xf.exptl.Size().split('x')
     if sz[0] != '0':
-      dimensions = sz
+      values = sz
     else:
-      for size in exptl_crystal_sizes:
-        value = self.cif_block.get(size)
-        if value is not None and value != "?":
-          dimensions.append(float(value))
-    if dimensions:
-      dimensions.sort()
-      for i in range(len(dimensions)):
-        self.cif_block[exptl_crystal_sizes[i]] = str(dimensions[i])
+      values = [self.cif_block.get(size) for size in self.exptl_crystal_sizes]
+    try:
+      dimensions = sorted(float(v) for v in values)
+    except (TypeError, ValueError):
+      return # missing, '?' or '.'
+    if len(dimensions) != 3:
+      return
+    for key, value in zip(self.exptl_crystal_sizes, dimensions):
+      self.cif_block[key] = str(value)
+
+  def ed_crystal_defaults(self):
+    """ED crystals are rarely measured and have no habit to speak of: '.' for
+    the sizes and 'irregular' for the shape keep checkCIF from alerting on
+    missing items. Values entered in Report > Crystal are kept."""
+    if not OV.IsEDData():
+      return
+    defaults = [(key, '.') for key in self.exptl_crystal_sizes]
+    defaults.append(('_exptl_crystal_description', 'irregular'))
+    for key, default in defaults:
+      if self.cif_block.get(key) in (None, '', '?'):
+        self.cif_block[key] = default
 
   def sort_crystal_colour(self):
     colour = self.cif_block.get('_exptl_crystal_colour')
@@ -227,23 +279,22 @@ class CifTools(ArgumentParser):
                 user_modified is not None and key in user_modified or
                 user_removed is not None and key in user_removed):
           self.cif_block[key] = value
-        else:
-          pass
       if key == "_exptl_crystal_density_meas":
         self.cif_block[key] = value
 
-#          print("Not updating %s from file" %key)
-
-    # this requires special treatment
-#    if '_diffrn_ambient_temperature' in dictionary:
-#      OV.set_cif_item(
-#        '_diffrn_ambient_temperature', dictionary['_diffrn_ambient_temperature'])
-    import iotbx.cif
     if isinstance(dictionary, iotbx.cif.model.block):
       for key, value in dictionary.loops.items():
         self.cif_block[key] = value # overwrite these for now
 
   def sort_publication_info(self):
+    # people stays None until init_userDictionaries runs (headless olex2c never runs it): leave the
+    # author items '?' rather than abort the caller (a COD batch refinement died here on load)
+    people = userDictionaries.people
+    if people is None:
+      find_id = lambda *a: None
+      info = lambda ID, what: '?'
+    else:
+      find_id, info = people.findPersonId, people.getPersonInfo
     publ_author_names = OV.GetParam('snum.metacif.publ_author_names')
     if publ_author_names is not None and publ_author_names not in ('?', ''):
       names = publ_author_names.split(';')
@@ -252,11 +303,11 @@ class CifTools(ArgumentParser):
           header=('_publ_author_name', '_publ_author_email', '_publ_author_address'))
         for name in names:
           if name != '?':
-            ID = userDictionaries.people.findPersonId(name)
+            ID = find_id(name)
             if ID != None:
-              email = userDictionaries.people.getPersonInfo(ID,'email')
-              address = userDictionaries.people.getPersonInfo(ID,'address')
-              cif_loop.add_row((unicode_to_cif(name), email, unicode_to_cif(address)))
+              email = info(ID,'email')
+              address = info(ID,'address')
+              cif_loop.add_row((cif_text(name), email, cif_text(address)))
             else:
               cif_loop.add_row((name, "?", "?"))
           if '_publ_author' in self.cif_block.loops:
@@ -266,17 +317,17 @@ class CifTools(ArgumentParser):
     if publ_contact_author_name is not None and publ_contact_author_name != '?':
       if '_publ_contact_author_name' in self.cif_block:
         del self.cif_block['_publ_contact_author_name'] # hack to make things in the right order
-      ID = userDictionaries.people.findPersonId(publ_contact_author_name,
+      ID = find_id(publ_contact_author_name,
         OV.get_cif_item('_publ_contact_author_name', None))
       self.cif_block['_publ_contact_author_name'] = publ_contact_author_name
       self.cif_block['_publ_contact_author_email'] \
-        = userDictionaries.people.getPersonInfo(ID,'email')
+        = info(ID,'email')
       self.cif_block['_publ_contact_author_phone'] \
-        = userDictionaries.people.getPersonInfo(ID,'phone')
+        = info(ID,'phone')
       self.cif_block['_publ_contact_author_address'] \
-        = userDictionaries.people.getPersonInfo(ID,'address')
+        = info(ID,'address')
       self.cif_block['_publ_contact_author_id_orcid'] \
-        = userDictionaries.people.getPersonInfo(ID,'orchid_id')
+        = info(ID,'orcid_id')
 
 class SaveCifInfo(CifTools):
   def __init__(self):
@@ -299,58 +350,77 @@ class EditCifInfo(CifTools):
     print(self.cif_model, file=s)
     text = s.getvalue()
     text += "\n%s" %append
-    inputText = OV.GetUserInput(0,'Items to be entered into cif file', text)
-    if inputText and inputText != text:
-      reader = iotbx.cif.reader(input_string=inputText)
-      if reader.error_count():
+    # handle errors more gracefylly
+    inputText, syntax_err = text, True
+    while syntax_err:
+      inputText = OV.GetUserInput(0,'Items to be entered into cif file', inputText)
+      if inputText and inputText != text:
+        try:
+          reader = iotbx.cif.reader(input_string=inputText)
+          if reader.error_count():
+            return
+          syntax_err = False
+        except iotbx.cif.CifParserError as e:
+          olx.Alert("Syntax error(s) detected, please fix", str(e), "OE")
+          syntax_err = True
+      else:
         return
-      updated_cif_model = reader.model()
-      updated_values = list(updated_cif_model.values())
-      current_values = list(self.cif_model.values())
-      if '_diffrn_ambient_temperature' in updated_values[0]:
-        OV.set_cif_item('_diffrn_ambient_temperature',
-          updated_values[0]['_diffrn_ambient_temperature'])
-      diff_1 = current_values[0].difference(updated_values[0])
-      modified_items = diff_1._set
-      removed_items = current_values[0]._set - updated_values[0]._set
-      added_items = updated_values[0]._set - current_values[0]._set
-      user_modified = OV.GetParam('snum.metacif.user_modified')
-      user_removed = OV.GetParam('snum.metacif.user_removed')
-      user_added = OV.GetParam('snum.metacif.user_added')
-      for tem in added_items:
-        if user_added is None:
-          user_added = [tem]
-        elif tem not in user_added:
-          user_added.append(tem)
-      for tem in removed_items:
-        if user_removed is None:
-          user_removed = [tem]
-        elif tem not in user_removed:
-          user_removed.append(tem)
-      for tem in modified_items:
-        if user_modified is None:
-          user_modified = [tem]
-        elif tem not in user_modified:
-          user_modified.append(tem)
-      olx.cif_model = updated_cif_model
-      self.cif_model = olx.cif_model
-      self.cif_block = olx.cif_model[self.data_name]
-      self.update_specials()
-      self.write_metacif_file()
-      if user_modified is not None:
-        OV.SetParam('snum.metacif.user_modified', user_modified)
-      if user_removed is not None:
-        OV.SetParam('snum.metacif.user_removed', user_removed)
-      if user_added is not None:
-        OV.SetParam('snum.metacif.user_added', user_added)
-      OV.update_crystal_size()
+
+    updated_cif_model = reader.model()
+    updated_values = list(updated_cif_model.values())
+    current_values = list(self.cif_model.values())
+    if '_diffrn_ambient_temperature' in updated_values[0]:
+      OV.set_cif_item('_diffrn_ambient_temperature',
+        updated_values[0]['_diffrn_ambient_temperature'])
+    diff_1 = current_values[0].difference(updated_values[0])
+    modified_items = diff_1._set
+    removed_items = current_values[0]._set - updated_values[0]._set
+    added_items = updated_values[0]._set - current_values[0]._set
+    user_modified = OV.GetParam('snum.metacif.user_modified')
+    user_removed = OV.GetParam('snum.metacif.user_removed')
+    user_added = OV.GetParam('snum.metacif.user_added')
+    for tem in added_items:
+      if user_added is None:
+        user_added = [tem]
+      elif tem not in user_added:
+        user_added.append(tem)
+    for tem in removed_items:
+      if user_removed is None:
+        user_removed = [tem]
+      elif tem not in user_removed:
+        user_removed.append(tem)
+    for tem in modified_items:
+      if user_modified is None:
+        user_modified = [tem]
+      elif tem not in user_modified:
+        user_modified.append(tem)
+    olx.cif_model = updated_cif_model
+    self.cif_model = olx.cif_model
+    self.cif_block = olx.cif_model[self.data_name]
+    self.update_specials()
+    self.write_metacif_file()
+    if user_modified is not None:
+      OV.SetParam('snum.metacif.user_modified', user_modified)
+    if user_removed is not None:
+      OV.SetParam('snum.metacif.user_removed', user_removed)
+    if user_added is not None:
+      OV.SetParam('snum.metacif.user_added', user_added)
+    OV.update_crystal_size()
 
 OV.registerFunction(EditCifInfo)
 
 
 class MergeCif(CifTools):
-  def __init__(self, edit=False, merge_with = [], force_create=True, evaluate_conflicts=True):
+  def __init__(self, edit=False, merge_with=None, force_create=True, evaluate_conflicts=True):
+    # a list of its own on every call: a shared default list kept the extra CIFs and the metacif of every
+    # earlier merge, so each merge of a session handed CifMerge one more copy of them
+    merge_with = list(merge_with) if merge_with else []
     ext = OV.FileExt()
+    if ext.lower() == 'cif':
+      # the loaded file IS the CIF: merging would rewrite it in place (a received CIF lost its first
+      # block that way). Metadata goes into the CIF a refinement writes, never into a loaded one.
+      print("CifMerge: %s is a loaded CIF, not a refinement; nothing is merged into it" % OV.FileFull())
+      return
     super(MergeCif, self).__init__()
     edit = (edit not in ('False','false',False))
     # check if cif exists and is up-to-date
@@ -382,8 +452,18 @@ class MergeCif(CifTools):
         return
 
     if ext and ext.lower() != "cif":
-      ECI = ExtractCifInfo(evaluate_conflicts=evaluate_conflicts)
+      ECI = ExtractCifInfo(evaluate_conflicts=evaluate_conflicts, refresh=False)
       ECI.run()
+      # describe a TWIN law in _twin_special_details unless the user has
+      # written something there (twin_details.update_metacif)
+      try:
+        import twin_details
+        twin_details.update_metacif()
+      except Exception as e:
+        import sys
+        print("Could not describe the twin law for the CIF: %s" % e)
+        if hasattr(sys, '_wing_debugger'):
+          raise
     self.write_metacif_file()
     ## merge metacif file with cif file from refinement
     for extra_cif in OV.GetCifMergeFilesList():
@@ -402,14 +482,36 @@ class MergeCif(CifTools):
 OV.registerFunction(MergeCif)
 
 
-class ExtractCifInfo(CifTools):
-  conflict_d = {}
+def _state_file():
+  # (sic: 'matacif' is the name these files have always had)
+  return os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" % OV.StructureName())
 
-  def __init__(self, evaluate_conflicts=True, run=False):
+
+def _load_state(path):
+  """The MetacifFiles kept from the last run, or None (no file, or one that cannot be read any more)."""
+  try:
+    with open(path, "rb") as f:
+      state = pickle.load(f)
+    state.fix_attrs()
+    return state
+  except FileNotFoundError:
+    return None
+  except Exception as e:  # an old or broken cache: the sources are simply looked up again
+    print("Metadata source cache %s not read (%s); looking the files up again" % (path, e))
+    return None
+
+
+class ExtractCifInfo(CifTools):
+  last = None   # the latest instance: spy.extractcifinfo.* work on it
+
+  def __init__(self, evaluate_conflicts=True, run=False, refresh=True):
+    self.conflict_d = {}
+    self.evaluate_conflicts = False
+    self.all_sources_d = {}
     if "cif" == OV.FileExt().lower():
       return
-    super(ExtractCifInfo, self).__init__()
-    self.state_file = os.path.join(OV.StrDir(), "%s.matacif_cache.pickle" %OV.FileName())
+    super(ExtractCifInfo, self).__init__(refresh=refresh)
+    self.state_file = _state_file()
     evaluate_conflicts = OV.get_bool_from_any(evaluate_conflicts)
     run = OV.get_bool_from_any(run)
     self.ignore = ["?", "'?'", ".", "'.'"]
@@ -418,35 +520,28 @@ class ExtractCifInfo(CifTools):
     self.get_computing_citation_d()
     self.metacif = {}
     # restore state
-    if os.path.exists(self.state_file):
-      self.metacifFiles = pickle.load(open(self.state_file, "rb"))
-      self.metacifFiles.fix_attrs()
-    else:
-      old_cache_file = os.path.join(OV.StrDir(), "matacif_cache.pickle")
+    self.metacifFiles = _load_state(self.state_file)
+    if self.metacifFiles is None:
       # for backwards compatibility take ownership of the old file
+      old_cache_file = os.path.join(OV.StrDir(), "matacif_cache.pickle")
+      self.metacifFiles = _load_state(old_cache_file) or MetacifFiles()
       if os.path.exists(old_cache_file):
-        self.metacifFiles = pickle.load(open(old_cache_file, "rb"))
-        self.metacifFiles.fix_attrs()
         os.remove(old_cache_file)
-      else:
-        self.metacifFiles = MetacifFiles()
 
     self.evaluate_conflicts=evaluate_conflicts
-    OV.registerFunction(self.conflict_evaluation, True, 'extractcifinfo')
-    OV.registerFunction(self.reset_conflicts, True, 'extractcifinfo')
+    ExtractCifInfo.last = self
     if run:
       self.run()
     olx.cif_model = self.cif_model
 
   def reset_conflicts(self):
-    if os.path.exists(self.state_file):
-      os.remove(self.state_file)
-    OV.SetParam("snum.metadata.resolved_conflict_items","[]")
-    olex.m("spy.ExtractCifInfo(True,True)")
-    OV.UpdateHtml()
+    reset_conflicts()
+
+  def save_state(self):
+    with open(self.state_file, "wb") as f:
+      pickle.dump(self.metacifFiles, f)
 
   def run(self):
-    import iotbx.cif
     self.SPD, self.RPD = ExternalPrgParameters.get_program_dictionaries()
     self.userInputVariables = OV.GetParam("snum.metacif.user_input_variables")
     path = self.filepath
@@ -462,16 +557,13 @@ class ExtractCifInfo(CifTools):
         with open(curr_cif_p, 'r') as f:
           current_cif = list(iotbx.cif.reader(input_string=f.read()).model().values())[0]
           all_sources_d[curr_cif_p] = current_cif
-        try:
-          str_solstion_from_cif = current_cif.get('_computing_structure_solution', None)
-          if str_solstion_from_cif and str_solstion_from_cif == '?':
-            str_solstion_from_cif = None
-        except:
-          pass
+        str_solstion_from_cif = current_cif.get('_computing_structure_solution', None)
+        if str_solstion_from_cif == '?':
+          str_solstion_from_cif = None
       except iotbx.cif.CifParserError as err:
-        print("Failed to parse the CIF for conflicts analysis: %s")
+        print("Failed to parse the CIF for conflicts analysis: %s" % err)
 
-    full_references = [self.olex2_reference]
+    cited = ['olex2']  # keys in etc/CIF/references.bib of the works this structure cites
     if active_solution is not None and active_solution.is_solution:
       ## Backwards Compatibility
       active_solution.program = OV.getCompatibleProgramName(active_solution.program)
@@ -492,12 +584,14 @@ class ExtractCifInfo(CifTools):
             solution_reference = "%s %s (%s)" %(pname, version, prg.brief_reference)
         else:
           solution_reference = str_solstion_from_cif
-        full_references.append(prg.reference)
+        cited.extend(prg.references)
         olx.SetVar('solution_reference_short', prg.brief_reference)
         olx.SetVar('solution_reference_long', prg.reference)
         atom_sites_solution_primary = prg.methods[active_solution.method].atom_sites_solution
         force = True
-      except:
+      except Exception as e:  # a program or method Olex2 does not know (KeyError): '?'
+        if not isinstance(e, KeyError):
+          _report("Could not describe the structure solution", e)
         atom_sites_solution_primary = '?'
         solution_reference = '?'
         force = False
@@ -519,11 +613,13 @@ class ExtractCifInfo(CifTools):
         if prg.name.lower().startswith("shelx"):
           pname = prg.name.upper()
         refinement_reference = "%s %s (%s)" %(pname, version, prg.brief_reference)
-        full_references.append(prg.reference)
+        cited.extend(prg.references)
         olx.SetVar('refinement_reference_short', prg.brief_reference)
         olx.SetVar('refinement_reference_long', prg.reference)
         force = True
-      except:
+      except Exception as e:  # a program Olex2 does not know (KeyError): '?'
+        if not isinstance(e, KeyError):
+          _report("Could not describe the refinement program", e)
         refinement_reference = '?'
         force = False
       self.update_cif_block({
@@ -537,8 +633,8 @@ class ExtractCifInfo(CifTools):
         info = os.stat(p)
         file_time = time.strftime('%Y-%m-%d', time.localtime(info.st_mtime))
         OV.SetParam('snum.report.date_collected', file_time)
-      except:
-        print("Error reading OD frame Date %s" %p)
+      except OSError as e:
+        print("Error reading OD frame Date %s: %s" % (p, e))
 
     # OD Frame Image
     def choose_max_6(pp):
@@ -557,10 +653,8 @@ class ExtractCifInfo(CifTools):
       try:
         OV.SetParam('snum.report.frame_image', p)
         OV.SetParam('snum.report.frame_images', pp)
-      except:
-        if debug:
-          print("Error processing OD frame image %s" %p)
-        pass
+      except Exception as e:
+        _report("Error processing OD frame image %s" % p, e)
 
     # Crystal Image
     p, pp, update = self.sort_out_path(path, "crystal_images")
@@ -568,16 +662,16 @@ class ExtractCifInfo(CifTools):
       try:
         OV.SetParam('snum.report.crystal_image', p)
         OV.SetParam('snum.report.crystal_images', choose_max_6(pp))
-      except:
-        print("Error processing crystal images %s" %p)
+      except Exception as e:
+        _report("Error processing crystal images %s" % p, e)
 
     # OD Notes File
     p, pp, update = self.sort_out_path(path, "notes_file")
     if p:
       try:
         OV.SetParam('snum.report.data_collection_notes', p)
-      except:
-        print("Error processing notes file %s" %p)
+      except Exception as e:
+        _report("Error processing notes file %s" % p, e)
 
     all_sources_d.update(self.read_files(path, save_state=True))
     # Diffractometer definition file
@@ -587,14 +681,8 @@ class ExtractCifInfo(CifTools):
     except KeyError:
       p = '?'
     if diffractometer not in ('','?') and p != '?' and os.path.exists(p):
-      with open(p, 'r') as f:
-        content = "data_diffractometer_def\n" + f.read()
-        content = content.replace("\xe2\x80\x98", "'")\
-          .replace("\xe2\x80\x99", "'")\
-          .replace("\xe2\x80\x9c", "\"")\
-          .replace("\xe2\x80\x9d", "\"")
-        diffractometer_def = list(iotbx.cif.reader(input_string=content).model().values())[0]
-        self.exclude_cif_items(diffractometer_def)
+      diffractometer_def = read_definition_cif(p)
+      self.exclude_cif_items(diffractometer_def)
       self.update_cif_block(diffractometer_def, force=False)
       all_sources_d[p] = diffractometer_def
 
@@ -610,8 +698,8 @@ class ExtractCifInfo(CifTools):
       if i in self.cif_block:
         del self.cif_block[i]
     if os.path.isfile(mask_cif_path) and OV.GetParam('snum.refinement.use_solvent_mask'):
-      import iotbx.cif
-      mask_data = open(mask_cif_path, 'r').read()
+      with open(mask_cif_path, 'r') as f:
+        mask_data = f.read()
       if not mask_data.strip().startswith("data"): # PLATON sqf files don't start with the data block line
         new_mask_data = "data_" + self.data_name + "\r\n"
         new_mask_data += "_platon_squeeze_special_details" + " ?" + "\r\n"
@@ -626,21 +714,18 @@ class ExtractCifInfo(CifTools):
         OV.SetParam('snum.masks.update_cif', False)
 
     ## I introduced this condition in order NOT to overwrite the temperature value
-    if '_diffrn_ambient_temperature' not in self.cif_block:
-      temp = olx.xf.exptl.Temperature()
-      if temp != 'n/a':
-        temp = temp.split('(')
-        t = 273.15 + float(temp[0])
-        if len(temp) > 1:
-          if '.' in temp[0]:
-            precision = len(temp[0].split('.')[1])
-          else:
-            precision = 0
-          su = float(temp[1].split(')')[0]) / math.pow(10, precision)
-          t = format_float_with_standard_uncertainty(t, su)
-          self.cif_block['_diffrn_ambient_temperature'] = t
-        else:
-          self.cif_block['_diffrn_ambient_temperature'] = '{:.2f}'.format(t)
+    # ED: the CrysAlisPro .cif_od temperature is a stage sensor reading
+    # (e.g. 298(5) or 199(5) K for a crystal measured at 100 K), so TEMP from
+    # the ins wins there, unless the temperature was typed in the GUI.
+    user_modified = OV.GetParam('snum.metacif.user_modified') or []
+    ed_temp = (OV.IsEDData() and olx.xf.exptl.Temperature() != 'n/a'
+               and '_diffrn_ambient_temperature' not in user_modified)
+    if '_diffrn_ambient_temperature' not in self.cif_block or ed_temp:
+      t = self.temperature_from_ins()
+      if t is not None:
+        self.cif_block['_diffrn_ambient_temperature'] = t
+        if ed_temp and '_cell_measurement_temperature' not in user_modified:
+          self.cif_block['_cell_measurement_temperature'] = t
 
     if '_diffrn_ambient_temperature' in self.cif_block and\
        '_cell_measurement_temperature' not in self.cif_block:
@@ -649,65 +734,57 @@ class ExtractCifInfo(CifTools):
       })
 
     self.update_manageable()
-    use_aspherical = OV.IsNoSpherA2()
-    if use_aspherical:
-      NoSpherA2_ref = """Kleemiss, F., Dolomanov, O.V., Bodensteiner, M., Peyerimhoff, N., Midgley, L.,
-Bourhis, L.J., Genoni, A., Malaspina, L.A., Jayatilaka, D., Spencer, J.L.,
-White, F., Grundkoetter-Stock, B., Steinhauer, S., Lentz, D., Puschmann, H.,
-Grabowsky, S. (2021), Chem. Sci., 12, 1675-1692."""
-      full_references.append(NoSpherA2_ref)
-    if 'current_cif' in locals():
-      disp_refine = "_atom_site_dispersion_real" in current_cif
-      if disp_refine:
-        disp_ref = """Meurer, F., Dolomanov, O.V., Hennig, C., Peyerimhoff, N., Kleemiss, F.,
-Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
-        full_references.append(disp_ref)
-    # merge references
-    full_references = [x for x in set(full_references)] #make unique
-    current_refs = self.cif_block.get('_publ_section_references', '')
-    ref = ""
-    full_references_set =\
-     set([''.join(x.replace('\r', '').split()) for x in full_references])\
-      | ExternalPrgParameters.get_managed_reference_set()
-    for l in current_refs.split('\n'):
-      if not l.strip():
-        if ref:
-          ref_t = ''.join(ref.replace('\r', '').split())
-          if ref_t not in full_references_set:
-            full_references.append(ref)
-            full_references_set.add(ref_t)
-          ref = ""
-      else:
-        if ref:
-          ref = "%s\n%s" %(ref, l)
-        else:
-          ref = l
-    if ref:
-      ref_t = ''.join(ref.replace('\r', '').split())
-      if ref_t not in full_references_set:
-        full_references.append(ref)
-        full_references_set.add(ref_t)
-
-    # clean up if has been inserted previosly but also if added by the user
-    # through CifMerge or by hand...
-    for x in full_references:
-      if "1675-1692" in x and "2021" in x and not use_aspherical:
-        full_references.remove(x)
-      elif "604-609" in x and "2022" in x and not disp_refine:
-        full_references.remove(x)
-    full_references.sort()
+    # NoSpherA2's method and generator references: cited while used
+    try:
+      from NoSpherA2.cif_references import nsa2_cif_reference_keys, computing_with
+      nsa2_keys, nsa2_managed, generator, generators = nsa2_cif_reference_keys(OV.IsNoSpherA2())
+    except Exception as error:
+      print("Note: the NoSpherA2 references were not updated (%s)." % error)
+      nsa2_keys, nsa2_managed, generator, generators = [], [], None, []
+    cited += nsa2_keys
+    # the program that made the wavefunction is part of the refinement method, so it is cited with it
+    if generator:
+      cited.append(generator[1])
+    if generators:
+      computing = str(self.cif_block.get('_computing_structure_refinement', '') or '').strip()
+      new = computing_with(computing, generator[0] if generator else None, generators)
+      if new != computing:
+        self.update_cif_block({'_computing_structure_refinement': new}, force=True)
+    if 'current_cif' in locals() and "_atom_site_dispersion_real" in current_cif:
+      cited.append('dispersion-refinement')
+    if OV.IsEDRefinement():
+      cited.append('nbeam')
     self.update_cif_block({
-      '_publ_section_references': '\n\n'.join(full_references)}, force=True)
+      '_publ_section_references': References.merge_references(
+        self.cif_block.get('_publ_section_references', ''), cited,
+        managed=set(nsa2_managed) | ExternalPrgParameters.get_managed_reference_set()
+                | {'olex2', 'dispersion-refinement', 'nbeam'})}, force=True)
 
     self.write_metacif_file()
     self.all_sources_d = all_sources_d
     self.conflict_evaluation()
 
+  def temperature_from_ins(self):
+    """TEMP (deg C, optionally with su) as a CIF temperature in K; None if unset."""
+    temp = olx.xf.exptl.Temperature()
+    if temp == 'n/a':
+      return None
+    temp = temp.split('(')
+    t = 273.15 + float(temp[0])
+    if len(temp) > 1:
+      if '.' in temp[0]:
+        precision = len(temp[0].split('.')[1])
+      else:
+        precision = 0
+      su = float(temp[1].split(')')[0]) / math.pow(10, precision)
+      return format_float_with_standard_uncertainty(t, su)
+    return '{:.2f}'.format(t)
+
   def read_files(self, path, save_state):
     all_sources_d = {}
     versions = self.get_def()
 
-    manu_cifs = ['cif_od', 'cfx', 'cfx_LANA', 'crystal_clear']
+    manu_cifs = ['cif_od', 'cfx_LANA', 'cfx', 'crystal_clear'] # LANA supersedes X-Red
     for manu_cif in manu_cifs:
       p, pp, update = self.sort_out_path(path, manu_cif)
       if p:
@@ -721,7 +798,7 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
           except Exception as e:
             print("Error reading %s CIF %s. The error was %s" %(manu_cif, p, e))
         if save_state:
-          pickle.dump(self.metacifFiles, open(self.state_file, "wb"))
+          self.save_state()
         return all_sources_d # the only file
 
     ##THINGS IN CIF FORMAT
@@ -744,8 +821,8 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
         p4p = p4p_reader(p).read_p4p()
         self.update_cif_block(p4p)
         all_sources_d[p] = p4p
-      except:
-        print("Error reading p4p file %s" %p)
+      except Exception as e:
+        _report("Error reading p4p file %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "integ")
     if update:
@@ -759,8 +836,8 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
         integ["computing_data_reduction"] = computing_data_reduction
         self.update_cif_block(integ)
         all_sources_d[p] = integ
-      except:
-        print("Error reading Bruker Saint integration file %s" %p)
+      except Exception as e:
+        _report("Error reading Bruker Saint integration file %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "saint")
     if update:
@@ -773,8 +850,8 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
         saint.setdefault("_computing_data_reduction", computing_data_reduction)
         self.update_cif_block(saint)
         all_sources_d[p] = saint
-      except:
-        print("Error reading Bruker saint.ini")
+      except Exception as e:
+        _report("Error reading Bruker saint.ini %s" % p, e)
 
     p, pp, update = self.sort_out_path(path, "abs")
     if update:
@@ -809,12 +886,6 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
           traceback.print_exc()
           print("There was an error reading the SADABS/TWINABS output file\n" +\
                 "'%s'" %p + ".\nThe file may be incomplete.")
-    else:
-      sad = {'_exptl_absorpt_correction_T_max':'.',
-             '_exptl_absorpt_correction_T_min':'.',
-             '_exptl_absorpt_correction_type':'.',
-             '_exptl_absorpt_process_details':'.'}
-      self.update_cif_block(sad, force=True)
 
     p, pp, update = self.sort_out_path(path, "pcf")
     if update:
@@ -823,11 +894,11 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
         pcf = pcf_reader(p).read_pcf()
         self.update_cif_block(pcf)
         all_sources_d[p] = pcf
-      except:
-        print("Error reading pcf file %s" %p)
+      except Exception as e:
+        _report("Error reading pcf file %s" % p, e)
 
     if save_state:
-      pickle.dump(self.metacifFiles, open(self.state_file, "wb"))
+      self.save_state()
     return all_sources_d
 
   def conflict_evaluation(self, force=False):
@@ -848,8 +919,8 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
               cif_block = list(iotbx.cif.reader(input_string=_).model().values())[0]
               self.exclude_cif_items(cif_block)
               self.all_sources_d.setdefault(item, cif_block)
-          except:
-            pass
+          except Exception as e:
+            _report("Could not read %s for the conflict check" % item, e)
       self.sort_out_conflicting_sources()
 
   def sort_out_conflicting_sources(self):
@@ -939,7 +1010,7 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
   def exclude_cif_items(self, cif_block):
     # ignore cif items that should be provided by the refinement engine
     exclude_list = ('_cell_length',
-                    '_audit', '_reflns', # These is only here because of STOE files
+                    '_audit', '_refln', # These is only here because of STOE files
                     '_cell_angle',
                     '_cell_volume',
                     '_cell_formula',
@@ -952,13 +1023,12 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
                     '_space_group_symop',
                     '_atom_site',
                     )
-    for item in cif_block:
-      for exclude in exclude_list:
-        if item.startswith(exclude):
-          try:
-            del cif_block[item]
-          except:
-            print("Can't delete CIF item %s" %item)
+    # the keys first: deleting from the block while walking it skipped items
+    for item in [k for k in list(cif_block) if isinstance(k, str) and k.startswith(exclude_list)]:
+      try:
+        del cif_block[item]
+      except KeyError:  # already gone with its loop
+        pass
 
   #def prepare_exptl_absorpt_process_details(self, dictionary, version, p):
     #parameter_ratio = dictionary["parameter_ratio"]
@@ -968,6 +1038,7 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
     #lambda_correction = dictionary["lambda_correction"]
 
   def prepare_exptl_absorpt_process_details(self, ABS, version,):
+    exptl_absorpt_process_details = ''
     if ABS["abs_type"] == "TWINABS":
       t = ["%s was used for absorption correction.\n" %ABS['version']]
       txt = ""
@@ -982,7 +1053,7 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
         if ratiominmax != None:
           t.append("The Ratio of minimum to maximum transmission is %.2f.\n" %(float(ratiominmax)))
         if "Not present" not in ABS["lambda_correction"]:
-          t.append("The \l/2 correction factor is %s\n" %(ABS["lambda_correction"]))
+          t.append("The \\l/2 correction factor is %s\n" %(ABS["lambda_correction"]))
       for me in t:
         txt = txt + " %s"%me
       if 'Rint_3sig' in ABS and 'Rint' in ABS:
@@ -996,7 +1067,7 @@ Puschmann, H., Bodensteiner, M. (2022), IUCrJ, 9, 604-609."""
 %(version)s was used for absorption correction.
 %(R_name)s was %(Rint_before)s before and %(Rint_after)s after correction.
 The Ratio of minimum to maximum transmission is %(ratiominmax)s.
-The \l/2 correction factor is %(lambda_correction)s.
+The \\l/2 correction factor is %(lambda_correction)s.
 """%ABS
 
       exptl_absorpt_process_details = txt
@@ -1043,55 +1114,27 @@ The \l/2 correction factor is %(lambda_correction)s.
         afile.writelines("\n=%s=%s=     '%s'" %(name, version, txt))
     return txt
 
+  # tool: (file name, extension) of the file it reads, in the structure folder (or its parent)
+  _SOURCE_FILES = {
+    'smart': ('smart', '.ini'), 'saint': ('saint', '.ini'),
+    'abs': ('*', '.abs'), 'sad': ('*', '.abs'), 'twin': ('*', '.abs'),
+    'integ': ('*', '._ls'), 'cad4': ('*', '.dat'), 'pcf': ('*', '.pcf'), 'p4p': ('*', '.p4p'),
+    'frames': ('*_1', '.001'), 'crystal_clear': ('CrystalClear', '.cif'),
+  }
+  # named after the .hkl
+  _HKL_NAMED = {'cif_od': '.cif_od', 'cfx': '.cfx', 'cfx_LANA': '.cfx_LANA*'}  # STOE: .cfx_LANA or .cfx_LANA.cif
+
   def sort_out_path(self, directory, tool):
     """Returns the path of the most recent file in the given directory of the given type.
 Searches for files of the given type in the given directory.
 If no files are found, the parent directory is then searched.
 If more than one file is present, the path of the most recent file is returned by default."""
     directory_l = OV.FileFull().split(os.sep)
-    info = ""
-    if tool == "smart":
-      name = "smart"
-      extension = ".ini"
-    elif tool == "saint":
-      name = "saint"
-      extension = ".ini"
-    elif tool == "abs":
-      name = "*"
-      extension = ".abs"
-    elif tool == "sad":
-      name = "*"
-      extension = ".abs"
-    elif tool == "twin":
-      name = "*"
-      extension = ".abs"
-    elif tool == "integ":
-      name = "*"
-      extension = "._ls"
-    elif tool == "cad4":
-      name = "*"
-      extension = ".dat"
-    elif tool == "pcf":
-      name = "*"
-      extension = ".pcf"
-    elif tool == "p4p":
-      name = "*"
-      extension = ".p4p"
-    elif tool == "frames":
-      name = "*_1"
-      extension = ".001"
-    elif tool == "cif_od":
+    if tool in self._SOURCE_FILES:
+      name, extension = self._SOURCE_FILES[tool]
+    elif tool in self._HKL_NAMED:
       name = os.path.splitext(os.path.basename(OV.HKLSrc()))[0]
-      extension = ".cif_od"
-    elif tool == "cfx":
-      name = OV.FileName()
-      extension = ".cfx"
-    elif tool == "cfx_LANA":
-      name = OV.FileName()
-      extension = ".cfx_LANA"
-    elif tool == "crystal_clear":
-      name = "CrystalClear"
-      extension = ".cif"
+      extension = self._HKL_NAMED[tool]
     elif tool == "od_frame_date":
       name = OV.FileName()
       extension = "_1_1.img"
@@ -1100,11 +1143,10 @@ If more than one file is present, the path of the most recent file is returned b
       name = "*"
       extension = "*.jpg"
       directory = os.sep.join(directory_l[:-3] + ["frames", "jpg"])
-    elif tool == "crystal_images" or tool == "crystal_images":
+    elif tool == "crystal_images":
       l0, l = gui.tools.find_movie_folder(directory, directory_l)
       setattr(self.metacifFiles, "list_crystal_images_files", l)
       return l0, l, None
-
     elif tool == "notes_file":
       name = OV.FileName()
       extension = "_notes.txt"
@@ -1115,22 +1157,11 @@ If more than one file is present, the path of the most recent file is returned b
     #normalise name if the SQUEEZEd version is used.
     while name.endswith("_sq"):
       name = name[:-3]
-    files = []
-    for path in OV.ListFiles(os.path.join(directory, name+extension)):
-      info = os.stat(path)
-      files.append((info.st_mtime, path))
-    if files:
-      return self.file_choice(files, tool, "images" in tool)
-    else:
-      parent = os.path.dirname(directory)
-      files = []
-      for path in OV.ListFiles(os.path.join(parent, name + extension)):
-        info = os.stat(path)
-        files.append((info.st_mtime, path))
+    for folder in (directory, os.path.dirname(directory)):
+      files = [(os.stat(path).st_mtime, path) for path in OV.ListFiles(os.path.join(folder, name + extension))]
       if files:
-        return self.file_choice(files,tool)
-      else:
-        return None, None, None
+        return self.file_choice(files, tool, "images" in tool)
+    return None, None, None
 
   def file_choice(self, info, tool, multiple=False):
     """Given a list of files, it will return the most recent file.
@@ -1158,8 +1189,8 @@ If more than one file is present, the path of the most recent file is returned b
         OV.SetParam("snum.metacif.%s_file" %tool, info[0][1])
         setattr(self.metacifFiles, "list_%s" %tool, files)
         setattr(self.metacifFiles, "curr_%s" %tool, info[0])
-      except:
-        pass
+      except Exception as e:
+        _report("Could not note the %s file" % tool, e)
       returnvalue = info[0]
     else:
       x = OV.GetParam("snum.metacif.%s_file" %tool)
@@ -1191,10 +1222,11 @@ If more than one file is present, the path of the most recent file is returned b
           versions["default"].append(line)
         elif line[:1] == "=":
           line = line.split("=",3)
-          prgname = line[1]
-          versionnumber = line[2]
-          versiontext = line[3]
-          versions[prgname].setdefault(versionnumber, versiontext)
+          if len(line) < 4:
+            continue
+          prgname, versionnumber, versiontext = line[1], line[2], line[3]
+          # a program this list does not know yet (typed into the user's cif_info.def) was a KeyError
+          versions.setdefault(prgname, {}).setdefault(versionnumber, versiontext)
     return versions
 
   def get_computing_citation_d(self):
@@ -1209,6 +1241,30 @@ If more than one file is present, the path of the most recent file is returned b
 
 ############################################################
 OV.registerFunction(ExtractCifInfo)
+
+
+def conflict_evaluation(force=False):
+  """spy.extractcifinfo.conflict_evaluation: the conflict check of the latest metadata run."""
+  if OV.FileExt().lower() == 'cif':
+    return  # a loaded CIF has no metadata sources to compare
+  eci = ExtractCifInfo.last
+  if eci is None:
+    eci = ExtractCifInfo(run=True)
+  eci.conflict_evaluation(force)
+
+
+def reset_conflicts():
+  """spy.extractcifinfo.reset_conflicts: forget the resolved conflicts and look at the sources again."""
+  state_file = _state_file()
+  if os.path.exists(state_file):
+    os.remove(state_file)
+  OV.SetParam("snum.metadata.resolved_conflict_items","[]")
+  olex.m("spy.ExtractCifInfo(True,True)")
+  OV.UpdateHtml()
+
+
+OV.registerFunction(conflict_evaluation, True, 'extractcifinfo')
+OV.registerFunction(reset_conflicts, True, 'extractcifinfo')
 
 def reloadMetadata(force=False):
   """Reloads metadata stored in metacif file if the file name matches the data
@@ -1227,7 +1283,7 @@ def reloadMetadata(force=False):
         reader = iotbx.cif.reader(file_object=file_object)
         olx.cif_model = reader.model()
   except Exception as e:
-    print("Failed to reload matadata: %s", e)
+    print("Failed to reload metadata: %s" % e)
 
 OV.registerFunction(reloadMetadata, False, "cif")
 
@@ -1250,7 +1306,7 @@ def getOrUpdateDimasVar(getOrUpdate):
     if OV.GetParam(var[0]) != OV.GetParam('snum.metacif.%s' %var[-1]):
       if getOrUpdate == 'get':
         value = OV.GetParam(var[0])
-        OV.SetParam('snum.metacif%s' %var[-1],value)
+        OV.SetParam('snum.metacif.%s' %var[-1],value)
       elif getOrUpdate == 'update':
         value = OV.GetParam('snum.metacif.%s' %var[-1])
         OV.SetParam(var[0],value)
@@ -1261,64 +1317,64 @@ def set_source_file(file_type, file_path):
     OV.SetParam('snum.metacif.%s_file' %file_type, file_path)
 OV.registerFunction(set_source_file)
 
+# CIF 1.1 special codes (IUCr, CIF syntax "character set"): accents as
+# \<mark><letter>, Greek as \<latin letter>
+CIF_ACCENTS = {
+  '\u0301': "'", '\u0300': '`', '\u0302': '^', '\u0308': '"', '\u0303': '~',
+  '\u0327': ',', '\u0328': ';', '\u030b': '>', '\u0304': '=', '\u0307': '.',
+  '\u0306': '(', '\u030c': '<', '\u030a': '%',
+}
+CIF_SPECIALS = {
+  '\u00f8': r'\/o', '\u00d8': r'\/O', '\u0142': r'\/l', '\u0141': r'\/L',
+  '\u0111': r'\/d', '\u0110': r'\/D', '\u00df': r'\&s', '\u0131': r'\?i',
+  '\u00e6': 'ae', '\u00c6': 'AE', '\u0153': 'oe', '\u0152': 'OE',
+  '\u00b0': r'\%', '\u00b1': '+-', '\u2213': '-+', '\u00d7': r'\\times',
+  '\u221e': r'\\infty', '\u2192': r'\\rightarrow', '\u2190': r'\\leftarrow',
+  '\u2248': r'\\sim', '\u2264': '<=', '\u2265': '>=', '\u00b5': r'\m',
+  # typography that word processors put in: plain ASCII
+  '\u2013': '--', '\u2014': '--', '\u2010': '-', '\u2011': '-', '\u2012': '-',
+  '\u2212': '-', '\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201c': '"',
+  '\u201d': '"', '\u201e': '"', '\u00a0': ' ', '\u2009': ' ', '\u202f': ' ',
+  '\u2026': '...', '\u00b7': '.',
+}
+# alpha..omega (no final sigma) -> \a \b \g \d \e \z \h \q ...
+_GREEK = ('\u03b1\u03b2\u03b3\u03b4\u03b5\u03b6\u03b7\u03b8\u03b9\u03ba\u03bb\u03bc'
+          '\u03bd\u03be\u03bf\u03c0\u03c1\u03c3\u03c4\u03c5\u03c6\u03c7\u03c8\u03c9')
+for _latin, _greek in zip('abgdezhqiklmnxoprstufcyw', _GREEK):
+  CIF_SPECIALS[_greek] = '\\' + _latin
+  CIF_SPECIALS[_greek.upper()] = '\\' + _latin.upper()
+CIF_SPECIALS['\u03c2'] = r'\s' # final sigma
+
 def unicode_to_cif(u):
-  d = {
-    '\xe0':'\`a',
-    '\xe8':'\`e',
-    '\xec':'\`i',
-    '\xf2':'\`o',
-    '\xf9':'\`u',
-
-    '\xc0':'\`A',
-    '\xc8':'\`E',
-    '\xcc':'\`I',
-    '\xd2':'\`O',
-    '\xd9':'\`U',
-
-    '\xe1':'\'a',
-    '\xe9':'\'e',
-    '\xed':'\'i',
-    '\xf3':'\'o',
-    '\xfa':'\'u',
-    '\xfd':'\'y',
-
-    '\xc1':'\'A',
-    '\xc9':'\'E',
-    '\xed':'\'I',
-    '\xd3':'\'O',
-    '\xda':'\'U',
-    '\xdd':'\'Y',
-
-    '\xe2':'\^a',
-    '\xea':'\^e',
-    '\xee':'\^i',
-    '\xf4':'\^o',
-    '\xfb':'\^u',
-
-    '\xc2':'\^A',
-    '\xca':'\^E',
-    '\xce':'\^I',
-    '\xd4':'\^O',
-    '\xdb':'\^U',
-
-    '\xe3':'\^a',
-    '\xf1':'\^n',
-    '\xf5':'\^o',
-
-    '\xc3':'\^A',
-    '\xd1':'\^N',
-    '\xd5':'\^O',
-
-    '\xe7':'\,c',
-
-    '\xc7':'\,C',
-
- }
-  retVal = ''
+  """Text in CIF 1.1 notation (ASCII only): accented letters, Greek and the
+  usual symbols as CIF codes, typographic dashes/quotes as plain ASCII.
+  Returns (text, characters that have no CIF code, replaced by '?')."""
+  import unicodedata
+  out, unknown = [], []
   for char in u:
-    retVal += d.get(char,char)
-  return retVal
+    if ord(char) < 128:
+      out.append(char)
+      continue
+    code = CIF_SPECIALS.get(char)
+    if code is None:
+      parts = unicodedata.normalize('NFD', char)
+      if (len(parts) == 2 and ord(parts[0]) < 128 and parts[0].isalpha()
+          and parts[1] in CIF_ACCENTS):
+        code = '\\' + CIF_ACCENTS[parts[1]] + parts[0]
+    if code is None:
+      code = '?'
+      unknown.append(char)
+    out.append(code)
+  return ''.join(out), unknown
 
-for item in timings:
-  print(item)
-#print "Total Time: %s" %(time.time() - start)
+def cif_text(value, key=''):
+  """unicode_to_cif for values going into the CIF, telling the user about
+  what could not be converted."""
+  if not isinstance(value, str):
+    return value
+  text, unknown = unicode_to_cif(value)
+  if unknown:
+    print("CIF%s: no CIF code for %s, written as '?'"
+          % (" item %s" % key if key else "", ' '.join(sorted(set(unknown)))))
+  return text
+

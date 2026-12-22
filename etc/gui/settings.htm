@@ -4,6 +4,48 @@
 
 <!-- #include snippet-quick-bond-properties gui\snippets\snippet-quick-bond-properties.htm;scope=settings;1 -->
 
+<!-- The look of Olex2 (gui/theme/themes.py): a theme with a light and/or a
+dark look, and the size of the whole GUI for this screen.  Works without the
+ThemeBuilder plugin. -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_THEME';help_ext=GUI_Theme;1 -->
+  <td width='23%'>
+    <b>Theme:</b>
+  </td>
+  <td width='37%'>$+
+    html.Snippet("gui/snippets/input-combo", "name=SETTINGS_THEME",
+     "items=spy.gui.theme.theme_items()", "value=spy.gui.theme.current_name()",
+     "onchange=spy.gui.theme.use(html.GetValue('~name~'))>>html.Update")
+   $-</td>
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Light",
+      "onclick=spy.gui.theme.look(light)>>html.Update",
+    )$-
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Dark",
+      "onclick=spy.gui.theme.look(dark)>>html.Update",
+    )$-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_SIZE';help_ext=GUI_Size;1 -->
+  <td width='23%'>
+    <b>Size:</b>
+  </td>
+    $+
+    html.Snippet(GetVar(default_link), "value=0.85x", "onclick=spy.gui.theme.size(0.85)")$-
+    $+
+    html.Snippet(GetVar(default_link), "value=1x", "onclick=spy.gui.theme.size(1.0)")$-
+    $+
+    html.Snippet(GetVar(default_link), "value=1.25x", "onclick=spy.gui.theme.size(1.25)")$-
+    $+
+    html.Snippet(GetVar(default_link), "value=1.5x", "onclick=spy.gui.theme.size(1.5)")$-
+    $+
+    html.Snippet(GetVar(default_link), "value=1.75x", "onclick=spy.gui.theme.size(1.75)")$-
+    $+
+    html.Snippet(GetVar(default_link), "value=2x", "onclick=spy.gui.theme.size(2.0)")$-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='BACKGROUND';help_ext=Background;1 -->
 
   <td width='23%'>
@@ -12,13 +54,13 @@
     $+
     html.Snippet(GetVar(default_link),
       "value=Colour/White [F2]",
-      "onclick=swapbg",
+      "onclick=swapbg>>spy.gui.theme.text_colours_update()",
     )$-
 
     $+
     html.Snippet(GetVar(default_link),
       "value=Graduated [F4]",
-      "onclick=grad -i",
+      "onclick=grad -i>>spy.gui.theme.text_colours_update()",
     )$-
 
     $+
@@ -80,6 +122,17 @@
     )$-
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_TAB_LAYOUTS';help_ext=GUI_Tab_Layouts;1 -->
+  <td width='23%'>
+    <b>Tab layouts</b>
+  </td>
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Edit",
+      "onclick=spy.gui.layout.editor()",
+    )$-
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_LINKS';help_ext=GUI_Links;1 -->
   <td width='23%'>
@@ -95,6 +148,50 @@
     html.Snippet(GetVar(default_link),
       "value=Buttons",
       "onclick=spy.SetParam('gui.skin.default_link',gui/snippets/gui-link-button)>>panel",
+    )$-
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_ICONS';help_ext=GUI_Icons;1 -->
+  <td width='23%'>
+    <b>Icons</b>
+  </td>
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Classic",
+      "onclick=spy.gui.theme.set_icon_set(classic)",
+    )$-
+
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Flat",
+      "onclick=spy.gui.theme.set_icon_set(flat)",
+    )$-
+
+    <!-- #ignoreif not(spy.gui.theme.has_designer())
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Designer...",
+      "onclick=spy.gui.theme.designer()",
+    )$-
+    #ignoreif -->
+
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='GUI_FILE_TYPE_MARK';help_ext=GUI_File_Type_Mark;1 -->
+  <td width='23%'>
+    <b>File type</b>
+  </td>
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Stripes",
+      "onclick=spy.gui.theme.set_file_type_mark(stripes)",
+    )$-
+
+    $+
+    html.Snippet(GetVar(default_link),
+      "value=Colour",
+      "onclick=spy.gui.theme.set_file_type_mark(colour)",
     )$-
 
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
@@ -131,7 +228,6 @@
       html.Snippet("gui/snippets/input-checkbox",
       "name=LEGEND",
       "checked=spy.GetParam(user.show_legend)",
-      "oncheck=spy.SetParam(user.show_tooltips,1)>>html.tooltips true",
       "onclick=spy.SetParam(user.show_legend,html.GetState(~name~))>>legend spy.GetParam(user.show_legend)",
       "target=Show or hide the atom type legend",
       )
@@ -221,7 +317,6 @@
    $-</td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-
 <!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='START_OLEX2_IN';help_ext=Start_Olex2_in;1 -->
   <td width='23%'>
     <b>Start Olex2 in:</b>
@@ -246,7 +341,7 @@
   </td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
-<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='SAVE_VIEW';help_ext=Auto_Save_View;1 -->
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='LOAD_LAST';help_ext=Load_Last;1 -->
   <td width='23%'>
    <b>%Load last%:</b>
   </td>
