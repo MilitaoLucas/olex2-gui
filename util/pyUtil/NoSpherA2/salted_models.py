@@ -113,12 +113,25 @@ def _pump():
 def _download(url, dest, size, md5, name):
   import HttpTools
   print("Downloading %s, %.0f MB" % (name, size/1e6))
-  got, step, t, h = 0, 5, time.time(), hashlib.md5()
-  with HttpTools.make_url_call(url, http_timeout=60) as res, open(dest, 'wb') as out:
-    while True:
-      chunk = res.read(256*1024)
-      if not chunk:
-        break
+  got, step, t, h, res, fails = 0, 5, time.time(), hashlib.md5(), None, 0
+  with open(dest, 'wb') as out:
+    while got < size:
+      try:
+        if res is None:   # also after a stall or a lost connection, from where it stopped
+          res = HttpTools.make_url_call(url, headers={'Range': 'bytes=%d-' % got}, http_timeout=30)
+        chunk = res.read(256*1024)
+        if not chunk:
+          raise IOError("the connection was closed")
+      except Exception as e:
+        res, fails = None, fails + 1
+        if fails > 5 or hasattr(e, 'code'):   # code: the server answered with an error
+          raise
+        print("  %s: %s, trying again" % (name, e))
+        for _ in range(20):
+          _pump()
+          time.sleep(0.1)
+        continue
+      fails = 0
       out.write(chunk)
       h.update(chunk)
       got += len(chunk)
