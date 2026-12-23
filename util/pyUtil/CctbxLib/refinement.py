@@ -729,8 +729,9 @@ class FullMatrixRefine(OlexCctbxAdapter):
             e_g, e_U)
             dlen -= 2
         try:
-          for i in range(dlen):
-            olx.xf.rm.BASF(i, olx.xf.rm.BASF(i), math.sqrt(diag[i]))
+          free = [i for i, f in enumerate(self.get_twin_fractions()) if f.grad]
+          for i, idx in enumerate(free[:dlen]):
+            olx.xf.rm.BASF(idx, olx.xf.rm.BASF(idx), math.sqrt(diag[i]))
         except:
           pass
         self._save_dispersion_radial(disp_esds)

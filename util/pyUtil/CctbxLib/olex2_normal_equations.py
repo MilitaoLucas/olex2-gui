@@ -558,11 +558,9 @@ def normal_equation_class(*args, **kwds):
     def update_BASF(self):
       if not self.twin_fractions:
         return
-      idx = 0
-      for fraction in self.twin_fractions:
+      for idx, fraction in enumerate(self.twin_fractions):
         if fraction.grad:
           olx.xf.rm.BASF(idx, fraction.value)
-          idx += 1
 
   return normal_eqns
 
