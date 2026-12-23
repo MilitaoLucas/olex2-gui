@@ -314,6 +314,18 @@ class TestDataQuality(unittest.TestCase):
     self.assertTrue(q["merged_input"])
     self.assertEqual(q["shells"], [])
 
+  def test_list4_table_as_hkl(self):
+    from checks.cifdata import CifData
+    fixed = "   1   0   0   10.00    1.00   1\n   2   0   0   20.00    2.00   1\n"
+    list4 = (" 1   0   0    26985.60    26715.33    407.80 o\n"
+             "   2   0   0     5421.34     5642.50    100.29 o\n")
+    for text, I, s in ((fixed, [10, 20], [1, 2]), (list4, [26715.33, 5642.5], [407.8, 100.29])):
+      cd = CifData(SUCROSE)
+      cd.text = lambda name, t=text: t if name == "_shelx_hkl_file" else None
+      a = cd._read_shelx_hkl()
+      self.assertEqual((list(a.data()), list(a.sigmas())), (I, s))
+      self.assertEqual(cd.raw_skipped_lines, 0)
+
   def test_cc_star(self):
     from checks.stats import cc_star
     self.assertIsNone(cc_star(0))
