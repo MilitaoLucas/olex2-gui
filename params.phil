@@ -3272,7 +3272,7 @@ user
     guru_mode = False
       .type = bool
       .expert_level = 2
-      .help = Offer the development sources (SALTED, fragHAR, Hybrid) without debug mode - \
+      .help = Show the development features without debug mode - \
               spy.NoSpherA2.set_guru_mode() sets it with every other development switch
   }
   Server{

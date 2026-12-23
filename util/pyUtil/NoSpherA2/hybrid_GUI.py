@@ -1017,7 +1017,8 @@ def make_SALTED_GUI():
   buttons = htmlTools.MakeHoverButton('toolbar-open', 'spy.NoSpherA2.appendDir(user.NoSpherA2.salted_models_list) >> html.Update()', 'on') + \
             "&nbsp;" + \
             htmlTools.MakeHoverButton('toolbar-delete', 'spy.NoSpherA2.removeDir(user.NoSpherA2.salted_models_list, html.GetValue(NoSpherA2_SALTED_model@refine)) >> html.Update()', 'on')
-  t = grid_row([g_group("SALTED Model", [[g_field("Model", _param_combo("NoSpherA2_SALTED_model@refine", "spy.NoSpherA2.get_SALTED_model_locations()", "selected_salted_model"), span=2),
+  t = grid_row([g_group("SALTED Model", [[g_field("Model", input_combo("NoSpherA2_SALTED_model@refine", "spy.NoSpherA2.get_SALTED_model_locations()", "spy.nsa2_get_param('selected_salted_model')",
+                                            "spy.nsa2_set_param('selected_salted_model', html.GetValue('~name~')) >> spy.NoSpherA2.offer_salted_model()"), span=2),
                                           g_raw(buttons)]], span=3),
                 g_group("Resources", [[cpu_cell()]], span=1)],
                "NoSpherA2_Wavefunction")
