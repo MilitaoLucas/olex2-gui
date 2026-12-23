@@ -2,6 +2,9 @@ import os
 import sys
 from ArgumentParser import ArgumentParser
 from PIL import ImageFont
+# Raqm clashes with the system HarfBuzz loaded by GTK, giving huge text widths
+if sys.platform.startswith("linux"):
+  ImageFont.core.HAVE_RAQM = False
 
 # fonts already reported as not installed (one line per font and session)
 _reported_missing = set()
