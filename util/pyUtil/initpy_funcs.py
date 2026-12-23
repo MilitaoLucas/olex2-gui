@@ -401,7 +401,7 @@ class initpy_funcs():
       finally:
         self.olx.stopwatch.stop()
 
-  def set_redirectoin(self):
+  def set_redirection(self):
     from olxio import StreamRedirection
     ''' Redirect prints to Olex '''
     sys.stdout = StreamRedirection(sys.stdout, self.basedir, self.datadir, True)

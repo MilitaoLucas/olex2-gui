@@ -35,7 +35,7 @@ def do_init():
   sys.exit = initpy.our_sys_exit
 
   initpy.set_python_paths()
-  initpy.set_redirectoin()
+  initpy.set_redirection()
   initpy.attach_debugger()
   #make pyl, hart, NSF executable on non-Windows platforms
   initpy.check_exec_flag()
