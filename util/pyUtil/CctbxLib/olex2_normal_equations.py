@@ -688,6 +688,14 @@ class naive_iterations_with_damping_and_shift_limit(
         print("-- " + "{:10.5f}".format(time.time()-t2) + " for damping+ls_solve+step_forward")
       self.on_cycle_completion(self.n_iterations, self.n_max_iterations)
       self.n_iterations += 1
+    else:
+      # the cycle limit ended the run on a shift the last build never saw:
+      # build once more, without a step, so that R, Fc and the s.u. belong to
+      # the model that is reported
+      if self.n_iterations and not getattr(self, 'interrupted', False):
+        self.non_linear_ls.actual.xray_structure.wavelength = \
+          self.parent.wavelength
+        self.non_linear_ls.build_up()
     self.non_linear_ls.on_completion()
     if timer:
       print("Timing for building-up: %.3fs, iterations: %.3fs" %(

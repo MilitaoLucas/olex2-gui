@@ -510,6 +510,15 @@ class FullMatrixRefine(OlexCctbxAdapter):
     # on whether the build is threaded, and neither was known where the class
     # was first built -- the reparametrisation did not exist yet. Rebuilt here,
     # where both do.
+    # Both speed options are absent from an older cctbx bundle; the AVX2
+    # kernel also falls back to the plain sum on a processor without AVX2
+    try:
+      import smtbx.structure_factors.direct as sf_direct
+      if hasattr(sf_direct, 'batched_by_default'):
+        sf_direct.batched_by_default = bool(
+          OV.GetParam('user.refinement.avx2_fc', False))
+    except ImportError:
+      pass
     self.normal_eqns = self.normal_equations_class(
       self.observations,
       self,
@@ -528,6 +537,9 @@ class FullMatrixRefine(OlexCctbxAdapter):
     self.normal_eqns.shared_param_constraints = self.shared_param_constraints
     self.normal_eqns.shared_rotated_adps = self.shared_rotated_adps
     self.normal_eqns.shared_rotating_adps = self.shared_rotating_adps
+    if (OV.GetParam('user.refinement.single_precision_products', False)
+        and hasattr(self.normal_eqns, 'single_precision_products')):
+      self.normal_eqns.single_precision_products = True
     if build_only:
       return self.normal_eqns
     stopwatch.start("Refinement")

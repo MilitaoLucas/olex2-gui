@@ -46,6 +46,29 @@
    $-</td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='RefineSpeed';help_ext=Refinement-Speed-Options;1 -->
+  <td width='25%'>
+    <b>Speed (advanced):</b>
+  </td>
+  <td width='25%'>
+  Single-precision matrix
+  </td>
+  <td width="5%" align='right'>$+
+    html.Snippet("gui/snippets/input-checkbox", "name=single_precision_products",
+     "checked=spy.GetParam('user.refinement.single_precision_products')",
+     "onclick=spy.SetParam('user.refinement.single_precision_products', html.GetState('~name~'))")
+   $-</td>
+  <td />
+  <td width="25%">
+  AVX2 Fc summation
+  </td>
+  <td width="12%" align='right'>$+
+    html.Snippet("gui/snippets/input-checkbox", "name=avx2_fc",
+     "checked=spy.GetParam('user.refinement.avx2_fc')",
+     "onclick=spy.SetParam('user.refinement.avx2_fc', html.GetState('~name~'))")
+   $-</td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 <!-- #ignoreif not(strcmp(spy.GetParam('snum.refinement.method'),'CGLS-J'))
 <!-- #include first-row-on gui\balanced\row-table-on.htm;help_ext=CGLS_Options;1 -->
 <td width='25%'>
