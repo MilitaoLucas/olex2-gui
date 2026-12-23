@@ -172,6 +172,10 @@ class CifData(object):
     for line in t.splitlines():
       if not line.strip():
         continue
+      f = line.split()
+      if len(f) == 7 and re.match(r"[^\d.]$", f[6]) and all("." in x for x in f[3:6]):
+        # SHELXL LIST 4 table (COD 7221143): h k l Fc^2 Fo^2 sigma status, drop Fc^2 and the status
+        line = " ".join(f[:3] + f[4:6])
       try:  # SHELX format 3I4,2F8 (a batch number may follow); free format as a fallback
         h, k, l, i, si = int(line[0:4]), int(line[4:8]), int(line[8:12]), float(line[12:20]), float(line[20:28])
       except ValueError:

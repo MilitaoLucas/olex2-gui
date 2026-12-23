@@ -83,12 +83,16 @@ def normal_equation_class(*args, **kwds):
                                     self.f_mask.data())
       self.olx_atoms = olx_atoms
       self.n_current_cycle = 0
+      # only aspherical (HAR/SALTED table) refinements, whose diverged models blew up the next cycle's cluster
+      self.divergence_guard = bool(table_file_name)
 
     def begin_cycle(self):
       """ Note where the structure stands, so shifts can be reported against it.
       """
       self.n_current_cycle += 1
       self.xray_structure_pre_cycle = self.xray_structure.deep_copy_scatterers()
+      if self.n_current_cycle == 1:
+        self.xray_structure_start = self.xray_structure_pre_cycle
 
     def end_cycle(self):
       """ Report the cycle and hand the structure back to Olex2. """
@@ -107,7 +111,43 @@ def normal_equation_class(*args, **kwds):
       self.restraints_manager.show_sorted(
         self.xray_structure, f=self.log, max_items=10)
       sys.stdout.write(line.getvalue())
+      # a diverged cycle never reaches Olex2, which keeps the last cycle that passed (or the start model)
+      diverged = self.divergence() if self.divergence_guard else None
+      if diverged:
+        raise RuntimeError("refinement diverged: %s" % diverged)
       self.feed_olex()
+
+    def divergence(self):
+      """ Why this cycle looks diverged, or None. Weighted evidence in doubling units, diverged at 2:
+      the fit, log2(R1/50%) up to 3 plus up to 1 for R1 rising since the last cycle; the sprawl,
+      log2 of the largest displacement from the start over 2 cells (at 16 cells the scatterer ids
+      break); and up to 1 for the largest shift of the cycle past 1 A. A free H that wanders
+      20 A while R1 stays at 3% (COD 1566989) is no divergence; 2234309's 373% R1 is.
+      Displacements are taken relative to the mean, so a floating origin is not counted. """
+      import numpy
+      def largest(now, ref):
+        d = (now - ref).as_double().as_numpy_array().reshape(-1, 3)
+        d -= d.mean(axis=0)
+        return numpy.linalg.norm(d, axis=1), numpy.abs(d).max(axis=1)
+      shifts = largest(self.xray_structure.sites_cart(), self.xray_structure_pre_cycle.sites_cart())[0]
+      cells = largest(self.xray_structure.sites_frac(), self.xray_structure_start.sites_frac())[1]
+      if not shifts.size:
+        return None
+      i, j = int(numpy.argmax(shifts)), int(numpy.argmax(cells))
+      r1 = self.step_info.get('_refine_ls_R_factor_gt') or 0.0
+      last = getattr(self, '_divergence_r1', None)
+      self._divergence_r1 = r1
+      # numpy's log2 turns a zero into -inf instead of raising
+      with numpy.errstate(divide='ignore'):
+        fit = numpy.clip(numpy.log2(r1 / 0.5), 0, 3)
+        if last:
+          fit += numpy.clip(numpy.log2(r1 / last), 0, 1)
+        score = fit + max(numpy.log2(cells[j] / 2), 0) + numpy.clip(numpy.log2(shifts[i]), 0, 1)
+      if score < 2:
+        return None
+      labels = [sc.label for sc in self.xray_structure.scatterers()]
+      return "R1 %.3g%%, %s moved %.3g A in cycle %d, %s %.3g cells from the start (score %.1f)" % (
+        100 * r1, labels[i], shifts[i], self.n_current_cycle, labels[j], cells[j], score)
 
     def step_forward(self):
       # Gauss-Newton and Levenberg-Marquardt move once per cycle, so the whole

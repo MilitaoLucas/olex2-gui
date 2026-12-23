@@ -1,141 +1,161 @@
+import fnmatch
 import os
-import sys
 import platform
-import zipfile
+import shlex
 import shutil
+import subprocess
+import sys
+import zipfile
 from optparse import OptionParser
+
+IS_WIN = sys.platform.startswith('win')
 
 parser = OptionParser(usage='cctbx_upload.py [options]')
 parser.add_option('--dest',
-		  dest='dest',
+                  dest='dest',
                   action='store',
-		  help='specifies where the upload goes to - [release], dev, next')
+                  help='specifies where the upload goes to - [py313], dev')
+parser.add_option('--upload',
+                  dest='upload',
+                  action='store_true',
+                  default=False,
+                  help='upload the zips after building (default: build only)')
 option, args = parser.parse_args()
 
-if option.dest == 'trunk':
-  destination = 'distro@10.8.0.1:/var/distro/bin_dir_trunk/'
+if option.dest == 'dev':
+  destination = 'distro@10.8.0.1:/var/distro/bin_dir_dev/'
 else:
-  destination = 'distro@10.8.0.1:/var/distro/bin_dir-1.5/'
+  destination = 'distro@10.8.0.1:/var/distro/bin_dir-py313/'
 
-tmp_folder = '~/tmp/cctbx/'
-if sys.platform[:3] == 'win':
-  upload_cmd = r'"C:\Program Files\PuTTY\pscp.exe"'
+if IS_WIN:
+  upload_cmd = r'C:\Program Files\PuTTY\pscp.exe'
 else:
   upload_cmd = 'scp'
 
+# removed from the bundle before signing and zipping: VCS folders and files,
+# and the *-info metadata folders (both break signing)
+EXCLUDE = ('.git', '.git*', '.svn', '*.egg-info', '*.edd-info')
+
 build_def = {
   'linux-64bit':
-    (('/mnt/devel/cctbx/cctbx_latest/build_lin64_py38/', '/mnt/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-      '/tmp/cctbx/', 'cctbx-linux64.zip', '-j7'),),
-  'linux-64bit-next':
   (('/mnt/devel/cctbx/cctbx_latest/build_lin64_py313/', '/mnt/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-    '/tmp/cctbx/', 'cctbx-linux64-next.zip', '-j7'),),
+    '/tmp/cctbx/', 'cctbx-linux64-py313.zip', '-j7'),),
   'darwin-64bit':
-    (('~/build/svn/cctbx/build_mac64_py38/', '~/build/svn/cctbx/modules/cctbx_project/',
-    '/tmp/cctbx/', 'cctbx-mac64.zip', '-j3'),),
-  'darwin-64bit-next':
     (('~/build/svn/cctbx/build_mac64_py313/', '~/build/svn/cctbx/modules/cctbx_project/',
-    '/tmp/cctbx/', 'cctbx-mac64-next.zip', '-j3'),),
+    '/tmp/cctbx/', 'cctbx-mac64-py313.zip', '-j3'),),
   'darwin-64bit-arm':
     (('~/build/repo/cctbx/build/', '~/build/repo/cctbx/modules/cctbx_project/',
-    '/tmp/cctbx/', 'cctbx-mac64-arm.zip', '-j15'),),
-
- # 'win32-32bit':
- #   [('d:/devel/cctbx/cctbx_latest/build_win32_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
- #     'd:/tmp/cctbx/', 'cctbx-win32-sse2.zip', '-j20')],
- # 'win32-64bit':
- #   [('d:/devel/cctbx/cctbx_latest/build_win64_py38/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
- #     'd:/tmp/cctbx/', 'cctbx-win64.zip', '-j20')],
-  'win32-64bit-next':
+    '/tmp/cctbx/', 'cctbx-mac64-arm-py313.zip', '-j15'),),
+  'win32-64bit':
     [('d:/devel/cctbx/cctbx_latest/build_win64_py313/', 'd:/devel/cctbx/cctbx_latest/modules/cctbx_project/',
-      'd:/tmp/cctbx/', 'cctbx-win64-next.zip', '-j20')],
+      'd:/tmp/cctbx/', 'cctbx-win64-py313.zip', '-j20')],
 }
 
-if option.dest == 'next':
-  pass
-# build ALL win on win64
-#build_def['win32-64bit'] += build_def['win32-32bit']
-#build_def['win32-64bit'] += build_def['win32-64bit-next']
-
-build_def['linux-64bit'] += build_def['linux-64bit-next']
 if platform.processor() == "arm":
   build_def['darwin-64bit'] = build_def['darwin-64bit-arm']
-else:
-  build_def['darwin-64bit'] += build_def['darwin-64bit-next']
 
-def compile(_platform):
-  cwd = os.getcwd()
+
+def _win_arg(a):
+  # quote like the old command strings did; cmd treats space ; , = & as separators
+  return '"%s"' % a if any(c in a for c in ' ;,=&()^') else a
+
+
+def run(args, cwd=None):
+  """ Runs a command given as a list, returns True on success.
+      On Windows it goes through cmd, as os.system did, so .bat wrappers
+      such as libtbx.scons and sign are found.
+  """
+  if IS_WIN:
+    cmd = ' '.join(_win_arg(a) for a in args)
+    print('> ' + cmd)
+    return subprocess.run(cmd, cwd=cwd, shell=True).returncode == 0
+  print('> ' + shlex.join(args))
+  return subprocess.run(args, cwd=cwd).returncode == 0
+
+
+def excluded(name):
+  return any(fnmatch.fnmatch(name, p) for p in EXCLUDE)
+
+
+def prune_bundle(root):
+  """ Deletes everything matching EXCLUDE from the bundle """
+  removed = 0
+  for dir_path, dir_names, file_names in os.walk(root):
+    for d in [d for d in dir_names if excluded(d)]:
+      shutil.rmtree(os.path.join(dir_path, d))
+      dir_names.remove(d)
+      removed += 1
+    for f in file_names:
+      if excluded(f):
+        os.remove(os.path.join(dir_path, f))
+        removed += 1
+  print('Removed %d excluded entries from the bundle' % removed)
+
+
+def build(_platform):
   zip_names = []
-  try:
-    bd = build_def[_platform]
-    for d in bd:
-      build_dir = os.path.expanduser(d[0])
-      src_dir = os.path.expanduser(d[1])
-      tmp_dir = os.path.expanduser(d[2])
-      bin_dir = build_dir+'bin/'
-      os.chdir(build_dir)
-      if sys.platform[:3] == "win":
-        if os.system(bin_dir + 'libtbx.scons ' + d[4]) != 0:
-          print('Scons returned non zero...')
-          return False
-      else:
-        tmp_fn = "build_tmp.sh"
-        with open(tmp_fn, "w") as bf:
-          bf.write("source ./setpaths.sh\n")
-          bf.write("libtbx.scons " + d[4] + '\n')
-        if os.system(f"bash ./{tmp_fn}") != 0:
-          print('Scons returned non zero...')
-          return False
+  for d in build_def[_platform]:
+    build_dir = os.path.expanduser(d[0])
+    src_dir = os.path.expanduser(d[1])
+    tmp_dir = os.path.expanduser(d[2])
+    bin_dir = build_dir + 'bin/'
 
-      bundle_dir = tmp_dir + 'bundle'
-      if os.path.exists(bundle_dir):
-        shutil.rmtree(bundle_dir)
-      os.makedirs(bundle_dir)
-      os.chdir(bundle_dir)
-      if os.system(bin_dir+'libtbx.python ' + src_dir + 'libtbx/bundle/copy_all.py cctbx' +
-                   ' --skip_src="langchain;maptbx/bcr"') != 0:
-        print('Failed to create a distribution...')
-        return False
+    if IS_WIN:
+      ok = run([bin_dir + 'libtbx.scons', d[4]], cwd=build_dir)
+    else:
+      ok = run(['bash', '-c', 'source ./setpaths.sh && libtbx.scons ' + d[4]],
+               cwd=build_dir)
+    if not ok:
+      print('Scons returned non zero...')
+      return []
 
-      if sys.platform[:3] == 'win':
-        print("Signing cctbx...")
-        lib_dir = os.path.join(bundle_dir, 'cctbx_build', 'lib')
-        os.chdir(lib_dir)
-        if os.system("sign *.dll *.pyd") != 0:
-          print('Failed to sign a distribution...')
-          return False
-
-      zip_name = tmp_dir + d[3]
-      print('Creating ' +  zip_name + ':')
-      root_dir_len = len(bundle_dir.replace('\\', '/') + '/')
-      dest_zip = zipfile.ZipFile(zip_name,
-                                mode='w', compression=zipfile.ZIP_DEFLATED)
-      for dir_path, dir_names, file_names in os.walk(bundle_dir):
-        dir_path = dir_path.replace('\\', '/')
-        for f in file_names:
-          dest_zip.write(dir_path+'/'+f, 'cctbx/' + dir_path[root_dir_len:] + '/' + f)
-      dest_zip.close()
-      os.chdir(cwd)
-      zip_names.append(zip_name)
+    bundle_dir = tmp_dir + 'bundle'
+    if os.path.exists(bundle_dir):
       shutil.rmtree(bundle_dir)
-    return zip_names
-  finally:
-    os.chdir(cwd)
+    os.makedirs(bundle_dir)
+    if not run([bin_dir + 'libtbx.python', src_dir + 'libtbx/bundle/copy_all.py',
+                'cctbx', '--skip_src=langchain;maptbx/bcr'], cwd=bundle_dir):
+      print('Failed to create a distribution...')
+      return []
+
+    prune_bundle(bundle_dir)
+
+    if IS_WIN:
+      print("Signing cctbx...")
+      lib_dir = os.path.join(bundle_dir, 'cctbx_build', 'lib')
+      if not run(['sign', '*.dll', '*.pyd'], cwd=lib_dir):
+        print('Failed to sign a distribution...')
+        return []
+
+    zip_name = tmp_dir + d[3]
+    print('Creating ' + zip_name + ':')
+    with zipfile.ZipFile(zip_name, mode='w',
+                         compression=zipfile.ZIP_DEFLATED) as dest_zip:
+      for dir_path, dir_names, file_names in os.walk(bundle_dir):
+        dir_names.sort()
+        rel = os.path.relpath(dir_path, bundle_dir).replace('\\', '/')
+        for f in sorted(file_names):
+          arc = 'cctbx/' + (f if rel == '.' else rel + '/' + f)
+          dest_zip.write(os.path.join(dir_path, f), arc)
+    zip_names.append(zip_name)
+    shutil.rmtree(bundle_dir)
+  return zip_names
+
 
 if __name__ == '__main__':
   plat = sys.platform + '-' + platform.architecture()[0]
   print('Compiling for: ' + plat)
-  zip_names = compile(plat)
-  if zip_names == False or len(zip_names) == 0:
+  zip_names = build(plat)
+  if not zip_names:
     print('Compilation failed. Aborting...')
     sys.exit(1)
 
-  up_str = upload_cmd
-  for f in zip_names: up_str += ' ' + f
-  up_str = up_str +  ' ' + destination
-  print('Uploading; ' + up_str)
-  sys.exit(0)
-  if os.system(up_str) != 0:
+  up = [upload_cmd] + zip_names + [destination]
+  if not option.upload:
+    print('Built: ' + ', '.join(zip_names))
+    print('Not uploading (add --upload to send to %s)' % destination)
+    sys.exit(0)
+  if not run(up):
     print('Upload has failed...')
-  else:
-    print('Done...')
+    sys.exit(1)
+  print('Done...')

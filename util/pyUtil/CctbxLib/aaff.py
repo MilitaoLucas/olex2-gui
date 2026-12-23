@@ -546,6 +546,11 @@ all calculation parameters are properly recorded."""
           elif  ("fsci != sc_map.end()" in e_str):
             print("An Atom was not found in the .tsc file!\nHave you renamed some and not recalcualted the tsc file?")
           return
+        diverged = getattr(getattr(self, 'cctbx', None), 'diverged', None)
+        if diverged:
+          HAR_log.write("      !! %s, the model before it is kept !!\n" % diverged)
+          self.refinement_has_failed.append("Error: %s" % diverged)
+          break
       else:
         calc_log.cycle_end(run, pre, "pTB" if pre else qm_source.strip())
         break
