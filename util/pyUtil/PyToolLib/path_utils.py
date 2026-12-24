@@ -168,12 +168,27 @@ def _cleanup_ac6(base_dir):
     except Exception as e:
       print(e)
 
+def _cleanup_old_python(base_dir):
+  # only on Windows, and only when not running on 3.8 itself, so the
+  # DLL being removed cannot be the one in use
+  if sys.platform != "win32" or sys.version_info[:2] <= (3, 8):
+    return
+  for name in ("python38.dll",):
+    f = os.path.join(base_dir, name)
+    if os.path.isfile(f):
+      try:
+        os.remove(f)
+        print("->%s" % f)
+      except Exception as e:
+        print(e)
+
 def Cleanup():
   # compilation_date = datetime.strptime(
   #   olx.GetCompilationInfo("yyyy.MM.dd").split()[0], "%Y.%m.%d")
   #print(compilation_date)
   cleanup_files(".tmp")
   base_dir = olx.BaseDir()
+  _cleanup_old_python(base_dir)
   # clean up old AC files
   ac6_dir = os.path.join(base_dir, "util", "pyUtil", "AC6")
   ac7_dir = os.path.join(base_dir, "util", "pyUtil", "AC7")
