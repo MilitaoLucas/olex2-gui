@@ -156,7 +156,7 @@ def _field(block, tags):
 
 
 def _field_text(tag, value, nl):
-  return nl.join([tag, ';', value.replace('\r\n', '\n').rstrip('\n'), ';']).replace('\n', nl) + nl
+  return '\n'.join([tag, ';', value.replace('\r\n', '\n').rstrip('\n'), ';']).replace('\n', nl) + nl
 
 
 def embedded_res(block):

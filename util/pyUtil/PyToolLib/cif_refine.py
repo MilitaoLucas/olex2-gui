@@ -1,19 +1,20 @@
 """Refining a loaded CIF: Refine updates the CIF itself, the History is the way back.
 
-MOCK-UP (user.refinement.refine_cif_in_place, off by default). What the user sees is how it will be; under it the
-refinement still goes through files, because with a CIF loaded the Olex2 core refuses to change instructions:
+MOCK-UP (user.refinement.refine_cif_in_place, off by default):
 
   start()    (from the refine macro, RunPrg.AnalyseRefinementSource)
              a CIF that is not Olex2's own gets a working copy <name>_olex2.cif, which is loaded
              the state of the CIF becomes a History entry, if it is not one already
-             the structure is exported to olex2/cif_refine/<name>/ and its .res is loaded from there
+             the CIF stays loaded; what the refinement writes goes to olex2/cif_refine/<name>/ (OV.work_file)
+             only a working copy whose model was changed before its first refinement still goes through the
+             exported .res, which is loaded from there
   finish()   (from RunPrg.do_refine)
-             the refined block replaces the structure's block in the CIF, the reflections stay as they are
+             the refined block, with the refined .res embedded, replaces the structure's block in the CIF, the
+             reflections stay as they are
              the CIF is loaded again, with a new History entry
              after a failed refinement the CIF is loaded again, unchanged
 
-Once the core can work on a CIF's own model, only the export and the loading of the .res go. Design and decisions:
-dev-notes, dev/olex2/major-changes/cif-as-the-structure.md
+Design and decisions: dev-notes, dev/olex2/major-changes/cif-as-the-structure.md
 """
 import os
 import shutil
@@ -50,9 +51,10 @@ def _load_cif(path, index):
 
 
 def start():
-  """Get ready; True when the working .res is loaded and the refinement can go ahead."""
+  """Get ready; True when the refinement can go ahead."""
   global _running
   _running = None
+  OV.work_file = None
   from History import hist, cif_in_place_allowed, is_working_copy
   cif, index = OV.FileFull(), olx.xf.CurrentData()
   block = olx.xf.DataName(index)
@@ -79,9 +81,35 @@ def start():
     _load_cif(copy, index)
     _apply(settings)
     cif = copy
+    if res_merge.changed(_model(), now):   # changed before its first refinement: the .res route takes that over
+      if not hist.start_from_cif():
+        return False
+      return _to_files(cif, index, block, now)
   if not hist.start_from_cif():
     return False
-  return _to_files(cif, index, block, now)
+  return _in_place(cif, index, block)
+
+
+def _in_place(cif, index, block):
+  """The CIF stays loaded; the refinement reads the reflections from a plain .hkl and writes into the work
+  folder."""
+  global _running
+  settings = _settings()
+  work, name = _prepare(cif)
+  hkl = os.path.join(work, name + '.hkl')
+  plain = cif_block.hkl_text(cif_block.get_block(cif_block.read_cif(cif), block))
+  if plain is not None:
+    with open(hkl, 'w', newline='\n') as f:
+      f.write(plain)
+  else:
+    olex.m("export '%s'" % hkl)
+    print("The reflections are used as Olex2 exports them, possibly on another scale.")
+  if not os.path.exists(hkl):
+    return _stop("its reflections could not be exported to %s" % work)
+  olx.HKLSrc(hkl)
+  _running = dict(cif=cif, index=index, block=block, name=name, work=work, settings=settings, in_place=True)
+  OV.work_file = os.path.join(work, name)
+  return True
 
 
 def _model():
@@ -96,9 +124,9 @@ def _model():
   return text
 
 
-def _to_files(cif, index, block, now):
-  global _running
-  settings = _settings()
+def _prepare(cif):
+  """The work folder, emptied of what an earlier refinement left, with the tables and measured data of the
+  structure: (folder, name)."""
   src, src_olex2 = OV.FilePath(), OV.StrDir()
   work, name = work_place()
   work_olex2 = os.path.join(work, 'olex2')
@@ -119,6 +147,13 @@ def _to_files(cif, index, block, now):
     here = os.path.join(src_olex2, name + e)
     if os.path.exists(here):
       shutil.copy2(here, there)
+  return work, name
+
+
+def _to_files(cif, index, block, now):
+  global _running
+  settings = _settings()
+  work, name = _prepare(cif)
   res, hkl = os.path.join(work, name + '.res'), os.path.join(work, name + '.hkl')
   OV.Reap('%s#%s' % (cif, index) if int(index) else cif, no_save=True)
   then = _model()
@@ -165,6 +200,7 @@ def finish(refined):
   """After the refinement; refined: it gave a result. Always ends with the CIF loaded."""
   global _running
   run, _running = _running, None
+  OV.work_file = None
   if run is None:
     return
   from History import hist
@@ -177,6 +213,9 @@ def finish(refined):
       new = cif_block.get_block(text, cif_block.blocks(text)[0][0])
       old = cif_block.get_block(cif_block.read_cif(run['cif']), run['block'])
       new = cif_block.refined_block(old, new, run['block'])
+      if run.get('in_place'):   # nothing merged the refined .res in: the block would keep the old one
+        with open(os.path.join(run['work'], run['name'] + '.res'), encoding='utf-8', errors='surrogateescape') as f:
+          new = cif_block.set_embedded_res(new, f.read())
     except (OSError, IndexError, cif_block.CifBlockError) as err:
       new = None
       olx.Echo("The refinement made no CIF that could be taken over: %s" % err, m="error")
@@ -214,10 +253,15 @@ def work_place():
 
 
 def refining():
-  """Whether what is loaded now is the working .res of a CIF (and not something loaded after a start() that led
-  to no refinement)."""
-  return _running is not None and \
-      os.path.normcase(OV.FileFull()) == os.path.normcase(os.path.join(_running['work'], _running['name'] + '.res'))
+  """Whether what is loaded now is the CIF start() got ready, or its working .res (and not something loaded after
+  a start() that led to no refinement)."""
+  if _running is None:
+    return False
+  loaded = _running['cif'] if _running.get('in_place') else os.path.join(_running['work'], _running['name'] + '.res')
+  if os.path.normcase(olx.FileFull()) == os.path.normcase(loaded):
+    return True
+  OV.work_file = None
+  return False
 
 
 # ------------------------------------------------------------ settings, which loading another file resets

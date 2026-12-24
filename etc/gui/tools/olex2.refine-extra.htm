@@ -69,6 +69,22 @@
    $-</td>
 <!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
 
+<!-- #include tool-row-help gui\blocks\tool-row-help.htm;name='CifInPlace';help_ext=Refine-CIF-In-Place;1 -->
+  <td width='25%'>
+    <b>CIF (advanced):</b>
+  </td>
+  <td width='25%'>
+  Refine a loaded CIF in place
+  </td>
+  <td width="5%" align='right'>$+
+    html.Snippet("gui/snippets/input-checkbox", "name=refine_cif_in_place",
+     "checked=spy.GetParam('user.refinement.refine_cif_in_place')",
+     "onclick=spy.SetParam('user.refinement.refine_cif_in_place', html.GetState('~name~'))")
+   $-</td>
+  <td />
+  <td colspan='2'>experimental: the result goes into a copy of the CIF</td>
+<!-- #include row_table_off gui\blocks\row_table_off.htm;1; -->
+
 <!-- #ignoreif not(strcmp(spy.GetParam('snum.refinement.method'),'CGLS-J'))
 <!-- #include first-row-on gui\balanced\row-table-on.htm;help_ext=CGLS_Options;1 -->
 <td width='25%'>
