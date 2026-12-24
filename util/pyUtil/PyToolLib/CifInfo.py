@@ -754,11 +754,13 @@ class ExtractCifInfo(CifTools):
       cited.append('dispersion-refinement')
     if OV.IsEDRefinement():
       cited.append('nbeam')
+      if 'current_cif' in locals() and '_olex2_refine_ed_absorption' in current_cif:
+        cited.append('ed-absorption')
     self.update_cif_block({
       '_publ_section_references': References.merge_references(
         self.cif_block.get('_publ_section_references', ''), cited,
         managed=set(nsa2_managed) | ExternalPrgParameters.get_managed_reference_set()
-                | {'olex2', 'dispersion-refinement', 'nbeam'})}, force=True)
+                | {'olex2', 'dispersion-refinement', 'nbeam', 'ed-absorption'})}, force=True)
 
     self.write_metacif_file()
     self.all_sources_d = all_sources_d

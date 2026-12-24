@@ -16,6 +16,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -258,6 +259,20 @@ class MergeCifTest(Structure):
     os.utime(self.cif, (old, old))
     quiet(CifInfo.MergeCif, edit=False, force_create=False)
     self.assertEqual(FakeOV.merges, [])
+
+  def test_ed_papers_cited_while_used(self):
+    """N-Beam for a dynamical refinement, the absorption paper only when the refinement says it was applied."""
+    def cited(ed, absorption):
+      with open(self.cif, 'w') as f:
+        f.write(REFINEMENT_CIF + ("_olex2_refine_ed_absorption exact\n" if absorption else ''))
+      with mock.patch.object(FakeOV, 'IsEDRefinement', staticmethod(lambda: ed)):
+        quiet(CifInfo.MergeCif, edit=False, force_create=True, evaluate_conflicts=False)
+      text = ''.join(open(self.metacif()).read().split())
+      return 'Dolomanov,O.V.,Pr' in text, 'Colmey,B.' in text
+    self.assertEqual(cited(True, True), (True, True))
+    self.assertEqual(cited(True, False), (True, False))
+    self.assertEqual(cited(True, True), (True, True))
+    self.assertEqual(cited(False, False), (False, False))
 
   def test_one_refresh_per_merge(self):
     """MergeCif and the ExtractCifInfo it makes both refreshed the managed items."""
