@@ -450,8 +450,9 @@ def _cuqct_tsc(wfn_file, cif, groups, hkl_file, save_k_pts, read_k_pts, parts, j
         olx.Alert("SALTED model required", message, "O", False)
       OV.SetVar('NoSpherA2-Error', "No SALTED model selected")
       return False
+    from salted_models import model_dir
     args.append("-SALTED")
-    args.append(salted_model_dir)
+    args.append(model_dir(salted_model_dir) or salted_model_dir)
     if tshb:
       args.append("-tshb")
   if hkl_file is not None:
@@ -1568,7 +1569,8 @@ def nsa2_validate_tsc_file_integrity(acknowledge=True):
     salted_model = nsa2_get_param('selected_salted_model')
     if not salted_model:
       return False, '', '', 'no_salted_model'
-    salted_model_path = _nsa2_resolve_existing_path(salted_model)
+    from salted_models import model_dir
+    salted_model_path = model_dir(salted_model)
     if not salted_model_path:
       return False, '', '', 'salted_model_not_found'
 

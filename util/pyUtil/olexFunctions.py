@@ -654,6 +654,8 @@ class OlexFunctions(guiFunctions.GuiFunctions):
     return newPath
 
   def File(self, filename=None, append_refinement_info=False, save_params=False):
+    if filename is None and self.work_file:
+      filename = self.work_file + '.res'   # never over the loaded CIF
     if filename is not None:
       olx.File(filename)
     else:
@@ -827,12 +829,19 @@ class OlexFunctions(guiFunctions.GuiFunctions):
       path = olx.FileExt()
     return path
 
+  # set by cif_refine while a loaded CIF is refined: what the refinement writes goes here (path, no extension)
+  work_file = None
+
   def FileFull(self):
+    if self.work_file:
+      return self.work_file + '.' + olx.FileExt()
     return olx.FileFull()
 
   def FileName(self,FileName=None):
     if FileName is not None:
       path = olx.FileName(FileName)
+    elif self.work_file:
+      path = os.path.basename(self.work_file)
     else:
       path = olx.FileName()
     return path
@@ -891,6 +900,8 @@ class OlexFunctions(guiFunctions.GuiFunctions):
   def FilePath(self,FilePath=None):
     if FilePath is not None:
       path = olx.FilePath(FilePath)
+    elif self.work_file:
+      path = os.path.dirname(self.work_file)
     else:
       path = olx.FilePath()
     return path

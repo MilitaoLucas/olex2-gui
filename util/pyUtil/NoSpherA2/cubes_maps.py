@@ -131,12 +131,9 @@ def _wfn_file():
 _wfn_keys = {}
 
 def _salted_model():
-  # the SALTED model selected in the refinement panel, resolved against the structure folder; None without one
-  model = nsa2_get_param("selected_salted_model") or ""
-  for c in (model, os.path.join(OV.FilePath(), model)):
-    if model and os.path.isdir(c):
-      return c
-  return None
+  # the folder of the SALTED model selected in the refinement panel; None without one
+  from salted_models import model_dir
+  return model_dir(nsa2_get_param("selected_salted_model"))
 
 def has_density_source():
   # the Properties panel shows when NoSpherA2 can compute a density: a wavefunction, or a SALTED model for the xyz
@@ -1892,7 +1889,7 @@ def Fcalc(non_spherical:bool = False, zero_adp:bool = True,
     args = []
     NoSpherA2 = OV.GetVar("NoSpherA2")
     args.append(NoSpherA2)
-    salted_model_dir = nsa2_get_param('selected_salted_model')
+    salted_model_dir = _salted_model() or nsa2_get_param('selected_salted_model')
     args.append("-salted")
     args.append(salted_model_dir)
     if (int(ncpus) >= 1):

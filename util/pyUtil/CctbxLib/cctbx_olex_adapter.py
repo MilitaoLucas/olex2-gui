@@ -79,6 +79,11 @@ def rt_mx_from_olx(olx_input):
   from libtbx.utils import flat_list
   return sgtbx.rt_mx(flat_list(olx_input[:-1]), olx_input[-1])
 
+def basf_grads(model):
+  """ refinement flags of the BASF values, False for those given as 10+x """
+  n = len(model['basf'])
+  return [not fixed for fixed in model.get('basf_fixed', (False,)*n)]
+
 def twin_laws_from_model(twinning):
   """Every law of a TWIN card as sgtbx.rot_mx in the cctbx orientation (h*R, the
   transpose of the card): the powers for n>2 and the inversion partners for n<0"""
@@ -151,7 +156,7 @@ class OlexCctbxAdapter(object):
         twin_fractions = flex.double([1/n]*(n-1))
         grad_twin_fractions = [False] * (n-1)
       else:
-        grad_twin_fractions = [True] * len(twin_fractions)
+        grad_twin_fractions = basf_grads(twinning)
       if self.hklf_code == 2 or self.hklf_code >= 5:
         # With a batch-scaled format the BASF list holds the batch scale
         # factors first and the twin component fractions after them, so what is
@@ -182,12 +187,12 @@ class OlexCctbxAdapter(object):
           %(len(twin_fractions), len(twin_laws))
         if batch_cnt > 0:
           self.twin_fractions = tuple(
-            [ xray.twin_fraction(twin_fractions[i],True)
+            [ xray.twin_fraction(twin_fractions[i], grad_twin_fractions[i])
               for i in range(batch_cnt)])
         self.twin_components = tuple(
           [xray.twin_component(law, fraction, grad)
            for law, fraction, grad in zip(
-             twin_laws, twin_fractions[batch_cnt:], grad_twin_fractions)])
+             twin_laws, twin_fractions[batch_cnt:], grad_twin_fractions[batch_cnt:])])
       else:
         assert len(twin_fractions) == abs(twin_multiplicity) - 1
         assert len(twin_fractions) == len(twin_laws)
@@ -200,8 +205,9 @@ class OlexCctbxAdapter(object):
       if (self.hklf_code == 2 or self.hklf_code >= 5) and olx_tw_f is not None:
         twin_fractions = flex.double(olx_tw_f)
         self.twin_fractions = tuple(
-          [ xray.twin_fraction(fraction,True)
-            for fraction in twin_fractions])
+          [ xray.twin_fraction(fraction, grad)
+            for fraction, grad in zip(
+              twin_fractions, basf_grads(self.olx_atoms.model['hklf']))])
       self.twin_components = None
       # **HKLF 5 without a BASF is HKLF 4 on the non-overlapped reflections.**
       # The solve ins is written by TIns::SaveForSolution, which keeps the HKLF

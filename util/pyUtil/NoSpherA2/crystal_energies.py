@@ -519,6 +519,8 @@ def crystal_energies_calculate():
   if not model:
     print("Crystal energies: select a SALTED model in the NoSpherA2 refinement panel first")
     return
+  from salted_models import ensure_model
+  model = ensure_model(model) or model
   if not os.path.isdir(model):
     for candidate in (model, os.path.join(OV.FilePath(), model)):
       if os.path.isdir(candidate):

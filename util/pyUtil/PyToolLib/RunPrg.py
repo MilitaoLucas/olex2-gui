@@ -1001,7 +1001,8 @@ class RunRefinementPrg(RunPrg):
     if R1:
       OV.SetParam('snum.refinement.last_R1', str(R1))
       OV.SetParam('snum.refinement.last_wR2',wR2)
-      if not (self.params.snum.init.skip_routine or self.IsClientMode()):
+      # a CIF refined in place gets its entry from cif_refine.finish()
+      if not (self.params.snum.init.skip_routine or self.IsClientMode() or OV.work_file):
         try:
           self.his_file = hist.create_history()
         except Exception as ex:

@@ -76,7 +76,7 @@ Some parts of the NoSpherA2 interface are hidden by default and switched on per 
 - **show\_CE** - shows the **Energies** row (SALTED interaction energies) in NoSpherA2 Properties.
 - **show\_XCW** - shows the **NoSpherA2 XCW** block for X-ray constrained wavefunction fitting (see below).
 
-The SALTED source is a development feature and appears only in debug mode (**olex2.debug**).
+The SALTED source predicts the density with a machine-learned model, without a wavefunction calculation. The model GARLIC\_v1 (H to Cm) is downloaded once, after a question that states its size.
 
 # NoSpherA2 Wavefunction
 The level of theory of the wavefunction calculation and the integration grid used to partition its density. Which controls appear depends on the program.
@@ -112,7 +112,7 @@ Always check that the number of electrons is correct in the log files!
 - **Temp./K** (xTB) - the electronic temperature passed to xTB.
 - **Purify** (pTB) - runs pTB with its **-purify** option.
 - **DF Basis** (OCC) - the auxiliary basis for the density fitting.
-- **SALTED Model** (SALTED) - the model directory used to predict the density; the buttons add a model directory to the list or remove the selected one.
+- **SALTED Model** (SALTED) - the model used to predict the density: a model by its name, which Olex2 offers to download when it is not installed yet, or a model directory; the buttons add a model directory to the list or remove the selected one.
 - **Periodic Wavefunction** (XHARPy) - **Spacing** of the real-space grid in &Aring;, the three **k-points** along a, b and c, and whether the k-point grid is **Center Gamma** (centred on the &Gamma; point).
 
 # NoSpherA2 Molecule and Resources

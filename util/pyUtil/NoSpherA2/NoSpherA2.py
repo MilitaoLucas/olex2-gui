@@ -20,7 +20,6 @@ from PluginTools import PluginTools as PT
 # Local imports for NoSpherA2 functions
 from utilities import calculate_number_of_electrons, deal_with_parts, is_disordered, cuqct_tsc, combine_tscs, is_orca_new, occ_data_path, source_is_tsc, software, reset_unused_generator_flags, nsa2_refresh_file_hash, ELEMENTS, ELEMENTS_BY_SYMBOL, consume_interrupt_request
 from utilities import open  # code page independent, see utilities.open
-from utilities import dev_features
 from decors import run_with_bitmap
 from hybrid_GUI import make_hybrid_GUI, make_discambMATT_GUI, make_OCC_GUI, make_ORCA_GUI, make_xHARPY_GUI, make_pySCF_GUI, make_frag_HAR_GUI, make_ptb_GUI, make_ELMOdb_GUI, make_xtb_GUI, make_SALTED_GUI, make_Thakkar_GUI, make_tonto_GUI, make_wfn_GUI, make_CE_GUI, make_XCW_GUI
 from wsl_conda import WSLAdapter, CondaAdapter
@@ -28,6 +27,7 @@ import Wfn_Job
 import basis_set_api
 #including these two here to register functions, ignoring F401 for unused imports
 import ELMO # noqa: F401
+import salted_models
 import cubes_maps # noqa: F401
 import crystal_energies # noqa: F401
 import xcw # noqa: F401
@@ -705,6 +705,9 @@ Please select one of the generators from the drop-down menu.""", "O", False)
       olx.Echo(message.replace("\n", " "), m="error")
       olx.Alert("SALTED model required", message, "O", False)
       OV.SetVar('NoSpherA2-Error', "No SALTED model selected")
+      return False
+    if wfn_code == "SALTED" and not salted_models.ensure_model(nsa2_get_param('selected_salted_model')):
+      OV.SetVar('NoSpherA2-Error', "SALTED model not installed")
       return False
     if not os.path.exists(self.jobs_dir):
       os.mkdir(self.jobs_dir)
@@ -1430,11 +1433,12 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     return ';'.join(cpu_list)
 
   def get_SALTED_model_locations(self):
-    old = OV.GetParam('user.NoSpherA2.salted_models_list')
-    return old
+    # the models offered for download by name, then the folders the user added
+    old = OV.GetParam('user.NoSpherA2.salted_models_list') or ''
+    return ";".join(list(salted_models.MODELS) + [d for d in old.split(";") if d.strip()])
 
   def getwfn_softwares(self):
-    # Hybrid with disorder, fragHAR with residues, whatever the mode; SALTED only in guru/debug mode
+    # Hybrid with disorder, fragHAR with residues
     import olex_core
     s = self.softwares
     if is_disordered():
@@ -1442,9 +1446,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     # ponytail: builds the whole model dict per GUI refresh; cache on the file if proteins make it slow
     if any(r.get('number') is not None for r in olex_core.GetRefinementModel(False)['aunit']['residues']):
       s += ";  fragHAR"
-    if dev_features():
-      s += ";  SALTED"
-    return s + ";"
+    return s + ";  SALTED;"
 
   def available(self):
     return os.path.exists(self.NoSpherA2)
@@ -1608,7 +1610,7 @@ class Job(object):
         args.append("-dkh")
         args.append("t")
     elif fchk_source == "SALTED":
-      salted_model_dir = nsa2_get_param('selected_salted_model')
+      salted_model_dir = salted_models.model_dir(nsa2_get_param('selected_salted_model'))
       args = ["-SALTED",salted_model_dir, "-cif" ,data_file_name+".cif", "-xyz", data_file_name+".xyz", "-dmin", ]
     else:
       # We want these from supplied fchk file """
@@ -2136,7 +2138,9 @@ def make_NSA2_GUI(method):
     return make_xHARPY_GUI()
   elif method == "pTB":
     return make_ptb_GUI()
-  elif method == "SALTED" and dev_features():
+  elif method == "SALTED":
+    if not str(nsa2_get_param('selected_salted_model') or '').strip():
+      nsa2_set_param('selected_salted_model', salted_models.DEFAULT)
     return make_SALTED_GUI()
   elif method == "Tonto":
     return make_tonto_GUI()
@@ -2268,7 +2272,7 @@ def get_NoSpherA2_instance():
   return NoSpherA2_instance
 
 # every switch that hides development work from users; dispradial and flint are read at start-up
-GURU_SWITCHES = ('user.NoSpherA2.guru_mode',        # SALTED, fragHAR, Hybrid sources; Bond Atlas without debug mode
+GURU_SWITCHES = ('user.NoSpherA2.guru_mode',        # PhAI, TFVC; Bond Atlas without debug mode
                  'user.NoSpherA2.show_partitioning',
                  'user.NoSpherA2.show_broken_sym',
                  'user.NoSpherA2.show_CE',           # interaction energies and energy frameworks

@@ -1781,6 +1781,17 @@ user
       .type = bool
     openmp_mem = 2000
       .type = int
+    single_precision_products = False
+      .type = bool
+      .help = Form the products of the normal matrix in single precision, \
+        accumulated in double. Only for large structures, where the buffered \
+        accumulator is used. A matrix too close to singular for it is built \
+        again in double.
+    avx2_fc = False
+      .type = bool
+      .help = Sum the structure factors over four atoms at a time with AVX2 \
+        instructions. Ignored on a processor without AVX2 and FMA, with \
+        tabulated non-spherical form factors and with a dispersion correction.
     thread_n = -1
       .type = str
     diagnostics = False
@@ -3272,7 +3283,7 @@ user
     guru_mode = False
       .type = bool
       .expert_level = 2
-      .help = Offer the development sources (SALTED, fragHAR, Hybrid) without debug mode - \
+      .help = Show the development features without debug mode - \
               spy.NoSpherA2.set_guru_mode() sets it with every other development switch
   }
   Server{
