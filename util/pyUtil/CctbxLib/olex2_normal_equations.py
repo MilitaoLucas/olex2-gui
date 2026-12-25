@@ -681,6 +681,12 @@ class naive_iterations_with_damping_and_shift_limit(
       self.do_damping(self.damping_value)
       self.non_linear_ls.solve()
       if self.had_too_small_a_step() or self.analyse_shifts(self.max_shift_over_esd):
+        # the matrix standing is the damped one: rebuild it at the same model,
+        # or the s.u. depend on whether the run converged or hit the cycle limit
+        if self.damping_value:
+          self.non_linear_ls.actual.xray_structure.wavelength = \
+            self.parent.wavelength
+          self.non_linear_ls.build_up()
         break
       self.non_linear_ls.step_forward()
       if timer:
