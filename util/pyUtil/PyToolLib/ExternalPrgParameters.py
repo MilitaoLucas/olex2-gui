@@ -1,4 +1,4 @@
-import os, sys
+import os, sys, importlib.util
 import olx
 import olex
 import olex_core
@@ -110,6 +110,7 @@ def defineExternalPrograms():
   newton_cg = Method_cctbx_refinement(newton_cg_phil)
   slsqp = Method_cctbx_refinement(slsqp_phil)
   cgls_j = Method_cctbx_refinement(cgls_j_phil)
+  gn_km = Method_cctbx_refinement(gn_km_phil)
   mlf = Method_cctbx_refinement(mlf_phil)
   mli = Method_cctbx_refinement(mli_phil)
 
@@ -322,6 +323,10 @@ def defineExternalPrograms():
   smtbx_refine.addMethod(newton_cg)
   smtbx_refine.addMethod(slsqp)
   smtbx_refine.addMethod(cgls_j)
+  # guru (or debug) mode only, and only with a cctbx that has the class
+  if ((OV.IsDebugging() or OV.GetParam('user.NoSpherA2.guru_mode') == True)
+      and importlib.util.find_spec('smtbx.refinement.kept_matrix')):
+    smtbx_refine.addMethod(gn_km)
   smtbx_refine.addMethod(mlf)
   smtbx_refine.addMethod(mli)
   RPD.addProgram(smtbx_refine)

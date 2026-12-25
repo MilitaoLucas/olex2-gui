@@ -389,7 +389,7 @@ routines requiring structure refinement
       Unknown 
       .type = choice
     method = 'Least Squares' CGLS '*Gauss-Newton' 'Levenberg-Marquardt' \
-      'Full Matrix' FullCG 'L-BFGS-B' 'Newton-CG' SLSQP CGLS-J MLF MLI \
+      'Full Matrix' FullCG 'L-BFGS-B' 'Newton-CG' SLSQP CGLS-J GN-KM MLF MLI \
       Unknown
       .type = choice
       .help = MLF and MLI are not steps but targets: both take the CGLS-J \

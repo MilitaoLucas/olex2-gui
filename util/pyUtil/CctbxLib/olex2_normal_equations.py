@@ -842,6 +842,50 @@ class cgls_iterations(iterations_with_shift_analysis, cgls.cgls_iterations):
             % (described.get(mode, mode), " (%s)" % reason if reason else ""))
 
 
+try:
+  from smtbx.refinement import kept_matrix
+except ImportError:  # a cctbx bundle older than the method
+  kept_matrix = None
+
+if kept_matrix is not None:
+  class kept_matrix_iterations(iterations_with_shift_analysis,
+                               kept_matrix.kept_matrix_iterations):
+    """ Gauss-Newton keeping one normal matrix across cycles; the cycles in
+    between take b from a gradient pass. The s.u. always come from a full
+    build of the reported model. """
+
+    def prepare_build(self):
+      self.non_linear_ls.actual.xray_structure.wavelength = self.parent.wavelength
+
+    def begin_cycle(self):
+      self.non_linear_ls.actual.begin_cycle()
+
+    def end_cycle(self):
+      self.reset_shifts()
+      self.non_linear_ls.actual.end_cycle()
+      self.on_cycle_completion(self.n_iterations, self.n_max_iterations)
+
+    def shifts_to_analyse(self):
+      if getattr(self, 'latest_step', None) is None:
+        return flex.double(self.non_linear_ls.actual.n_parameters, 0)
+      return self.latest_step
+
+    def standard_uncertainties(self):
+      # those of the kept build, for the shift/su column; the reported ones
+      # come from the closing or certifying build
+      if getattr(self, 'kept_su', None) is None:
+        return iterations_with_shift_analysis.standard_uncertainties(self)
+      return flex.double(self.kept_su)
+
+    def report_scaled_step(self, scale, largest, index):
+      self.report_damp(scale, largest,
+                       cgls_iterations._parameter_label(self, index))
+
+    def do(self):
+      kept_matrix.kept_matrix_iterations.do(self)
+      self.non_linear_ls.on_completion()
+
+
 class scipy_iterations(iterations_with_shift_analysis,
                        minimisers.crystallographic_scipy_iterations):
   """ Refine with one of the minimisers of scipy.optimize.

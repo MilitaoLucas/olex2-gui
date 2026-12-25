@@ -1119,6 +1119,17 @@ display = 'CGLS-J'
   .type=str
 """)
 
+# Gauss-Newton keeping one normal matrix across cycles: the cycles between full
+# builds take the gradient from a pass over the reflections and solve with the
+# kept factor. The run ends on a full build of the reported model, so the s.u.
+# are those Gauss-Newton gives. DAMP means what it does for Gauss-Newton.
+gn_km_phil = phil_interface.parse("""
+name = 'GN-KM'
+  .type=str
+display = 'GN-KM'
+  .type=str
+""")
+
 # The two maximum-likelihood targets. They are not steps of their own: both
 # take the CGLS-J step and change what is being minimised, from weighted least
 # squares on F^2 to the Rice likelihood on amplitudes (MLF) or its convolution

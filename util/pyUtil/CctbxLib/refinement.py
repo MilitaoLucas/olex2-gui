@@ -63,6 +63,9 @@ class FullMatrixRefine(OlexCctbxAdapter):
     'Newton-CG': olex2_normal_equations.scipy_iterations,
     'SLSQP': olex2_normal_equations.scipy_iterations,
     'CGLS-J': olex2_normal_equations.cgls_iterations,
+    # Gauss-Newton keeping the normal matrix across cycles; None on a cctbx
+    # without smtbx.refinement.kept_matrix, which falls back to Gauss-Newton
+    'GN-KM': getattr(olex2_normal_equations, 'kept_matrix_iterations', None),
     # Targets, not steps: both take the CGLS-J step and only change
     # what is minimised. See get_ml_target.
     'MLF': olex2_normal_equations.cgls_iterations,
@@ -544,6 +547,11 @@ class FullMatrixRefine(OlexCctbxAdapter):
       return self.normal_eqns
     stopwatch.start("Refinement")
     method = OV.GetParam('snum.refinement.method')
+    if method == 'GN-KM' and (self.ed_refinement or self.get_ml_target()):
+      # its gradient pass is the X-ray least-squares one
+      print("GN-KM has no electron diffraction or likelihood path; refining "
+            "with Gauss-Newton")
+      method = 'Gauss-Newton'
     iterations_class = FullMatrixRefine.solvers.get(method)
     if iterations_class == None:
       print("WARNING: unsupported method: '%s' is replaced by '%s'"\
@@ -596,6 +604,16 @@ class FullMatrixRefine(OlexCctbxAdapter):
               single_precision_design_matrix=OV.GetParam(
                 'snum.refinement.cgls.single_precision_design_matrix'),
               # DAMP means here what it means for Gauss-Newton
+              damping_value=damping[0],
+              max_shift_over_esd=damping[1],
+              convergence_as_shift_over_esd=convergence_as_shift_over_esd,
+              gradient_threshold=None,
+              step_threshold=None)
+        elif method == 'GN-KM':
+          # DAMP means what it means for Gauss-Newton; the s.u. come from an
+          # undamped build of the final model
+          self.get_refinement_wrapper(iterations_class)(self, self.normal_eqns,
+              n_max_iterations=self.max_cycles,
               damping_value=damping[0],
               max_shift_over_esd=damping[1],
               convergence_as_shift_over_esd=convergence_as_shift_over_esd,
