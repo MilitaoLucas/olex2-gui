@@ -2520,7 +2520,8 @@ class FullMatrixRefine(OlexCctbxAdapter):
           k = variable[1]*scatterers[sc_id].weight_without_occupancy()/\
             ref['k']
           coefficients.append(k)
-        weight = 1/math.pow(equation['sigma'],2)
+        # SHELXL accepts SUMP with esd 0 and holds the sum exactly; 1e-4 gives the same result there
+        weight = 1/math.pow(max(equation['sigma'], 1e-4),2)
         p = other_restraints.sump_proxy(i_seqs, coefficients, weight, equation['value'],
                                         labels, all_i_seqs, group_sizes)
         if i_seqs:
