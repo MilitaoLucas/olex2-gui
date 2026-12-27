@@ -1787,7 +1787,7 @@ def write_wfn(fout, mol, mo_coeff, mo_energy, mo_occ, tot_ener):
       if grid_accuracy == "Low":
         grid = 0
       elif grid_accuracy == "Normal":
-        grid = 0
+        grid = 2  # level 0 is ~0.1 Eh off; 2 matches ORCA/OCC to ~0.5 mEh
       elif grid_accuracy == "High":
         grid = 3
       else:
@@ -1795,7 +1795,7 @@ def write_wfn(fout, mol, mo_coeff, mo_energy, mo_occ, tot_ener):
       rest = "mf = mf.density_fit()\n"
       if method != "HF":
         rest += "mf.grids.radi_method = dft.gauss_chebyshev\n"
-      rest += "mf.grids.level = "+str(grid)+"\n"
+        rest += "mf.grids.level = "+str(grid)+"\n"
       rest += f"""mf.with_df.auxbasis = df.aug_etb(mol, beta={1.75 if grid >= 3 else 2.0})
 mf.diis_space = 19
 mf.diis_start_cycle = 2
