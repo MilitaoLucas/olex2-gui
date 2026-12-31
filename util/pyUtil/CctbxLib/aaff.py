@@ -354,7 +354,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
       wfn_file = None
       table_file_name = nsa2_get_param('file')
       table_file_name = table_file_name.lstrip().rstrip()
-      for file in os.listdir(olx.FilePath()):
+      for file in os.listdir(OV.FilePath()):
         if file == os.path.basename(table_file_name):
           tsc_exists = True
         elif file.endswith(".wfn"):

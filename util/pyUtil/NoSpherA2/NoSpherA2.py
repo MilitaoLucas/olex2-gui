@@ -88,8 +88,6 @@ class NoSpherA2(PT):
     self.softwares = ""
     self.NoSpherA2 = ""
     self.WSLAdapter = None
-    self.jobs_dir = os.path.join("olex2","Wfn_job")
-    self.history_dir = os.path.join("olex2","NoSpherA2_history")
     self._archived = []   # (history copy, original) moved by the current _launch
     self._labels_before_naming_mode = None
     self._suspend_name_log_sync = False
@@ -640,6 +638,15 @@ export PREFIX_LOCATION="${HOME}/.micromamba" &&"""
     if labels_before is not None:
       self._sync_active_tscb_for_renamed_labels(labels_before)
 
+  # absolute: the working directory is not always the structure's folder (olex2c, a CIF refined in place)
+  @property
+  def jobs_dir(self):
+    return os.path.join(OV.FilePath(), "olex2", "Wfn_job")
+
+  @property
+  def history_dir(self):
+    return os.path.join(OV.FilePath(), "olex2", "NoSpherA2_history")
+
   def launch(self) -> bool:
     # timed for olex2/<name>_calculation_log.txt; a launch outside a refinement is an entry of its own
     from NoSpherA2 import calc_log
@@ -647,6 +654,7 @@ export PREFIX_LOCATION="${HOME}/.micromamba" &&"""
     t0 = time.time()
     ok = False
     self._archived = []
+    olx.User(OV.FilePath())   # the tables and part files below are written relative to it
     try:
       ok = self._launch()
       return ok
@@ -709,10 +717,8 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     if wfn_code == "SALTED" and not salted_models.ensure_model(nsa2_get_param('selected_salted_model')):
       OV.SetVar('NoSpherA2-Error', "SALTED model not installed")
       return False
-    if not os.path.exists(self.jobs_dir):
-      os.mkdir(self.jobs_dir)
-    if not os.path.exists(self.history_dir):
-      os.mkdir(self.history_dir)
+    os.makedirs(self.jobs_dir, exist_ok=True)
+    os.makedirs(self.history_dir, exist_ok=True)
 
     if not update:
       return True
@@ -800,8 +806,8 @@ Please select one of the generators from the drop-down menu.""", "O", False)
     f_time = None
     if not nsa2_get_param('no_backup'):
       backup_endings = [".wfn", ".wfx", ".molden", ".gbw", ".fchk", ".owf.fchk", ".ffn", ".xtb", ".tscb", ".tshb", ".tsc", ".wfnlog"]
-      for file in os.listdir(olx.FilePath()):
-        full_file = os.path.join(olx.FilePath(), file)
+      for file in os.listdir(OV.FilePath()):
+        full_file = os.path.join(OV.FilePath(), file)
         if any(file.endswith(x) for x in backup_endings):
           has_backup_candidates = True
           m_time = os.path.getmtime(full_file)
@@ -823,12 +829,12 @@ Please select one of the generators from the drop-down menu.""", "O", False)
         timestamp_dir = os.path.join(self.history_dir,olx.FileName() + "_" + datetime.datetime.fromtimestamp(f_time).strftime('%Y-%m-%d_%H-%M-%S'))
         if not os.path.exists(timestamp_dir):
           os.mkdir(timestamp_dir)
-        for file in os.listdir('.'):
+        for file in os.listdir(OV.FilePath()):
           if any(file.endswith(x) for x in backup_endings):
             dst = os.path.join(timestamp_dir, file)
-            shutil.move(os.path.join(olx.FilePath(),file), dst)
+            shutil.move(os.path.join(OV.FilePath(),file), dst)
             # launch() copies it back if this run fails
-            self._archived.append((dst, os.path.join(olx.FilePath(), file)))
+            self._archived.append((dst, os.path.join(OV.FilePath(), file)))
 
     parts = OV.ListParts()
     if parts is not None:
@@ -874,7 +880,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
       # Check if job folder already exists and (if needed) make the backup folders
       self.tidy_wfn_jobs_folder()
       olex.m("CifCreate_4NoSpherA2")
-      shutil.move(self.name + ".cif_NoSpherA2", os.path.join(self.jobs_dir, self.name + ".cif"))
+      shutil.move(os.path.join(olx.FilePath(), self.name + ".cif_NoSpherA2"), os.path.join(self.jobs_dir, self.name + ".cif"))
       if wfn_code == "fragHAR":
         # Special case for fragHAR, which will handle the CIF and partitioning itself.
         try:
@@ -1067,7 +1073,7 @@ Please select one of the generators from the drop-down menu.""", "O", False)
       self.tidy_wfn_jobs_folder()
 
       olex.m("CifCreate_4NoSpherA2")
-      shutil.move(self.name + ".cif_NoSpherA2",os.path.join(self.jobs_dir, self.name + ".cif"))
+      shutil.move(os.path.join(olx.FilePath(), self.name + ".cif_NoSpherA2"),os.path.join(self.jobs_dir, self.name + ".cif"))
       # Make a wavefunction (in case of tonto wfn code and tonto tsc file do it at the same time)
 
       if wfn_code == OV.GetParam('user.NoSpherA2.discamb_exe'):
