@@ -907,12 +907,18 @@ def combine_tscs(match_phrase="_part_", no_check=False):
     except:
       pass
 
+  own = []
   if match_phrase != "":
     from os import walk
     _, _, filenames = next(walk(OV.FilePath()))
     for f in filenames:
       if match_phrase in f and (".tsc" in f or ".tscb" in f) :
         args.append(os.path.join(OV.FilePath(), f))
+        if "_part_999." in f:
+          own.append(args[-1])
+    # an atom two tables share (PART 0) is NoSpherA2's own (_part_999), not discamb's: older
+    # versions of -merge take it from the last file, newer ones from the first
+    args[2:2] = own
   else:
     olx.Echo("Please make sure there is a match phrase to look for tscs!", m="error")
     return False
