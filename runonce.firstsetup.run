@@ -1,0 +1,4 @@
+skin default
+clear
+if not(IsFileLoaded()) then 'reap DataDir()/samples/sucrose/sucrose'
+setup
